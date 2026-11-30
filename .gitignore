@@ -1,4 +1,4 @@
-# Nix
+# Environment
 .direnv/
 .envrc
 
@@ -6,11 +6,15 @@
 .vscode/
 _CoqProject
 
+# Nix
 result
 result-*
 generated/
+
+# Rocq
 *.vo
 *.vok
 *.vos
 *.glob
 .*.aux
+.lia.cache
