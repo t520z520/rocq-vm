@@ -21,6 +21,12 @@
       url = "github:rems-project/coq-sail";
       flake = false;
     };
+
+    # Official RISC-V ISA tests (used for UART-based smoke verification).
+    riscv-tests = {
+      url = "github:riscv-software-src/riscv-tests";
+      flake = false;
+    };
   };
 
   outputs =
@@ -30,6 +36,7 @@
       sail-src,
       sail-riscv,
       coq-sail,
+      riscv-tests,
     }:
     let
       supportedSystems = [
@@ -166,8 +173,11 @@
               rocqPkgs.vsrocq-language-server
               self.packages.${system}.rocq-sail-stdpp
               self.packages.${system}.rva20s64-rocq
+              pkgs.ocaml
+              pkgs.pkgsCross.riscv64-embedded.buildPackages.gcc
               pkgs.git
             ];
+            RISCV_TESTS_SRC = "${riscv-tests}";
           };
         }
       );

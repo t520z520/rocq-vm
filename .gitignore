@@ -18,3 +18,10 @@ generated/
 *.glob
 .*.aux
 .lia.cache
+
+# OCaml runner artifacts
+runner/extracted/
+runner/rocq-vm-run
+runner/*.cmi
+runner/*.cmx
+runner/*.o

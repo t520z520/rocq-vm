@@ -32,10 +32,27 @@
         "type": "github"
       }
     },
+    "riscv-tests": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795939743,
+        "narHash": "sha256-RbNvFOlCOEZCaiCaSs5qDZ9zL8q2aunE7MHO23htY74=",
+        "owner": "riscv-software-src",
+        "repo": "riscv-tests",
+        "rev": "fbf2e99730936310d54ed356467d2178d05d3328",
+        "type": "github"
+      },
+      "original": {
+        "owner": "riscv-software-src",
+        "repo": "riscv-tests",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "coq-sail": "coq-sail",
         "nixpkgs": "nixpkgs",
+        "riscv-tests": "riscv-tests",
         "sail-riscv": "sail-riscv",
         "sail-src": "sail-src"
       }
