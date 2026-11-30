@@ -162,6 +162,7 @@
               rocqPkgs.rocq-core
               rocqPkgs.stdlib
               rocqPkgs.stdpp
+              rocqPkgs.flocq
               rocqPkgs.vsrocq-language-server
               self.packages.${system}.rocq-sail-stdpp
               self.packages.${system}.rva20s64-rocq
