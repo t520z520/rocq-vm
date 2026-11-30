@@ -32,22 +32,6 @@
         "type": "github"
       }
     },
-    "opensbi": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1795514424,
-        "narHash": "sha256-DCDre3ephxojqMop8XxlIvBPCaqXykATkbhXURR1s5w=",
-        "owner": "riscv-software-src",
-        "repo": "opensbi",
-        "rev": "d0139edf3168bb63df9b2a499e9031a1a8edd65e",
-        "type": "github"
-      },
-      "original": {
-        "owner": "riscv-software-src",
-        "repo": "opensbi",
-        "type": "github"
-      }
-    },
     "riscv-arch-test": {
       "flake": false,
       "locked": {
@@ -84,7 +68,6 @@
       "inputs": {
         "coq-sail": "coq-sail",
         "nixpkgs": "nixpkgs",
-        "opensbi": "opensbi",
         "riscv-arch-test": "riscv-arch-test",
         "riscv-tests": "riscv-tests",
         "sail-riscv": "sail-riscv",

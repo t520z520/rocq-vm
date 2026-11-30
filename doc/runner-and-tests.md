@@ -1,51 +1,39 @@
-# Executable Runner Shell & One-Click Test Suites Guide
+# Executable Runner Shell & Nix Flake Test Suites Guide
 
-This guide explains **how to build and use the OCaml-extracted runner shell (`runner/rocq-vm-run`)** and **how to run each one-click test / firmware / OS script** inside `nix develop`.
+This guide explains **how to build and run the OCaml-extracted runner (`rocq-vm-run`)** and **how to run all Nix-packaged test, firmware, and OS targets**.
+
+All build artifacts (`rocq-vm`, `rocq-vm-runner`, `virt-dtb`, `opensbi`, `xv6-riscv`, `smoke-bins`) are declared as reproducible Nix derivations in `nix/rocq-vm.nix` and exposed via `flake.nix` (`packages`, `apps`, and `checks`).
 
 ---
 
-## 1. Entering the Environment
+## 1. Quick-Start Nix Flake Commands
 
-All tools and upstream test sources are pinned in `flake.nix` / `flake.lock`:
-
-```bash
-nix develop
-```
-
-Available tools and environment variables inside `nix develop`:
-
-| Tool / Env Var | Purpose |
+| Command | Description |
 | :--- | :--- |
-| `rocq`, `vsrocq-language-server` | Rocq 9.1.1 + `stdlib` + `stdpp` + `flocq 4.2.2` + `SailStdpp` + `Riscv` |
-| `ocamlopt` | Compiles the extracted OCaml runner shell |
-| `riscv64-none-elf-gcc` / `objcopy` | Cross-compiles RISC-V tests, firmware, and kernels |
-| `dtc` | Compiles Device Tree Source (`.dts`) to binary DTB (`.dtb`) |
-| `$RISCV_TESTS_SRC` | Pinned `riscv-software-src/riscv-tests` |
-| `$RISCV_ARCH_TEST_SRC` | Pinned `riscv-non-isa/riscv-arch-test` |
-| `$OPENSBI_SRC` | Pinned `riscv-software-src/opensbi` |
-| `$XV6_RISCV_SRC` | Pinned `mit-pdos/xv6-riscv` |
+| **`nix run .#smoke`** | Runs 27 cached upstream `riscv-tests` binaries (RV64I/M/A/F/D/C) over NS16550A UART0 (**no HTIF**); 27/27 PASS |
+| **`nix flake check`** | Runs the `smoke` suite as a reproducible Nix check |
+| **`nix run .#opensbi`** | Boots official **OpenSBI v1.8** (`fw_jump.bin`) with `virt.dtb` over UART0 (override step cap via `MAX_STEPS=4000000 nix run .#opensbi`) |
+| **`nix run .#xv6`** | Boots MIT **`xv6-riscv`** (`kernel.bin` + `--disk fs.img`) exercising CLINT, PLIC, UART0, `virtio-blk` DMA, and Sv39 |
+| **`nix run .#arch-test`** | Compiles & runs upstream `riscv-arch-test` self-check tests over UART0 (pass specific test paths via `nix run .#arch-test -- I/I-add-00.S`) |
+| **`nix run .#run -- <bin> [opts]`** | Invokes the extracted `rocq-vm-run` binary directly on any raw RISC-V binary |
+| **`nix build .#rocq-vm`** | Typechecks all handwritten Rocq sources under `src/` |
+| **`nix build .#rocq-vm-runner`** | Builds the standalone OCaml-extracted `bin/rocq-vm-run` executable |
 
 ---
 
-## 2. Fast Native OCaml Runner Shell (`runner/rocq-vm-run`)
+## 2. Runner Architecture (Non-Destructive `FastMem` Acceleration)
 
-### Architecture (Non-Destructive `FastMem` Acceleration)
-The runner executes our **actual handwritten Rocq semantics** end-to-end (including `FlocqFloatOps`, `Decode`, `CSR`, `PMP`, `Sv39`, `Ztso` Store Buffer, `CLINT`, `PLIC`, `UART`, `VirtioBlk` DMA, and `Virt`):
-1. `src/Exec/FastMem.v` defines a pure `gmap Z byte` memory abstraction strictly for the executable runner (zero axioms, zero changes to `src/ISA/`, `src/Bus/`, or `src/Machine/`).
-2. `src/Exec/Extract.v` maps `fast_mem` to OCaml's native `Bytes.t` + `Int64.t` flat buffer (`runner/fast_mem.ml`), giving O(1) RAM/ROM/Disk access and millisecond image loading—while keeping arbitrary-precision `Z` intact so `FlocqFloatOps` never overflows.
+`rocq-vm-run` executes our **actual handwritten Rocq semantics** end-to-end (including `FlocqFloatOps`, `Decode`, `CSR`, `PMP`, `Sv39`, `Ztso` Store Buffer, `CLINT`, `PLIC`, `UART`, `VirtioBlk` DMA, and `Virt`):
+
+1. `src/Exec/FastMem.v` defines a pure `gmap Z byte` memory abstraction strictly for the executable runner (zero axioms; zero changes to `src/ISA/`, `src/Bus/`, or `src/Machine/`).
+2. `src/Exec/Extract.v` maps `fast_mem` to OCaml's native `Bytes.t` + `Int64.t` flat buffer (`runner/fast_mem.ml`), providing O(1) RAM/ROM/Disk access and millisecond image loading while keeping arbitrary-precision `Z` intact for `FlocqFloatOps`.
 3. `src/Exec/Runner.v` steps harts, `virtio-blk` DMA (`exec_blk_dma_step`), UART TX streaming, and CLINT ticks.
 4. `runner/main.ml` wraps the extracted code in a zero-dependency OCaml CLI.
 
-### One-Click Build
+### Runner CLI Flags
 
 ```bash
-./tests/build_runner.sh
-```
-
-### CLI Usage
-
-```bash
-./runner/rocq-vm-run <binary.bin> \
+nix run .#run -- <binary.bin> \
   [--dtb <virt.dtb>]        \ # Optional DTB loaded into Boot ROM at 0x1000
   [--disk <fs.img>]         \ # Optional backing disk image for virtio-blk DMA
   [--harts 1]               \ # Number of harts (default: 1)
@@ -57,14 +45,16 @@ The runner executes our **actual handwritten Rocq semantics** end-to-end (includ
 
 ---
 
-## 3. One-Click Test & Boot Scripts (`tests/`)
+## 3. Declarative Test Assets (`tests/`)
 
-Every target has its own self-contained one-click script under `tests/` (auto-building `runner/rocq-vm-run` if missing):
+Imperative shell build scripts have been replaced by Nix derivations in `nix/rocq-vm.nix`. `tests/` contains only pure declarative test assets:
 
-| Script | Target | Transport / Notes |
-| :--- | :--- | :--- |
-| **`./tests/build_runner.sh`** | Rebuild `runner/rocq-vm-run` | Re-extracts `src/Exec/Extract.v` + compiles OCaml `FastMem` runner |
-| **`./tests/run_smoke.sh`** | 27 upstream `riscv-tests` (RV64I/M/A/F/D/C) | Pure NS16550A UART0 (`tests/uart-env/`, **no HTIF**); 27/27 PASS |
-| **`./tests/run_arch_test.sh`** | Upstream `riscv-arch-test` (self-check mode) | Pure NS16550A UART0 (`tests/arch-env/rvmodel_macros.h`, **no HTIF**); accepts optional test paths |
-| **`./tests/run_opensbi.sh`** | Upstream `OpenSBI` (`generic`, `fw_jump.bin`) | Compiles `tests/virt.dts` via `dtc` and boots with `--dtb`; override step cap via `MAX_STEPS=...` |
-| **`./tests/run_xv6.sh`** | MIT `xv6-riscv` (`kernel.bin` + `fs.img`) | Builds kernel & disk image and boots with `--disk fs.img` (exercises CLINT, PLIC, UART0, `virtio-blk` DMA, Sv39) |
+- `tests/virt.dts` — QEMU `virt` Device Tree Source matching `qemu_virt_config 1 (128 * 1048576)` verbatim (compiled by `packages.virt-dtb`).
+- `tests/uart-env/` (`riscv_test.h`, `link.ld`) — Drop-in UART0 environment for `riscv-tests` (outputs `"PASS\n"` / `"FAIL:<hex>\n"` to `0x10000000` + `wfi`, **zero HTIF**).
+- `tests/arch-env/` (`rvmodel_macros.h`) — Drop-in UART0 environment for `riscv-arch-test` self-check mode (**zero HTIF**).
+
+---
+
+## 4. Interactive Development (`nix develop`)
+
+Inside `nix develop`, `rocq`, `vsrocq-language-server`, `ocamlopt`, `riscv64-none-elf-gcc`, `dtc`, and pinned source trees (`$RISCV_TESTS_SRC`, `$RISCV_ARCH_TEST_SRC`, `$XV6_RISCV_SRC`) are available on `PATH` / environment for interactive Rocq development and ad-hoc experiments.

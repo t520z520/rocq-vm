@@ -1,5 +1,5 @@
 {
-  description = "rocq-vm - RISC-V RVA20S64 operational semantics in Rocq";
+  description = "rocq-vm - RISC-V RVA20S64 + Ztso formal operational semantics in Rocq";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
@@ -22,7 +22,7 @@
       flake = false;
     };
 
-    # Official RISC-V ISA tests (used for UART-based smoke verification).
+    # Official RISC-V ISA tests (UART-based smoke verification, no HTIF).
     riscv-tests = {
       url = "github:riscv-software-src/riscv-tests";
       flake = false;
@@ -31,12 +31,6 @@
     # Official RISC-V Architectural Compatibility Test Suite.
     riscv-arch-test = {
       url = "github:riscv-non-isa/riscv-arch-test";
-      flake = false;
-    };
-
-    # OpenSBI M-mode RISC-V firmware.
-    opensbi = {
-      url = "github:riscv-software-src/opensbi";
       flake = false;
     };
 
@@ -56,7 +50,6 @@
       coq-sail,
       riscv-tests,
       riscv-arch-test,
-      opensbi,
       xv6-riscv,
     }:
     let
@@ -67,9 +60,8 @@
         "aarch64-darwin"
       ];
       forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
-    in
-    {
-      packages = forAllSystems (
+
+      mkPerSystem =
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
@@ -140,60 +132,62 @@
               runHook postConfigure
             '';
           };
-        in
-        {
-          sail = sailPkg;
-          rocq-sail-stdpp = rocqSailStdpp;
-          rva20s64-rocq-src = rva20s64RocqSrc;
-          rva20s64-rocq = rva20s64Rocq;
-          default = rva20s64Rocq;
-        }
-      );
 
-      apps = forAllSystems (
-        system:
-        let
-          pkgs = nixpkgs.legacyPackages.${system};
-          rva20s64Src = self.packages.${system}.rva20s64-rocq-src;
-        in
-        {
-          # Materialize generated Rocq sources into ./generated for inspection/editing
-          gen-rocq = {
-            type = "app";
-            program = pkgs.lib.getExe (
-              pkgs.writeShellApplication {
-                name = "gen-rocq";
-                text = ''
-                  set -euo pipefail
-                  OUT_DIR="$PWD/generated"
-                  rm -rf "$OUT_DIR"
-                  mkdir -p "$OUT_DIR"
-                  cp -L "${rva20s64Src}"/* "$OUT_DIR/"
-                  chmod -R u+w "$OUT_DIR"
-                  echo "Exported RVA20S64 Rocq sources to: $OUT_DIR"
-                '';
-              }
-            );
+          rocqVm = import ./nix/rocq-vm.nix {
+            inherit
+              pkgs
+              rocqPkgs
+              riscv-tests
+              riscv-arch-test
+              xv6-riscv
+              ;
+            src = self;
           };
-        }
-      );
-
-      devShells = forAllSystems (
-        system:
-        let
-          pkgs = nixpkgs.legacyPackages.${system};
-          rocqPkgs = pkgs.rocqPackages_9_1;
         in
         {
-          default = pkgs.mkShell {
+          packages =
+            {
+              sail = sailPkg;
+              rocq-sail-stdpp = rocqSailStdpp;
+              rva20s64-rocq-src = rva20s64RocqSrc;
+              rva20s64-rocq = rva20s64Rocq;
+              default = rva20s64Rocq;
+            }
+            // rocqVm.packages;
+
+          apps =
+            {
+              gen-rocq = {
+                type = "app";
+                program = pkgs.lib.getExe (
+                  pkgs.writeShellApplication {
+                    name = "gen-rocq";
+                    text = ''
+                      set -euo pipefail
+                      OUT_DIR="$PWD/generated"
+                      rm -rf "$OUT_DIR"
+                      mkdir -p "$OUT_DIR"
+                      cp -L "${rva20s64RocqSrc}"/* "$OUT_DIR/"
+                      chmod -R u+w "$OUT_DIR"
+                      echo "Exported RVA20S64 Rocq sources to: $OUT_DIR"
+                    '';
+                  }
+                );
+              };
+            }
+            // rocqVm.apps;
+
+          checks = rocqVm.checks;
+
+          devShell = pkgs.mkShell {
             packages = [
               rocqPkgs.rocq-core
               rocqPkgs.stdlib
               rocqPkgs.stdpp
               rocqPkgs.flocq
               rocqPkgs.vsrocq-language-server
-              self.packages.${system}.rocq-sail-stdpp
-              self.packages.${system}.rva20s64-rocq
+              rocqSailStdpp
+              rva20s64Rocq
               pkgs.ocaml
               pkgs.pkgsCross.riscv64-embedded.buildPackages.gcc
               pkgs.dtc
@@ -201,10 +195,16 @@
             ];
             RISCV_TESTS_SRC = "${riscv-tests}";
             RISCV_ARCH_TEST_SRC = "${riscv-arch-test}";
-            OPENSBI_SRC = "${opensbi}";
             XV6_RISCV_SRC = "${xv6-riscv}";
           };
-        }
-      );
+        };
+    in
+    {
+      packages = forAllSystems (system: (mkPerSystem system).packages);
+      apps = forAllSystems (system: (mkPerSystem system).apps);
+      checks = forAllSystems (system: (mkPerSystem system).checks);
+      devShells = forAllSystems (system: {
+        default = (mkPerSystem system).devShell;
+      });
     };
 }
