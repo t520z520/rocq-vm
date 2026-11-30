@@ -181,12 +181,17 @@ let
     name = "rocq-vm-smoke";
     text = ''
       set -euo pipefail
+      MAX_STEPS="200000"
+      if [[ "$#" -gt 0 && "$1" =~ ^[0-9]+$ ]]; then
+        MAX_STEPS="$1"
+        shift
+      fi
       PASS=0
       FAIL=0
       for bin in "${smokeBins}"/*.bin; do
         name="$(basename "$bin" .bin)"
         printf "  %-18s ... " "$name"
-        if out="$("${rocqVmRunner}/bin/rocq-vm-run" "$bin" --test-mode --max-steps 200000 2>&1)"; then
+        if out="$("${rocqVmRunner}/bin/rocq-vm-run" "$bin" --test-mode --max-steps "$MAX_STEPS" "$@" 2>&1)"; then
           printf "PASS (UART: %s)\n" "$(echo "$out" | tr -d '\r\n')"
           PASS=$((PASS + 1))
         else
@@ -266,7 +271,11 @@ let
     name = "rocq-vm-opensbi";
     text = ''
       set -euo pipefail
-      MAX_STEPS="''${MAX_STEPS:-2000000}"
+      MAX_STEPS="2000000"
+      if [[ "$#" -gt 0 && "$1" =~ ^[0-9]+$ ]]; then
+        MAX_STEPS="$1"
+        shift
+      fi
       exec "${rocqVmRunner}/bin/rocq-vm-run" \
         "${opensbiPkg}/share/opensbi/lp64/generic/firmware/fw_jump.bin" \
         --dtb "${virtDtb}/virt.dtb" \
@@ -279,7 +288,11 @@ let
     name = "rocq-vm-xv6";
     text = ''
       set -euo pipefail
-      MAX_STEPS="''${MAX_STEPS:-5000000}"
+      MAX_STEPS="5000000"
+      if [[ "$#" -gt 0 && "$1" =~ ^[0-9]+$ ]]; then
+        MAX_STEPS="$1"
+        shift
+      fi
       exec "${rocqVmRunner}/bin/rocq-vm-run" \
         "${xv6RiscvPkg}/kernel.bin" \
         --disk "${xv6RiscvPkg}/fs.img" \

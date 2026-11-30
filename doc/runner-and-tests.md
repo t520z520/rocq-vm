@@ -12,8 +12,8 @@ All build artifacts (`rocq-vm`, `rocq-vm-runner`, `virt-dtb`, `opensbi`, `xv6-ri
 | :--- | :--- |
 | **`nix run .#smoke`** | Runs 27 cached upstream `riscv-tests` binaries (RV64I/M/A/F/D/C) over NS16550A UART0 (**no HTIF**); 27/27 PASS |
 | **`nix flake check`** | Runs the `smoke` suite as a reproducible Nix check |
-| **`nix run .#opensbi`** | Boots official **OpenSBI v1.8** (`fw_jump.bin`) with `virt.dtb` over UART0 (override step cap via `MAX_STEPS=4000000 nix run .#opensbi`) |
-| **`nix run .#xv6`** | Boots MIT **`xv6-riscv`** (`kernel.bin` + `--disk fs.img`) exercising CLINT, PLIC, UART0, `virtio-blk` DMA, and Sv39 |
+| **`nix run .#opensbi`** | Boots official **OpenSBI v1.8** (`fw_jump.bin`) with `virt.dtb` over UART0 (default `2000000` steps; override via `nix run .#opensbi -- 4000000` or `-- --max-steps 4000000`) |
+| **`nix run .#xv6`** | Boots MIT **`xv6-riscv`** (`kernel.bin` + `--disk fs.img`) exercising CLINT, PLIC, UART0, `virtio-blk` DMA, and Sv39 (default `5000000` steps; override via `nix run .#xv6 -- 10000000`) |
 | **`nix run .#arch-test`** | Compiles & runs upstream `riscv-arch-test` self-check tests over UART0 (pass specific test paths via `nix run .#arch-test -- I/I-add-00.S`) |
 | **`nix run .#run -- <bin> [opts]`** | Invokes the extracted `rocq-vm-run` binary directly on any raw RISC-V binary |
 | **`nix build .#rocq-vm`** | Typechecks all handwritten Rocq sources under `src/` |
