@@ -1,0 +1,80 @@
+{
+  "nodes": {
+    "coq-sail": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1790261898,
+        "narHash": "sha256-SEac4aAYl2jMHEGMXdi/VjjXB89nS8FVB/UizcEnUPM=",
+        "owner": "rems-project",
+        "repo": "coq-sail",
+        "rev": "e7b914cddc032e3676eebd87a808229828013e9c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "rems-project",
+        "repo": "coq-sail",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1795925868,
+        "narHash": "sha256-goWatB2okBx/aT52TMG8Q/0k4Jjer+90eTsmaKylD9s=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "113c61690ba6e41a3ad5d24e97c0e34f87667543",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-26.11",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "coq-sail": "coq-sail",
+        "nixpkgs": "nixpkgs",
+        "sail-riscv": "sail-riscv",
+        "sail-src": "sail-src"
+      }
+    },
+    "sail-riscv": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795365249,
+        "narHash": "sha256-JvkgkrdAvYX5I1iKL/Q3qygOUbrlHaFJ9G1UT9JAYR8=",
+        "owner": "t520z520",
+        "repo": "sail-riscv",
+        "rev": "eea1a26fd65e972005a8e59cb00bf8cd44f6bb7e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "t520z520",
+        "ref": "fix-sdtrig-zero-triggers",
+        "repo": "sail-riscv",
+        "type": "github"
+      }
+    },
+    "sail-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795688272,
+        "narHash": "sha256-ahkexSGai3lcfNKX4oQEUH1pZPer/mVeV6pc5UugVGw=",
+        "owner": "rems-project",
+        "repo": "sail",
+        "rev": "996bda46dbda6fdf1290fa2ffb01a3eac7536746",
+        "type": "github"
+      },
+      "original": {
+        "owner": "rems-project",
+        "ref": "sail2",
+        "repo": "sail",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

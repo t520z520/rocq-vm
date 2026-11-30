@@ -1,0 +1,16 @@
+# Nix
+.direnv/
+.envrc
+
+# IDE
+.vscode/
+_CoqProject
+
+result
+result-*
+generated/
+*.vo
+*.vok
+*.vos
+*.glob
+.*.aux
