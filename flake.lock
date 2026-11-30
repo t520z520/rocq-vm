@@ -18,11 +18,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1795925868,
-        "narHash": "sha256-goWatB2okBx/aT52TMG8Q/0k4Jjer+90eTsmaKylD9s=",
+        "lastModified": 1796009367,
+        "narHash": "sha256-gxzydX7Fzv05DYABur5VB/qZtNrj6lEris2qdD2IuaE=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "113c61690ba6e41a3ad5d24e97c0e34f87667543",
+        "rev": "8ffbc60b79e394393670d18a3c9a6b3d72aac6eb",
         "type": "github"
       },
       "original": {
@@ -95,11 +95,11 @@
     "sail-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1795688272,
-        "narHash": "sha256-ahkexSGai3lcfNKX4oQEUH1pZPer/mVeV6pc5UugVGw=",
+        "lastModified": 1796053876,
+        "narHash": "sha256-yuMrtkHIEmHDb4eBUiAgOnP6AWPmQh0shUH1BbVG8LQ=",
         "owner": "rems-project",
         "repo": "sail",
-        "rev": "996bda46dbda6fdf1290fa2ffb01a3eac7536746",
+        "rev": "98019c64957d163355ee27ea542cb5c41e0c5274",
         "type": "github"
       },
       "original": {
