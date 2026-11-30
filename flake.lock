@@ -32,6 +32,38 @@
         "type": "github"
       }
     },
+    "opensbi": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795514424,
+        "narHash": "sha256-DCDre3ephxojqMop8XxlIvBPCaqXykATkbhXURR1s5w=",
+        "owner": "riscv-software-src",
+        "repo": "opensbi",
+        "rev": "d0139edf3168bb63df9b2a499e9031a1a8edd65e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "riscv-software-src",
+        "repo": "opensbi",
+        "type": "github"
+      }
+    },
+    "riscv-arch-test": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796071838,
+        "narHash": "sha256-euzmSNRneN2+ZRDsE2begyfka4g+VjQGF8ev8cws4K4=",
+        "owner": "riscv-non-isa",
+        "repo": "riscv-arch-test",
+        "rev": "6aa0e8737bf9218a8d82a0f9f44152cce7b8e4ee",
+        "type": "github"
+      },
+      "original": {
+        "owner": "riscv-non-isa",
+        "repo": "riscv-arch-test",
+        "type": "github"
+      }
+    },
     "riscv-tests": {
       "flake": false,
       "locked": {
@@ -52,9 +84,12 @@
       "inputs": {
         "coq-sail": "coq-sail",
         "nixpkgs": "nixpkgs",
+        "opensbi": "opensbi",
+        "riscv-arch-test": "riscv-arch-test",
         "riscv-tests": "riscv-tests",
         "sail-riscv": "sail-riscv",
-        "sail-src": "sail-src"
+        "sail-src": "sail-src",
+        "xv6-riscv": "xv6-riscv"
       }
     },
     "sail-riscv": {
@@ -88,6 +123,22 @@
         "owner": "rems-project",
         "ref": "sail2",
         "repo": "sail",
+        "type": "github"
+      }
+    },
+    "xv6-riscv": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1793896711,
+        "narHash": "sha256-YKOCnWAAShc0c5bAhmh35e3lqS0Vm9ML+oPdA739wGo=",
+        "owner": "mit-pdos",
+        "repo": "xv6-riscv",
+        "rev": "fa2ddcb7ca87a77af579380a6eafd5aff163b44f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "mit-pdos",
+        "repo": "xv6-riscv",
         "type": "github"
       }
     }

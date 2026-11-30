@@ -27,6 +27,24 @@
       url = "github:riscv-software-src/riscv-tests";
       flake = false;
     };
+
+    # Official RISC-V Architectural Compatibility Test Suite.
+    riscv-arch-test = {
+      url = "github:riscv-non-isa/riscv-arch-test";
+      flake = false;
+    };
+
+    # OpenSBI M-mode RISC-V firmware.
+    opensbi = {
+      url = "github:riscv-software-src/opensbi";
+      flake = false;
+    };
+
+    # MIT xv6-riscv teaching OS (targets QEMU virt: CLINT, PLIC, UART, virtio-blk, Sv39).
+    xv6-riscv = {
+      url = "github:mit-pdos/xv6-riscv";
+      flake = false;
+    };
   };
 
   outputs =
@@ -37,6 +55,9 @@
       sail-riscv,
       coq-sail,
       riscv-tests,
+      riscv-arch-test,
+      opensbi,
+      xv6-riscv,
     }:
     let
       supportedSystems = [
@@ -175,9 +196,13 @@
               self.packages.${system}.rva20s64-rocq
               pkgs.ocaml
               pkgs.pkgsCross.riscv64-embedded.buildPackages.gcc
+              pkgs.dtc
               pkgs.git
             ];
             RISCV_TESTS_SRC = "${riscv-tests}";
+            RISCV_ARCH_TEST_SRC = "${riscv-arch-test}";
+            OPENSBI_SRC = "${opensbi}";
+            XV6_RISCV_SRC = "${xv6-riscv}";
           };
         }
       );

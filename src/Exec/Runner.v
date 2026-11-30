@@ -4,52 +4,87 @@ From RocqVM.Base Require Import Types BitOps Platform.
 From RocqVM.Bus Require Import Interface RAM CLINT PLIC UART VirtioBlk.
 From RocqVM.ISA Require Import Ast Decode IntArith FloatOps FloatFlocq PMP CSR Sv39 Hart.
 From RocqVM.Machine Require Import Virt.
+From RocqVM.Exec Require Import FastMem.
 
 Import ListNotations.
 Open Scope Z_scope.
 
-(** * Executable Deterministic Runner Shell for [rocq-vm]
+(** * Fast Executable Deterministic Runner Shell for [rocq-vm]
 
-    Implements a concrete deterministic schedule of the relational [hart_step]
-    and [sys_step] semantics, reusing all pure ISA and device definitions
-    ([Decode], [IntArith], [FlocqFloatOps], [PMP], [CSR], [Sv39], [RAM],
-    [CLINT], [PLIC], [UART], [VirtioBlk], [Virt]).
+    Reuses all formal ISA and device definitions ([Decode], [IntArith],
+    [FlocqFloatOps], [PMP], [CSR], [Sv39], [CLINT], [PLIC], [UART],
+    [VirtioBlk], [Virt]) while backing RAM, Boot ROM, and the [virtio-blk]
+    disk image with [fast_mem] (extracted to OCaml [Bytes.t] + [Int64.t]). *)
 
-    Designed for OCaml extraction ([src/Exec/Extract.v]) to run real compiled
-    RISC-V binaries (e.g., [riscv-tests] over NS16550A UART). *)
+Record ExecSysState : Type := mkExecSysState {
+  esys_harts : gmap nat HartState;
+  esys_rom   : fast_mem;
+  esys_ram   : fast_mem;
+  esys_clint : ClintState;
+  esys_plic  : PlicState;
+  esys_uart  : UartState;
+  esys_blk   : VirtioBlkState;
+  esys_disk  : fast_mem;
+}.
 
-(** ** Executable Bus Router *)
+Definition init_exec_sys_state
+    (bcfg : VirtBoardConfig) (entry_pc : word64)
+    (rom_mem ram_mem disk_mem : fast_mem) (disk_sectors : Z) : ExecSysState :=
+  mkExecSysState
+    (init_harts_map (vb_num_harts bcfg) entry_pc (Z_to_bv 64 (vb_dtb_addr bcfg)))
+    rom_mem ram_mem init_clint_state init_plic_state init_uart_state
+    (init_virtio_blk ∅ disk_sectors) disk_mem.
 
-Definition exec_rom_step (base size : Z) (req : BusReq) (rom : RomState) : BusResp * RomState :=
+(** ** Combinational Interrupt Wiring on [ExecSysState] *)
+
+Definition exec_device_irq_mask (bcfg : VirtBoardConfig) (sys : ExecSysState) : word32 :=
+  let m0 := Z_to_bv 32 0 in
+  let m1 := bv_set_bit m0 (N.of_nat (vb_uart_irq bcfg)) (uart_irq_out (esys_uart sys)) in
+  bv_set_bit m1 (N.of_nat (vb_blk_irq bcfg)) (blk_irq_out (esys_blk sys)).
+
+Definition exec_effective_plic (bcfg : VirtBoardConfig) (sys : ExecSysState) : PlicState :=
+  plic_latch_sources (esys_plic sys) (exec_device_irq_mask bcfg sys).
+
+Definition exec_derive_irqs (bcfg : VirtBoardConfig) (sys : ExecSysState) (hid : nat) : IrqLines :=
+  let plic := exec_effective_plic bcfg sys in
+  mkIrqLines
+    (clint_get_msip (esys_clint sys) hid)
+    (clint_get_mtip (esys_clint sys) hid)
+    (plic_irq_out plic (2 * hid)%nat)
+    (plic_irq_out plic (2 * hid + 1)%nat).
+
+(** ** Fast Executable Bus Router *)
+
+Definition exec_rom_step (base size : Z) (req : BusReq) (rom : fast_mem) : BusResp * fast_mem :=
   match req with
   | BusLoad a w _ =>
       if range_contains base size a w then
-        (BusOk (le_bytes_to_word64 (mem_read_bytes rom a (width_bytes w))), rom)
+        (BusOk (le_bytes_to_word64 (fmem_read_bytes rom (bv_unsigned a) (width_bytes w))), rom)
       else (BusFault, rom)
   | _ => (BusFault, rom)
   end.
 
-Definition exec_ram_step (base size : Z) (req : BusReq) (ram : RamState) : BusResp * RamState :=
+Definition exec_ram_step (base size : Z) (req : BusReq) (ram : fast_mem) : BusResp * fast_mem :=
   match req with
   | BusLoad a w _ =>
       if range_contains base size a w then
-        (BusOk (le_bytes_to_word64 (mem_read_bytes ram a (width_bytes w))), ram)
+        (BusOk (le_bytes_to_word64 (fmem_read_bytes ram (bv_unsigned a) (width_bytes w))), ram)
       else (BusFault, ram)
   | BusStore a w d =>
       if range_contains base size a w then
-        (BusOk (Z_to_bv 64 0), mem_write_bytes ram a (word_to_le_bytes w d))
+        (BusOk (Z_to_bv 64 0), fmem_write_bytes ram (bv_unsigned a) (word_to_le_bytes w d))
       else (BusFault, ram)
   | BusAMO a w op d =>
       if range_contains base size a w then
         match w with
         | W4 =>
-            let old_v := le_bytes_to_word64 (mem_read_bytes ram a 4%nat) in
+            let old_v := le_bytes_to_word64 (fmem_read_bytes ram (bv_unsigned a) 4%nat) in
             let new_v := eval_amo AW4 op old_v d in
-            (BusOk old_v, mem_write_bytes ram a (word_to_le_bytes W4 new_v))
+            (BusOk old_v, fmem_write_bytes ram (bv_unsigned a) (word_to_le_bytes W4 new_v))
         | W8 =>
-            let old_v := le_bytes_to_word64 (mem_read_bytes ram a 8%nat) in
+            let old_v := le_bytes_to_word64 (fmem_read_bytes ram (bv_unsigned a) 8%nat) in
             let new_v := eval_amo AW8 op old_v d in
-            (BusOk old_v, mem_write_bytes ram a (word_to_le_bytes W8 new_v))
+            (BusOk old_v, fmem_write_bytes ram (bv_unsigned a) (word_to_le_bytes W8 new_v))
         | _ => (BusFault, ram)
         end
       else (BusFault, ram)
@@ -120,41 +155,215 @@ Definition exec_blk_step (base size : Z) (req : BusReq) (st : VirtioBlkState) : 
   end.
 
 Definition exec_bus_route
-    (bcfg : VirtBoardConfig) (master : BusMaster) (req : BusReq) (sys : SysState)
-  : BusResp * SysState :=
+    (bcfg : VirtBoardConfig) (master : BusMaster) (req : BusReq) (sys : ExecSysState)
+  : BusResp * ExecSysState :=
   if req_in_range (vb_rom_base bcfg) (vb_rom_size bcfg) req then
-    let '(resp, rom') := exec_rom_step (vb_rom_base bcfg) (vb_rom_size bcfg) req (sys_rom sys) in
-    (resp, mkSysState (sys_harts sys) rom' (sys_ram sys) (sys_clint sys) (sys_plic sys) (sys_uart sys) (sys_blk sys))
+    let '(resp, rom') := exec_rom_step (vb_rom_base bcfg) (vb_rom_size bcfg) req (esys_rom sys) in
+    (resp, mkExecSysState (esys_harts sys) rom' (esys_ram sys) (esys_clint sys)
+             (esys_plic sys) (esys_uart sys) (esys_blk sys) (esys_disk sys))
   else if req_in_range (vb_clint_base bcfg) (vb_clint_size bcfg) req then
-    let '(resp, cl') := exec_clint_step (vb_clint_base bcfg) (vb_clint_size bcfg) (vb_num_harts bcfg) req (sys_clint sys) in
-    (resp, mkSysState (sys_harts sys) (sys_rom sys) (sys_ram sys) cl' (sys_plic sys) (sys_uart sys) (sys_blk sys))
+    let '(resp, cl') := exec_clint_step (vb_clint_base bcfg) (vb_clint_size bcfg) (vb_num_harts bcfg) req (esys_clint sys) in
+    (resp, mkExecSysState (esys_harts sys) (esys_rom sys) (esys_ram sys) cl'
+             (esys_plic sys) (esys_uart sys) (esys_blk sys) (esys_disk sys))
   else if req_in_range (vb_plic_base bcfg) (vb_plic_size bcfg) req then
-    let '(resp, pl') := exec_plic_step (vb_plic_base bcfg) (vb_plic_size bcfg) req (effective_plic bcfg sys) in
-    (resp, mkSysState (sys_harts sys) (sys_rom sys) (sys_ram sys) (sys_clint sys) pl' (sys_uart sys) (sys_blk sys))
+    let '(resp, pl') := exec_plic_step (vb_plic_base bcfg) (vb_plic_size bcfg) req (exec_effective_plic bcfg sys) in
+    (resp, mkExecSysState (esys_harts sys) (esys_rom sys) (esys_ram sys) (esys_clint sys)
+             pl' (esys_uart sys) (esys_blk sys) (esys_disk sys))
   else if req_in_range (vb_uart_base bcfg) (vb_uart_size bcfg) req then
-    let '(resp, ua') := exec_uart_step (vb_uart_base bcfg) (vb_uart_size bcfg) req (sys_uart sys) in
-    (resp, mkSysState (sys_harts sys) (sys_rom sys) (sys_ram sys) (sys_clint sys) (sys_plic sys) ua' (sys_blk sys))
+    let '(resp, ua') := exec_uart_step (vb_uart_base bcfg) (vb_uart_size bcfg) req (esys_uart sys) in
+    (resp, mkExecSysState (esys_harts sys) (esys_rom sys) (esys_ram sys) (esys_clint sys)
+             (esys_plic sys) ua' (esys_blk sys) (esys_disk sys))
   else if req_in_range (vb_blk_base bcfg) (vb_blk_size bcfg) req then
-    let '(resp, bl') := exec_blk_step (vb_blk_base bcfg) (vb_blk_size bcfg) req (sys_blk sys) in
-    (resp, mkSysState (sys_harts sys) (sys_rom sys) (sys_ram sys) (sys_clint sys) (sys_plic sys) (sys_uart sys) bl')
+    let '(resp, bl') := exec_blk_step (vb_blk_base bcfg) (vb_blk_size bcfg) req (esys_blk sys) in
+    (resp, mkExecSysState (esys_harts sys) (esys_rom sys) (esys_ram sys) (esys_clint sys)
+             (esys_plic sys) (esys_uart sys) bl' (esys_disk sys))
   else if req_in_range (vb_ram_base bcfg) (vb_ram_size bcfg) req then
-    let '(resp, rm') := exec_ram_step (vb_ram_base bcfg) (vb_ram_size bcfg) req (sys_ram sys) in
+    let '(resp, rm') := exec_ram_step (vb_ram_base bcfg) (vb_ram_size bcfg) req (esys_ram sys) in
     let harts' :=
       match resp with
-      | BusOk _ => snoop_all_harts bcfg master req (sys_harts sys)
-      | BusFault => sys_harts sys
+      | BusOk _ => snoop_all_harts bcfg master req (esys_harts sys)
+      | BusFault => esys_harts sys
       end
     in
-    (resp, mkSysState harts' (sys_rom sys) rm' (sys_clint sys) (sys_plic sys) (sys_uart sys) (sys_blk sys))
+    (resp, mkExecSysState harts' (esys_rom sys) rm' (esys_clint sys)
+             (esys_plic sys) (esys_uart sys) (esys_blk sys) (esys_disk sys))
   else (BusFault, sys).
+
+(** ** Executable Symmetric DMA Master Step ([virtio-blk]) *)
+
+Definition exec_blk_dma_step (bcfg : VirtBoardConfig) (sys : ExecSysState) : ExecSysState :=
+  let st := esys_blk sys in
+  let put_blk (st' : VirtioBlkState) (disk' : fast_mem) (s : ExecSysState) : ExecSysState :=
+    mkExecSysState (esys_harts s) (esys_rom s) (esys_ram s) (esys_clint s)
+      (esys_plic s) (esys_uart s) st' disk'
+  in
+  match blk_dma st with
+  | DmaIdle =>
+      if blk_queue_ready st && blk_notified st then
+        let avail_idx_pa := bv_add_Z (blk_avail_addr st) 2 in
+        let '(resp, sys1) := exec_bus_route bcfg MasterVirtioBlk (BusLoad avail_idx_pa W2 RData) sys in
+        match resp with
+        | BusOk rdata =>
+            let avail_idx := bv_unsigned (bv_extract 0 16 rdata) in
+            let st' :=
+              if Z.eqb avail_idx (blk_last_avail st `mod` 65536) then
+                mkVirtioBlkState (blk_disk st) (blk_capacity st)
+                  (blk_dev_feat_sel st) (blk_drv_feat_sel st) (blk_drv_feat_lo st) (blk_drv_feat_hi st)
+                  (blk_queue_sel st) (blk_queue_num st) (blk_queue_ready st)
+                  (blk_desc_addr st) (blk_avail_addr st) (blk_used_addr st)
+                  (blk_last_avail st) (blk_used_idx st) (blk_irq_status st) (blk_status st)
+                  false DmaIdle
+              else blk_with_dma st (DmaReadAvailEntry avail_idx)
+            in
+            put_blk st' (esys_disk sys1) sys1
+        | BusFault => sys1
+        end
+      else sys
+  | DmaReadAvailIdx => sys
+  | DmaReadAvailEntry avail_idx =>
+      let slot := blk_last_avail st `mod` blk_qsize st in
+      let entry_pa := bv_add_Z (blk_avail_addr st) (4 + 2 * slot) in
+      let '(resp, sys1) := exec_bus_route bcfg MasterVirtioBlk (BusLoad entry_pa W2 RData) sys in
+      match resp with
+      | BusOk rdata =>
+          put_blk (blk_with_dma st (DmaReadDesc0Addr (bv_unsigned (bv_extract 0 16 rdata)))) (esys_disk sys1) sys1
+      | BusFault => sys1
+      end
+  | DmaReadDesc0Addr head =>
+      let desc_pa := bv_add_Z (blk_desc_addr st) (16 * head) in
+      let '(resp, sys1) := exec_bus_route bcfg MasterVirtioBlk (BusLoad desc_pa W8 RData) sys in
+      match resp with
+      | BusOk rdata => put_blk (blk_with_dma st (DmaReadDesc0Next head rdata)) (esys_disk sys1) sys1
+      | BusFault => sys1
+      end
+  | DmaReadDesc0Next head hdr_pa =>
+      let next_pa := bv_add_Z (blk_desc_addr st) (16 * head + 14) in
+      let '(resp, sys1) := exec_bus_route bcfg MasterVirtioBlk (BusLoad next_pa W2 RData) sys in
+      match resp with
+      | BusOk rdata =>
+          put_blk (blk_with_dma st (DmaReadHdrType head hdr_pa (bv_unsigned (bv_extract 0 16 rdata)))) (esys_disk sys1) sys1
+      | BusFault => sys1
+      end
+  | DmaReadHdrType head hdr_pa desc1 =>
+      let '(resp, sys1) := exec_bus_route bcfg MasterVirtioBlk (BusLoad hdr_pa W4 RData) sys in
+      match resp with
+      | BusOk rdata =>
+          put_blk (blk_with_dma st (DmaReadHdrSector head hdr_pa desc1 (bv_unsigned (bv_extract 0 32 rdata)))) (esys_disk sys1) sys1
+      | BusFault => sys1
+      end
+  | DmaReadHdrSector head hdr_pa desc1 req_type =>
+      let sec_pa := bv_add_Z hdr_pa 8 in
+      let '(resp, sys1) := exec_bus_route bcfg MasterVirtioBlk (BusLoad sec_pa W8 RData) sys in
+      match resp with
+      | BusOk rdata =>
+          put_blk (blk_with_dma st (DmaReadDesc1Addr head desc1 req_type (bv_unsigned rdata))) (esys_disk sys1) sys1
+      | BusFault => sys1
+      end
+  | DmaReadDesc1Addr head desc1 req_type sector =>
+      let d1_pa := bv_add_Z (blk_desc_addr st) (16 * desc1) in
+      let '(resp, sys1) := exec_bus_route bcfg MasterVirtioBlk (BusLoad d1_pa W8 RData) sys in
+      match resp with
+      | BusOk rdata =>
+          put_blk (blk_with_dma st (DmaReadDesc1Len head desc1 req_type sector rdata)) (esys_disk sys1) sys1
+      | BusFault => sys1
+      end
+  | DmaReadDesc1Len head desc1 req_type sector buf_pa =>
+      let len_pa := bv_add_Z (blk_desc_addr st) (16 * desc1 + 8) in
+      let '(resp, sys1) := exec_bus_route bcfg MasterVirtioBlk (BusLoad len_pa W4 RData) sys in
+      match resp with
+      | BusOk rdata =>
+          put_blk (blk_with_dma st (DmaReadDesc1Next head desc1 req_type sector buf_pa (bv_unsigned (bv_extract 0 32 rdata)))) (esys_disk sys1) sys1
+      | BusFault => sys1
+      end
+  | DmaReadDesc1Next head desc1 req_type sector buf_pa buf_len =>
+      let next_pa := bv_add_Z (blk_desc_addr st) (16 * desc1 + 14) in
+      let '(resp, sys1) := exec_bus_route bcfg MasterVirtioBlk (BusLoad next_pa W2 RData) sys in
+      match resp with
+      | BusOk rdata =>
+          put_blk (blk_with_dma st (DmaReadDesc2Addr head (bv_unsigned (bv_extract 0 16 rdata)) req_type sector buf_pa buf_len)) (esys_disk sys1) sys1
+      | BusFault => sys1
+      end
+  | DmaReadDesc2Addr head desc2 req_type sector buf_pa buf_len =>
+      let d2_pa := bv_add_Z (blk_desc_addr st) (16 * desc2) in
+      let '(resp, sys1) := exec_bus_route bcfg MasterVirtioBlk (BusLoad d2_pa W8 RData) sys in
+      match resp with
+      | BusOk status_pa =>
+          let disk_off := sector * 512 in
+          let in_bounds := bool_decide (disk_off + buf_len <= blk_capacity st * 512) in
+          let next_phase :=
+            if negb (bool_decide (req_type = blk_req_type_in \/ req_type = blk_req_type_out)) then
+              DmaWriteStatus head 1 status_pa blk_status_unsup
+            else if negb in_bounds then
+              DmaWriteStatus head 1 status_pa blk_status_ioerr
+            else if Z.eqb buf_len 0 then
+              DmaWriteStatus head 1 status_pa blk_status_ok
+            else
+              DmaTransfer head req_type disk_off buf_pa buf_len buf_len status_pa
+          in
+          put_blk (blk_with_dma st next_phase) (esys_disk sys1) sys1
+      | BusFault => sys1
+      end
+  | DmaTransfer head req_type disk_off buf_pa rem total status_pa =>
+      if Z.eqb req_type blk_req_type_in then
+        let b := fmem_read_byte (esys_disk sys) disk_off in
+        let '(resp, sys1) := exec_bus_route bcfg MasterVirtioBlk (BusStore buf_pa W1 (zext64 b)) sys in
+        match resp with
+        | BusOk _ =>
+            let next_phase :=
+              if Z.eqb (rem - 1) 0 then DmaWriteStatus head (total + 1) status_pa blk_status_ok
+              else DmaTransfer head blk_req_type_in (disk_off + 1) (bv_add_Z buf_pa 1) (rem - 1) total status_pa
+            in
+            put_blk (blk_with_dma st next_phase) (esys_disk sys1) sys1
+        | BusFault => sys1
+        end
+      else
+        let '(resp, sys1) := exec_bus_route bcfg MasterVirtioBlk (BusLoad buf_pa W1 RData) sys in
+        match resp with
+        | BusOk rdata =>
+            let disk' := fmem_write_byte (esys_disk sys1) disk_off (bv_extract 0 8 rdata) in
+            let next_phase :=
+              if Z.eqb (rem - 1) 0 then DmaWriteStatus head 1 status_pa blk_status_ok
+              else DmaTransfer head blk_req_type_out (disk_off + 1) (bv_add_Z buf_pa 1) (rem - 1) total status_pa
+            in
+            put_blk (blk_with_dma st next_phase) disk' sys1
+        | BusFault => sys1
+        end
+  | DmaWriteStatus head written status_pa status =>
+      let '(_, sys1) := exec_bus_route bcfg MasterVirtioBlk (BusStore status_pa W1 (zext64 status)) sys in
+      put_blk (blk_with_dma st (DmaWriteUsedId head written)) (esys_disk sys1) sys1
+  | DmaWriteUsedId head written =>
+      let slot := blk_used_idx st `mod` blk_qsize st in
+      let id_pa := bv_add_Z (blk_used_addr st) (4 + 8 * slot) in
+      let '(_, sys1) := exec_bus_route bcfg MasterVirtioBlk (BusStore id_pa W4 (Z_to_bv 64 head)) sys in
+      put_blk (blk_with_dma st (DmaWriteUsedLen head written)) (esys_disk sys1) sys1
+  | DmaWriteUsedLen head written =>
+      let slot := blk_used_idx st `mod` blk_qsize st in
+      let len_pa := bv_add_Z (blk_used_addr st) (4 + 8 * slot + 4) in
+      let '(_, sys1) := exec_bus_route bcfg MasterVirtioBlk (BusStore len_pa W4 (Z_to_bv 64 written)) sys in
+      put_blk (blk_with_dma st DmaWriteUsedIdx) (esys_disk sys1) sys1
+  | DmaWriteUsedIdx =>
+      let idx_pa := bv_add_Z (blk_used_addr st) 2 in
+      let used' := (blk_used_idx st + 1) `mod` 65536 in
+      let avail' := (blk_last_avail st + 1) `mod` 65536 in
+      let irq' := bv_or (blk_irq_status st) (Z_to_bv 32 1) in
+      let '(_, sys1) := exec_bus_route bcfg MasterVirtioBlk (BusStore idx_pa W2 (Z_to_bv 64 used')) sys in
+      let st' :=
+        mkVirtioBlkState (blk_disk st) (blk_capacity st)
+          (blk_dev_feat_sel st) (blk_drv_feat_sel st) (blk_drv_feat_lo st) (blk_drv_feat_hi st)
+          (blk_queue_sel st) (blk_queue_num st) (blk_queue_ready st)
+          (blk_desc_addr st) (blk_avail_addr st) (blk_used_addr st)
+          avail' used' irq' (blk_status st) (blk_notified st) DmaIdle
+      in
+      put_blk st' (esys_disk sys1) sys1
+  end.
 
 (** ** Executable Sv39 Address Translation *)
 
 Fixpoint exec_sv39_ptw
     (bcfg : VirtBoardConfig) (cfg : PlatformConfig) (master : BusMaster)
     (cs : CsrState) (eff_priv : PrivilegeMode) (acc : AccessType) (va : vaddr)
-    (lvl : nat) (table_ppn : Z) (sys : SysState)
-  : (option (Sv39Level * word64) * option Exception) * SysState :=
+    (lvl : nat) (table_ppn : Z) (sys : ExecSysState)
+  : (option (Sv39Level * word64) * option Exception) * ExecSysState :=
   let pte_pa := Z_to_bv 64 (Z.shiftl table_ppn 12 + 8 * va_vpn_idx va lvl) in
   if negb (pmp_check (csr_pmp cs) PrivS pte_pa W8 AccLoad) then
     ((None, Some (access_fault_exc acc)), sys)
@@ -189,13 +398,12 @@ Fixpoint exec_sv39_ptw
 Definition exec_translate
     (bcfg : VirtBoardConfig) (cfg : PlatformConfig) (master : BusMaster)
     (cs : CsrState) (tlb : TlbState) (priv : PrivilegeMode)
-    (acc : AccessType) (va : vaddr) (sys : SysState)
-  : TransResult * SysState :=
+    (acc : AccessType) (va : vaddr) (sys : ExecSysState)
+  : TransResult * ExecSysState :=
   let eff := effective_priv cs priv acc in
   if negb (translation_active cs eff) then (TransOk va tlb, sys)
   else if negb (sv39_va_canonical va) then (TransFault (page_fault_exc acc), sys)
   else
-    (* Deterministic schedule: perform fresh PTW (always valid in relational translate_addr) *)
     let '((ok_opt, err_opt), sys1) :=
       exec_sv39_ptw bcfg cfg master cs eff acc va 2%nat (satp_ppn (csr_satp cs)) sys
     in
@@ -212,7 +420,7 @@ Definition exec_translate
 Definition exec_fetch_half
     (bcfg : VirtBoardConfig) (cfg : PlatformConfig) (master : BusMaster)
     (cs : CsrState) (tlb : TlbState) (ic : ICacheState) (priv : PrivilegeMode)
-    (va : vaddr) (sys : SysState) : HalfFetchRes * SysState :=
+    (va : vaddr) (sys : ExecSysState) : HalfFetchRes * ExecSysState :=
   let '(tres, sys1) := exec_translate bcfg cfg master cs tlb priv AccFetch va sys in
   match tres with
   | TransFault exc => (HalfFault exc va, sys1)
@@ -228,14 +436,14 @@ Definition exec_fetch_half
             | BusFault => (HalfFault ExcInstrAccessFault va, sys2)
             | BusOk rdata =>
                 let h16 := bv_extract 0 16 rdata in
-                (HalfOk h16 tlb' (icache_insert_half ic pa h16), sys2)
+                (HalfOk h16 tlb' ic, sys2)
             end
         end
   end.
 
 Definition exec_fetch_instr
     (bcfg : VirtBoardConfig) (cfg : PlatformConfig) (master : BusMaster)
-    (h : HartState) (sys : SysState) : FetchResult * SysState :=
+    (h : HartState) (sys : ExecSysState) : FetchResult * ExecSysState :=
   if bv_bit (hart_pc h) 0 then (FetchFault ExcInstrAddrMisaligned (hart_pc h), sys)
   else
     let '(r1, sys1) :=
@@ -262,7 +470,7 @@ Definition exec_fetch_instr
 
 Fixpoint exec_drain_sbuf
     (bcfg : VirtBoardConfig) (master : BusMaster)
-    (sbuf : list StoreBufEntry) (sys : SysState) : SysState :=
+    (sbuf : list StoreBufEntry) (sys : ExecSysState) : ExecSysState :=
   match sbuf with
   | [] => sys
   | e :: rest =>
@@ -275,8 +483,8 @@ Fixpoint exec_drain_sbuf
 Fixpoint exec_load_chunks
     (bcfg : VirtBoardConfig) (cfg : PlatformConfig) (master : BusMaster)
     (cs : CsrState) (priv : PrivilegeMode) (sbuf : list StoreBufEntry)
-    (tlb : TlbState) (chunks : list (vaddr * AccessWidth)) (sys : SysState)
-  : MemLoadRes * list StoreBufEntry * SysState :=
+    (tlb : TlbState) (chunks : list (vaddr * AccessWidth)) (sys : ExecSysState)
+  : MemLoadRes * list StoreBufEntry * ExecSysState :=
   match chunks with
   | [] => (LoadOk [] tlb, sbuf, sys)
   | (va, w) :: rest =>
@@ -322,8 +530,8 @@ Fixpoint exec_load_chunks
 Fixpoint exec_store_chunks
     (bcfg : VirtBoardConfig) (cfg : PlatformConfig) (master : BusMaster)
     (cs : CsrState) (priv : PrivilegeMode) (sbuf : list StoreBufEntry)
-    (tlb : TlbState) (chunks : list (vaddr * AccessWidth)) (bs : list byte) (sys : SysState)
-  : MemStoreRes * SysState :=
+    (tlb : TlbState) (chunks : list (vaddr * AccessWidth)) (bs : list byte) (sys : ExecSysState)
+  : MemStoreRes * ExecSysState :=
   match chunks with
   | [] => (StoreOk sbuf tlb, sys)
   | (va, w) :: rest =>
@@ -361,20 +569,19 @@ Fixpoint exec_store_chunks
 
 (** ** Executable Single-Hart Step (Using [FlocqFloatOps]) *)
 
-Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : SysState) : SysState :=
-  match sys_harts sys !! hid with
+Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysState) : ExecSysState :=
+  match esys_harts sys !! hid with
   | None => sys
   | Some h =>
       let cfg := board_to_platform_cfg bcfg hid in
-      let irqs := derive_irqs bcfg sys hid in
-      let mtime := clint_mtime (sys_clint sys) in
+      let irqs := exec_derive_irqs bcfg sys hid in
+      let mtime := clint_mtime (esys_clint sys) in
       let master := MasterHart hid in
-      let commit_h (h' : HartState) (sys' : SysState) : SysState :=
-        mkSysState (<[hid := h']> (sys_harts sys'))
-          (sys_rom sys') (sys_ram sys') (sys_clint sys')
-          (sys_plic sys') (sys_uart sys') (sys_blk sys')
+      let commit_h (h' : HartState) (sys' : ExecSysState) : ExecSysState :=
+        mkExecSysState (<[hid := h']> (esys_harts sys'))
+          (esys_rom sys') (esys_ram sys') (esys_clint sys')
+          (esys_plic sys') (esys_uart sys') (esys_blk sys') (esys_disk sys')
       in
-      (* 1. Drain one Store Buffer byte if non-empty (Ztso progress) *)
       match hart_sbuf h with
       | e :: rest =>
           let '(_, sys1) :=
@@ -382,7 +589,6 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : SysState) 
           in
           commit_h (set_sbuf h rest) sys1
       | [] =>
-          (* 2. Check asynchronous interrupts *)
           match select_pending_interrupt (hart_csr h) (hart_priv h) irqs with
           | Some irq =>
               commit_h (apply_trap h true (interrupt_code irq) (Z_to_bv 64 0)) sys
@@ -392,7 +598,6 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : SysState) 
                   commit_h (set_wait h false) sys
                 else sys
               else
-                (* 3. Fetch & Decode *)
                 let '(fres, sys1) := exec_fetch_instr bcfg cfg master h sys in
                 match fres with
                 | FetchFault exc fva =>
@@ -658,7 +863,6 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : SysState) 
                           commit_h (retire_to (set_tlb h1 (sfence_vma_filter va_opt asid_opt tlb1)) next_pc) sys1
                         else commit_h (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw)) sys1
                     | _ =>
-                        (* Remaining FP arithmetic / cmp / cvt / move / class *)
                         if negb (fp_enabled (hart_csr h)) then
                           commit_h (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw)) sys1
                         else
@@ -693,51 +897,48 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : SysState) 
       end
   end.
 
-(** ** Top-Level Deterministic Whole-Machine Step (For OCaml Runner) *)
+(** ** Top-Level Deterministic Whole-Machine Step (Harts + DMA + UART + CLINT) *)
 
-Definition exec_sys_step (bcfg : VirtBoardConfig) (sys : SysState)
-  : option SysEvent * SysState :=
-  (* Flush one UART TX byte if buffered so the host console streams immediately *)
-  match uart_tx_fifo (sys_uart sys) with
+Definition exec_sys_step (bcfg : VirtBoardConfig) (sys : ExecSysState)
+  : option SysEvent * ExecSysState :=
+  match uart_tx_fifo (esys_uart sys) with
   | b :: rest =>
-      let u := sys_uart sys in
+      let u := esys_uart sys in
       let u' := mkUartState (uart_rx_fifo u) rest (uart_ier u) (uart_lcr u)
                   (uart_mcr u) (uart_scr u) (uart_dll u) (uart_dlm u) in
       (Some (EvUartTx b),
-       mkSysState (sys_harts sys) (sys_rom sys) (sys_ram sys) (sys_clint sys)
-         (sys_plic sys) u' (sys_blk sys))
+       mkExecSysState (esys_harts sys) (esys_rom sys) (esys_ram sys) (esys_clint sys)
+         (esys_plic sys) u' (esys_blk sys) (esys_disk sys))
   | [] =>
-      (* Step all harts round-robin and tick CLINT *)
       let sys1 :=
         fold_left (fun s hid => exec_hart_step bcfg hid s)
           (seq 0 (vb_num_harts bcfg)) sys
       in
-      let sys2 :=
-        mkSysState (sys_harts sys1) (sys_rom sys1) (sys_ram sys1)
-          (clint_tick (sys_clint sys1)) (sys_plic sys1) (sys_uart sys1) (sys_blk sys1)
+      let sys2 := exec_blk_dma_step bcfg sys1 in
+      let sys3 :=
+        mkExecSysState (esys_harts sys2) (esys_rom sys2) (esys_ram sys2)
+          (clint_tick (esys_clint sys2)) (esys_plic sys2) (esys_uart sys2)
+          (esys_blk sys2) (esys_disk sys2)
       in
-      (None, sys2)
+      (None, sys3)
   end.
 
-(** Helper: check whether all harts are sleeping in WFI with no pending interrupts. *)
-Definition all_harts_halted (bcfg : VirtBoardConfig) (sys : SysState) : bool :=
+Definition exec_all_harts_halted (bcfg : VirtBoardConfig) (sys : ExecSysState) : bool :=
   forallb (fun hid =>
-    match sys_harts sys !! hid with
+    match esys_harts sys !! hid with
     | None => true
     | Some h =>
         hart_wait h &&
-        bool_decide (pending_interrupts (hart_csr h) (derive_irqs bcfg sys hid) = Z_to_bv 64 0)
+        bool_decide (pending_interrupts (hart_csr h) (exec_derive_irqs bcfg sys hid) = Z_to_bv 64 0)
     end
   ) (seq 0 (vb_num_harts bcfg)).
 
-(** Helper: read hart 0 PC for diagnostics. *)
-Definition hart0_pc (sys : SysState) : Z :=
-  match sys_harts sys !! 0%nat with
+Definition exec_hart0_pc (sys : ExecSysState) : Z :=
+  match esys_harts sys !! 0%nat with
   | Some h => bv_unsigned (hart_pc h)
   | None => 0
   end.
 
-(** Helper: construct a [byte] from a [Z] (for OCaml loader). *)
 Definition Z_to_byte (z : Z) : byte := Z_to_bv 8 z.
 Definition byte_to_Z (b : byte) : Z := bv_unsigned b.
 Definition Z_to_word64 (z : Z) : word64 := Z_to_bv 64 z.

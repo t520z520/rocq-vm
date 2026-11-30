@@ -16,12 +16,7 @@ if [[ -z "${RISCV_TESTS_SRC:-}" ]]; then
 fi
 
 if [[ ! -x "$RUNNER" ]]; then
-  echo "Building OCaml runner shell..."
-  ocamlopt -O2 -I "$ROOT_DIR/runner/extracted" \
-    "$ROOT_DIR/runner/extracted/rocq_vm.mli" \
-    "$ROOT_DIR/runner/extracted/rocq_vm.ml" \
-    "$ROOT_DIR/runner/main.ml" \
-    -o "$RUNNER"
+  "$ROOT_DIR/tests/build_runner.sh"
 fi
 
 # Representative upstream riscv-tests across all mandatory RVA20S64 extensions:
