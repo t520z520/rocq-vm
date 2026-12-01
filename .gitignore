@@ -10,7 +10,6 @@
 # Nix
 result
 result-*
-generated/
 
 # Rocq / Coq build artifacts (keep _CoqProject tracked)
 /Makefile

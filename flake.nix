@@ -163,7 +163,7 @@
                     name = "gen-rocq";
                     text = ''
                       set -euo pipefail
-                      OUT_DIR="$PWD/generated"
+                      OUT_DIR="$PWD/vendor/rocq-sail-riscv"
                       rm -rf "$OUT_DIR"
                       mkdir -p "$OUT_DIR"
                       cp -L "${rocqSailRiscvSrc}"/* "$OUT_DIR/"
