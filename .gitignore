@@ -14,6 +14,9 @@ result-*
 # Rocq / Coq build artifacts (keep _CoqProject tracked)
 /Makefile
 /Makefile.conf
+/Makefile.proofs
+/Makefile.proofs.conf
+/.Makefile.proofs.d
 *.vo
 *.vok
 *.vos

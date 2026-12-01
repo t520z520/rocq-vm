@@ -97,7 +97,7 @@
                 --memo-z3 \
                 --memo-z3-path "$Z3_CACHE" \
                 -o sail_riscv \
-                M_insts Zba Zbb Zbs Zca Zicsr_insts Zicntr Zifencei Sstc postlude \
+                extensions mops postlude \
                 riscv.sail_project
 
               cp "${sail-riscv}/handwritten_support/riscv_extras.v" "$out/riscv_extras.v"

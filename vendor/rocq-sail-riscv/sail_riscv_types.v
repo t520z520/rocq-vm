@@ -1568,60 +1568,6 @@ Instance Countable_cregidx : Countable cregidx := {|
 #[export]
 Instance dummy_cregidx : Inhabited (cregidx) := { inhabitant := Cregidx inhabitant }.
 
-Inductive csrop := CSRRW | CSRRS | CSRRC.
-Definition num_of_csrop (arg_ : csrop) : Z :=
-   match arg_ with | CSRRW => 0 | CSRRS => 1 | CSRRC => 2 end.
-
-Definition csrop_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 2)*) : csrop :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then CSRRW
-   else if Z.eqb (l__0) (1) then CSRRS
-   else CSRRC.
-
-Lemma csrop_num_of_roundtrip (x : csrop) : csrop_of_num (num_of_csrop x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_csrop_injective (x y : csrop) : num_of_csrop x = num_of_csrop y -> x = y.
-  intro.
-  rewrite <- (csrop_num_of_roundtrip x).
-  rewrite <- (csrop_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition csrop_eq_dec (x y : csrop) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_csrop x) (num_of_csrop y) with
-  | left e => left (num_of_csrop_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition csrop_beq (x y : csrop) : bool :=
-  Z.eqb (num_of_csrop x) (num_of_csrop y).
-Lemma csrop_beq_iff x y : csrop_beq x y = true <-> x = y.
-  unfold csrop_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_csrop_injective | congruence].
-Qed.
-Lemma csrop_beq_refl x : csrop_beq x x = true.
-apply csrop_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_csrop : EqDecision csrop := csrop_eq_dec.
-#[export]
-Instance Countable_csrop : Countable csrop.
-refine {|
-  encode x := encode (num_of_csrop x);
-  decode x := z ← decode x; mret (csrop_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite csrop_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_csrop : Inhabited csrop := { inhabitant := CSRRW }.
-
-
 Inductive f_bin_f_op_D := FSGNJ_D | FSGNJN_D | FSGNJX_D | FMIN_D | FMAX_D.
 Definition num_of_f_bin_f_op_D (arg_ : f_bin_f_op_D) : Z :=
    match arg_ with | FSGNJ_D => 0 | FSGNJN_D => 1 | FSGNJX_D => 2 | FMIN_D => 3 | FMAX_D => 4 end.
@@ -3685,49 +3631,6 @@ Defined.
 Instance dummy_hlvop : Inhabited hlvop := { inhabitant := HLV }.
 
 
-Record mul_op := {
-  mul_op_result_part : VectorHalf;
-  mul_op_signed_rs1 : Signedness;
-  mul_op_signed_rs2 : Signedness;
-}.
-Arguments mul_op : clear implicits.
-#[export]
-Instance Decidable_eq_mul_op : EqDecision mul_op.
-   intros [x0 x1 x2].
-   intros [y0 y1 y2].
-  cmp_record_field x0 y0.
-  cmp_record_field x1 y1.
-  cmp_record_field x2 y2.
-left; subst; reflexivity.
-Defined.
-#[export]
-Instance Countable_mul_op : Countable mul_op.
-refine {|
-  encode x := encode (mul_op_result_part x, mul_op_signed_rs1 x, mul_op_signed_rs2 x);
-  decode x := '(x0, x1, x2) ← decode x;
-              mret (Build_mul_op x0 x1 x2)
-|}.
-abstract (
-  intros [x0 x1 x2];
-  rewrite decode_encode;
-  reflexivity).
-Defined.
-
-Notation "{[ r 'with' 'mul_op_result_part' := e ]}" :=
-  match r with Build_mul_op _ (_ as f1) (_ as f2) => Build_mul_op e f1 f2 end (at level 1).
-Notation "{[ r 'with' 'mul_op_signed_rs1' := e ]}" :=
-  match r with Build_mul_op (_ as f0) _ (_ as f2) => Build_mul_op f0 e f2 end (at level 1).
-Notation "{[ r 'with' 'mul_op_signed_rs2' := e ]}" :=
-  match r with Build_mul_op (_ as f0) (_ as f1) _ => Build_mul_op f0 f1 e end (at level 1).
-#[export]
-Instance dummy_mul_op : Inhabited (mul_op) := {
-  inhabitant := {|
-    mul_op_result_part := inhabitant;
-    mul_op_signed_rs1 := inhabitant;
-    mul_op_signed_rs2 := inhabitant
-|} }.
-
-
 Inductive rop := ADD | SUB | SLL | SLT | SLTU | XOR | SRL | SRA | OR | AND.
 Definition num_of_rop (arg_ : rop) : Z :=
    match arg_ with
@@ -4015,292 +3918,6 @@ Defined.
 Instance dummy_uop : Inhabited uop := { inhabitant := LUI }.
 
 
-Inductive extop_zbb := SEXTB | SEXTH | ZEXTH.
-Definition num_of_extop_zbb (arg_ : extop_zbb) : Z :=
-   match arg_ with | SEXTB => 0 | SEXTH => 1 | ZEXTH => 2 end.
-
-Definition extop_zbb_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 2)*) : extop_zbb :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then SEXTB
-   else if Z.eqb (l__0) (1) then SEXTH
-   else ZEXTH.
-
-Lemma extop_zbb_num_of_roundtrip (x : extop_zbb) : extop_zbb_of_num (num_of_extop_zbb x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_extop_zbb_injective (x y : extop_zbb) : num_of_extop_zbb x = num_of_extop_zbb y -> x = y.
-  intro.
-  rewrite <- (extop_zbb_num_of_roundtrip x).
-  rewrite <- (extop_zbb_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition extop_zbb_eq_dec (x y : extop_zbb) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_extop_zbb x) (num_of_extop_zbb y) with
-  | left e => left (num_of_extop_zbb_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition extop_zbb_beq (x y : extop_zbb) : bool :=
-  Z.eqb (num_of_extop_zbb x) (num_of_extop_zbb y).
-Lemma extop_zbb_beq_iff x y : extop_zbb_beq x y = true <-> x = y.
-  unfold extop_zbb_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_extop_zbb_injective | congruence].
-Qed.
-Lemma extop_zbb_beq_refl x : extop_zbb_beq x x = true.
-apply extop_zbb_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_extop_zbb : EqDecision extop_zbb := extop_zbb_eq_dec.
-#[export]
-Instance Countable_extop_zbb : Countable extop_zbb.
-refine {|
-  encode x := encode (num_of_extop_zbb x);
-  decode x := z ← decode x; mret (extop_zbb_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite extop_zbb_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_extop_zbb : Inhabited extop_zbb := { inhabitant := SEXTB }.
-
-
-Inductive brop_zbb := ANDN | ORN | XNOR | MAX | MAXU | MIN | MINU | ROL | ROR.
-Definition num_of_brop_zbb (arg_ : brop_zbb) : Z :=
-   match arg_ with
-   | ANDN => 0
-   | ORN => 1
-   | XNOR => 2
-   | MAX => 3
-   | MAXU => 4
-   | MIN => 5
-   | MINU => 6
-   | ROL => 7
-   | ROR => 8
-   end.
-
-Definition brop_zbb_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 8)*) : brop_zbb :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then ANDN
-   else if Z.eqb (l__0) (1) then ORN
-   else if Z.eqb (l__0) (2) then XNOR
-   else if Z.eqb (l__0) (3) then MAX
-   else if Z.eqb (l__0) (4) then MAXU
-   else if Z.eqb (l__0) (5) then MIN
-   else if Z.eqb (l__0) (6) then MINU
-   else if Z.eqb (l__0) (7) then ROL
-   else ROR.
-
-Lemma brop_zbb_num_of_roundtrip (x : brop_zbb) : brop_zbb_of_num (num_of_brop_zbb x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_brop_zbb_injective (x y : brop_zbb) : num_of_brop_zbb x = num_of_brop_zbb y -> x = y.
-  intro.
-  rewrite <- (brop_zbb_num_of_roundtrip x).
-  rewrite <- (brop_zbb_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition brop_zbb_eq_dec (x y : brop_zbb) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_brop_zbb x) (num_of_brop_zbb y) with
-  | left e => left (num_of_brop_zbb_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition brop_zbb_beq (x y : brop_zbb) : bool :=
-  Z.eqb (num_of_brop_zbb x) (num_of_brop_zbb y).
-Lemma brop_zbb_beq_iff x y : brop_zbb_beq x y = true <-> x = y.
-  unfold brop_zbb_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_brop_zbb_injective | congruence].
-Qed.
-Lemma brop_zbb_beq_refl x : brop_zbb_beq x x = true.
-apply brop_zbb_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_brop_zbb : EqDecision brop_zbb := brop_zbb_eq_dec.
-#[export]
-Instance Countable_brop_zbb : Countable brop_zbb.
-refine {|
-  encode x := encode (num_of_brop_zbb x);
-  decode x := z ← decode x; mret (brop_zbb_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite brop_zbb_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_brop_zbb : Inhabited brop_zbb := { inhabitant := ANDN }.
-
-
-Inductive bropw_zbb := ROLW | RORW.
-Definition num_of_bropw_zbb (arg_ : bropw_zbb) : Z := match arg_ with | ROLW => 0 | RORW => 1 end.
-
-Definition bropw_zbb_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : bropw_zbb :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then ROLW
-   else RORW.
-
-Lemma bropw_zbb_num_of_roundtrip (x : bropw_zbb) : bropw_zbb_of_num (num_of_bropw_zbb x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_bropw_zbb_injective (x y : bropw_zbb) : num_of_bropw_zbb x = num_of_bropw_zbb y -> x = y.
-  intro.
-  rewrite <- (bropw_zbb_num_of_roundtrip x).
-  rewrite <- (bropw_zbb_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition bropw_zbb_eq_dec (x y : bropw_zbb) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_bropw_zbb x) (num_of_bropw_zbb y) with
-  | left e => left (num_of_bropw_zbb_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition bropw_zbb_beq (x y : bropw_zbb) : bool :=
-  Z.eqb (num_of_bropw_zbb x) (num_of_bropw_zbb y).
-Lemma bropw_zbb_beq_iff x y : bropw_zbb_beq x y = true <-> x = y.
-  unfold bropw_zbb_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_bropw_zbb_injective | congruence].
-Qed.
-Lemma bropw_zbb_beq_refl x : bropw_zbb_beq x x = true.
-apply bropw_zbb_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_bropw_zbb : EqDecision bropw_zbb := bropw_zbb_eq_dec.
-#[export]
-Instance Countable_bropw_zbb : Countable bropw_zbb.
-refine {|
-  encode x := encode (num_of_bropw_zbb x);
-  decode x := z ← decode x; mret (bropw_zbb_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite bropw_zbb_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_bropw_zbb : Inhabited bropw_zbb := { inhabitant := ROLW }.
-
-
-Inductive biop_zbs := BCLRI | BEXTI | BINVI | BSETI.
-Definition num_of_biop_zbs (arg_ : biop_zbs) : Z :=
-   match arg_ with | BCLRI => 0 | BEXTI => 1 | BINVI => 2 | BSETI => 3 end.
-
-Definition biop_zbs_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : biop_zbs :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then BCLRI
-   else if Z.eqb (l__0) (1) then BEXTI
-   else if Z.eqb (l__0) (2) then BINVI
-   else BSETI.
-
-Lemma biop_zbs_num_of_roundtrip (x : biop_zbs) : biop_zbs_of_num (num_of_biop_zbs x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_biop_zbs_injective (x y : biop_zbs) : num_of_biop_zbs x = num_of_biop_zbs y -> x = y.
-  intro.
-  rewrite <- (biop_zbs_num_of_roundtrip x).
-  rewrite <- (biop_zbs_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition biop_zbs_eq_dec (x y : biop_zbs) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_biop_zbs x) (num_of_biop_zbs y) with
-  | left e => left (num_of_biop_zbs_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition biop_zbs_beq (x y : biop_zbs) : bool :=
-  Z.eqb (num_of_biop_zbs x) (num_of_biop_zbs y).
-Lemma biop_zbs_beq_iff x y : biop_zbs_beq x y = true <-> x = y.
-  unfold biop_zbs_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_biop_zbs_injective | congruence].
-Qed.
-Lemma biop_zbs_beq_refl x : biop_zbs_beq x x = true.
-apply biop_zbs_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_biop_zbs : EqDecision biop_zbs := biop_zbs_eq_dec.
-#[export]
-Instance Countable_biop_zbs : Countable biop_zbs.
-refine {|
-  encode x := encode (num_of_biop_zbs x);
-  decode x := z ← decode x; mret (biop_zbs_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite biop_zbs_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_biop_zbs : Inhabited biop_zbs := { inhabitant := BCLRI }.
-
-
-Inductive brop_zbs := BCLR | BEXT | BINV | BSET.
-Definition num_of_brop_zbs (arg_ : brop_zbs) : Z :=
-   match arg_ with | BCLR => 0 | BEXT => 1 | BINV => 2 | BSET => 3 end.
-
-Definition brop_zbs_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : brop_zbs :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then BCLR
-   else if Z.eqb (l__0) (1) then BEXT
-   else if Z.eqb (l__0) (2) then BINV
-   else BSET.
-
-Lemma brop_zbs_num_of_roundtrip (x : brop_zbs) : brop_zbs_of_num (num_of_brop_zbs x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_brop_zbs_injective (x y : brop_zbs) : num_of_brop_zbs x = num_of_brop_zbs y -> x = y.
-  intro.
-  rewrite <- (brop_zbs_num_of_roundtrip x).
-  rewrite <- (brop_zbs_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition brop_zbs_eq_dec (x y : brop_zbs) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_brop_zbs x) (num_of_brop_zbs y) with
-  | left e => left (num_of_brop_zbs_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition brop_zbs_beq (x y : brop_zbs) : bool :=
-  Z.eqb (num_of_brop_zbs x) (num_of_brop_zbs y).
-Lemma brop_zbs_beq_iff x y : brop_zbs_beq x y = true <-> x = y.
-  unfold brop_zbs_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_brop_zbs_injective | congruence].
-Qed.
-Lemma brop_zbs_beq_refl x : brop_zbs_beq x x = true.
-apply brop_zbs_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_brop_zbs : EqDecision brop_zbs := brop_zbs_eq_dec.
-#[export]
-Instance Countable_brop_zbs : Countable brop_zbs.
-refine {|
-  encode x := encode (num_of_brop_zbs x);
-  decode x := z ← decode x; mret (brop_zbs_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite brop_zbs_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_brop_zbs : Inhabited brop_zbs := { inhabitant := BCLR }.
-
-
 Inductive f_un_rm_ff_op_S := FSQRT_S.
 Definition num_of_f_un_rm_ff_op_S (arg_ : f_un_rm_ff_op_S) : Z :=
    match arg_ with | FSQRT_S => 0 end.
@@ -4356,8 +3973,6 @@ Definition half : Type := bits 16.
 
 Definition landing_pad_label : Type := bits 20.
 
-Definition shamt_zba : Type := bits 2.
-
 Definition word : Type := bits 32.
 
 Definition word_width : Type := Z.
@@ -4391,64 +4006,6 @@ Inductive instruction :=
 | AMO : (amoop * bool * bool * regidx * regidx * word_width_wide * regidx) -> instruction
 | LOADRES : (bool * bool * regidx * word_width * regidx) -> instruction
 | STORECON : (bool * bool * regidx * regidx * word_width * regidx) -> instruction
-| MUL : (regidx * regidx * regidx * mul_op) -> instruction
-| DIV : (regidx * regidx * regidx * bool) -> instruction
-| REM : (regidx * regidx * regidx * bool) -> instruction
-| MULW : (regidx * regidx * regidx) -> instruction
-| DIVW : (regidx * regidx * regidx * bool) -> instruction
-| REMW : (regidx * regidx * regidx * bool) -> instruction
-| SLLIUW : (bits 6 * regidx * regidx) -> instruction
-| ZBA_RTYPEUW : (regidx * regidx * regidx * shamt_zba) -> instruction
-| ZBA_RTYPE : (regidx * regidx * regidx * shamt_zba) -> instruction
-| RORIW : (bits 5 * regidx * regidx) -> instruction
-| RORI : (bits 6 * regidx * regidx) -> instruction
-| ZBB_RTYPEW : (regidx * regidx * regidx * bropw_zbb) -> instruction
-| ZBB_RTYPE : (regidx * regidx * regidx * brop_zbb) -> instruction
-| ZBB_EXTOP : (regidx * regidx * extop_zbb) -> instruction
-| REV8 : (regidx * regidx) -> instruction
-| ORCB : (regidx * regidx) -> instruction
-| CPOP : (regidx * regidx) -> instruction
-| CPOPW : (regidx * regidx) -> instruction
-| CLZ : (regidx * regidx) -> instruction
-| CLZW : (regidx * regidx) -> instruction
-| CTZ : (regidx * regidx) -> instruction
-| CTZW : (regidx * regidx) -> instruction
-| ZBS_IOP : (bits 6 * regidx * regidx * biop_zbs) -> instruction
-| ZBS_RTYPE : (regidx * regidx * regidx * brop_zbs) -> instruction
-| C_NOP : bits 6 -> instruction
-| C_ADDI4SPN : (cregidx * bits 8) -> instruction
-| C_LW : (bits 5 * cregidx * cregidx) -> instruction
-| C_LD : (bits 5 * cregidx * cregidx) -> instruction
-| C_SW : (bits 5 * cregidx * cregidx) -> instruction
-| C_SD : (bits 5 * cregidx * cregidx) -> instruction
-| C_ADDI : (bits 6 * regidx) -> instruction
-| C_JAL : bits 11 -> instruction
-| C_ADDIW : (bits 6 * regidx) -> instruction
-| C_LI : (bits 6 * regidx) -> instruction
-| C_ADDI16SP : bits 6 -> instruction
-| C_LUI : (bits 6 * regidx) -> instruction
-| C_SRLI : (bits 6 * cregidx) -> instruction
-| C_SRAI : (bits 6 * cregidx) -> instruction
-| C_ANDI : (bits 6 * cregidx) -> instruction
-| C_SUB : (cregidx * cregidx) -> instruction
-| C_XOR : (cregidx * cregidx) -> instruction
-| C_OR : (cregidx * cregidx) -> instruction
-| C_AND : (cregidx * cregidx) -> instruction
-| C_SUBW : (cregidx * cregidx) -> instruction
-| C_ADDW : (cregidx * cregidx) -> instruction
-| C_J : bits 11 -> instruction
-| C_BEQZ : (bits 8 * cregidx) -> instruction
-| C_BNEZ : (bits 8 * cregidx) -> instruction
-| C_SLLI : (bits 6 * regidx) -> instruction
-| C_LWSP : (bits 6 * regidx) -> instruction
-| C_LDSP : (bits 6 * regidx) -> instruction
-| C_SWSP : (bits 6 * regidx) -> instruction
-| C_SDSP : (bits 6 * regidx) -> instruction
-| C_JR : regidx -> instruction
-| C_JALR : regidx -> instruction
-| C_MV : (regidx * regidx) -> instruction
-| C_EBREAK : unit -> instruction
-| C_ADD : (regidx * regidx) -> instruction
 | HLVTYPE : (word_width * hlvop * bool * regidx * regidx) -> instruction
 | HSV : (word_width * regidx * regidx) -> instruction
 | HFENCE_VVMA : (regidx * regidx) -> instruction
@@ -4514,11 +4071,8 @@ Inductive instruction :=
 | FLEQ_D : (fregidx * fregidx * regidx) -> instruction
 | FLTQ_D : (fregidx * fregidx * regidx) -> instruction
 | FCVTMOD_W_D : (fregidx * regidx) -> instruction
-| CSRReg : (csreg * regidx * regidx * csrop) -> instruction
-| CSRImm : (csreg * bits 5 * regidx * csrop) -> instruction
 | ZICBOM : (cbop_zicbom * regidx) -> instruction
-| ZICBOZ : regidx -> instruction
-| FENCEI : (bits 12 * regidx * regidx) -> instruction.
+| ZICBOZ : regidx -> instruction.
 Arguments instruction : clear implicits.
 
 Definition sail_instruction_encode (x : instruction) := match x with
@@ -4548,134 +4102,73 @@ Definition sail_instruction_encode (x : instruction) := match x with
   | AMO x' => encode (23, encode x')
   | LOADRES x' => encode (24, encode x')
   | STORECON x' => encode (25, encode x')
-  | MUL x' => encode (26, encode x')
-  | DIV x' => encode (27, encode x')
-  | REM x' => encode (28, encode x')
-  | MULW x' => encode (29, encode x')
-  | DIVW x' => encode (30, encode x')
-  | REMW x' => encode (31, encode x')
-  | SLLIUW x' => encode (32, encode x')
-  | ZBA_RTYPEUW x' => encode (33, encode x')
-  | ZBA_RTYPE x' => encode (34, encode x')
-  | RORIW x' => encode (35, encode x')
-  | RORI x' => encode (36, encode x')
-  | ZBB_RTYPEW x' => encode (37, encode x')
-  | ZBB_RTYPE x' => encode (38, encode x')
-  | ZBB_EXTOP x' => encode (39, encode x')
-  | REV8 x' => encode (40, encode x')
-  | ORCB x' => encode (41, encode x')
-  | CPOP x' => encode (42, encode x')
-  | CPOPW x' => encode (43, encode x')
-  | CLZ x' => encode (44, encode x')
-  | CLZW x' => encode (45, encode x')
-  | CTZ x' => encode (46, encode x')
-  | CTZW x' => encode (47, encode x')
-  | ZBS_IOP x' => encode (48, encode x')
-  | ZBS_RTYPE x' => encode (49, encode x')
-  | C_NOP x' => encode (50, encode x')
-  | C_ADDI4SPN x' => encode (51, encode x')
-  | C_LW x' => encode (52, encode x')
-  | C_LD x' => encode (53, encode x')
-  | C_SW x' => encode (54, encode x')
-  | C_SD x' => encode (55, encode x')
-  | C_ADDI x' => encode (56, encode x')
-  | C_JAL x' => encode (57, encode x')
-  | C_ADDIW x' => encode (58, encode x')
-  | C_LI x' => encode (59, encode x')
-  | C_ADDI16SP x' => encode (60, encode x')
-  | C_LUI x' => encode (61, encode x')
-  | C_SRLI x' => encode (62, encode x')
-  | C_SRAI x' => encode (63, encode x')
-  | C_ANDI x' => encode (64, encode x')
-  | C_SUB x' => encode (65, encode x')
-  | C_XOR x' => encode (66, encode x')
-  | C_OR x' => encode (67, encode x')
-  | C_AND x' => encode (68, encode x')
-  | C_SUBW x' => encode (69, encode x')
-  | C_ADDW x' => encode (70, encode x')
-  | C_J x' => encode (71, encode x')
-  | C_BEQZ x' => encode (72, encode x')
-  | C_BNEZ x' => encode (73, encode x')
-  | C_SLLI x' => encode (74, encode x')
-  | C_LWSP x' => encode (75, encode x')
-  | C_LDSP x' => encode (76, encode x')
-  | C_SWSP x' => encode (77, encode x')
-  | C_SDSP x' => encode (78, encode x')
-  | C_JR x' => encode (79, encode x')
-  | C_JALR x' => encode (80, encode x')
-  | C_MV x' => encode (81, encode x')
-  | C_EBREAK x' => encode (82, encode x')
-  | C_ADD x' => encode (83, encode x')
-  | HLVTYPE x' => encode (84, encode x')
-  | HSV x' => encode (85, encode x')
-  | HFENCE_VVMA x' => encode (86, encode x')
-  | HFENCE_GVMA x' => encode (87, encode x')
-  | LOAD_FP x' => encode (88, encode x')
-  | STORE_FP x' => encode (89, encode x')
-  | F_MADD_TYPE_S x' => encode (90, encode x')
-  | F_BIN_RM_TYPE_S x' => encode (91, encode x')
-  | F_UN_RM_FF_TYPE_S x' => encode (92, encode x')
-  | F_UN_RM_FX_TYPE_S x' => encode (93, encode x')
-  | F_UN_RM_XF_TYPE_S x' => encode (94, encode x')
-  | F_BIN_TYPE_F_S x' => encode (95, encode x')
-  | F_BIN_TYPE_X_S x' => encode (96, encode x')
-  | F_UN_TYPE_F_S x' => encode (97, encode x')
-  | F_UN_TYPE_X_S x' => encode (98, encode x')
-  | C_FLWSP x' => encode (99, encode x')
-  | C_FSWSP x' => encode (100, encode x')
-  | C_FLW x' => encode (101, encode x')
-  | C_FSW x' => encode (102, encode x')
-  | F_MADD_TYPE_D x' => encode (103, encode x')
-  | F_BIN_RM_TYPE_D x' => encode (104, encode x')
-  | F_UN_RM_FF_TYPE_D x' => encode (105, encode x')
-  | F_UN_RM_XF_TYPE_D x' => encode (106, encode x')
-  | F_UN_RM_FX_TYPE_D x' => encode (107, encode x')
-  | F_BIN_F_TYPE_D x' => encode (108, encode x')
-  | F_BIN_X_TYPE_D x' => encode (109, encode x')
-  | F_UN_X_TYPE_D x' => encode (110, encode x')
-  | F_UN_F_TYPE_D x' => encode (111, encode x')
-  | C_FLDSP x' => encode (112, encode x')
-  | C_FSDSP x' => encode (113, encode x')
-  | C_FLD x' => encode (114, encode x')
-  | C_FSD x' => encode (115, encode x')
-  | F_BIN_RM_TYPE_H x' => encode (116, encode x')
-  | F_MADD_TYPE_H x' => encode (117, encode x')
-  | F_BIN_F_TYPE_H x' => encode (118, encode x')
-  | F_BIN_X_TYPE_H x' => encode (119, encode x')
-  | F_UN_RM_FF_TYPE_H x' => encode (120, encode x')
-  | F_UN_RM_FX_TYPE_H x' => encode (121, encode x')
-  | F_UN_RM_XF_TYPE_H x' => encode (122, encode x')
-  | F_UN_F_TYPE_H x' => encode (123, encode x')
-  | F_UN_X_TYPE_H x' => encode (124, encode x')
-  | FLI_H x' => encode (125, encode x')
-  | FLI_S x' => encode (126, encode x')
-  | FLI_D x' => encode (127, encode x')
-  | FMINM_H x' => encode (128, encode x')
-  | FMAXM_H x' => encode (129, encode x')
-  | FMINM_S x' => encode (130, encode x')
-  | FMAXM_S x' => encode (131, encode x')
-  | FMINM_D x' => encode (132, encode x')
-  | FMAXM_D x' => encode (133, encode x')
-  | FROUND_H x' => encode (134, encode x')
-  | FROUNDNX_H x' => encode (135, encode x')
-  | FROUND_S x' => encode (136, encode x')
-  | FROUNDNX_S x' => encode (137, encode x')
-  | FROUND_D x' => encode (138, encode x')
-  | FROUNDNX_D x' => encode (139, encode x')
-  | FMVH_X_D x' => encode (140, encode x')
-  | FMVP_D_X x' => encode (141, encode x')
-  | FLEQ_H x' => encode (142, encode x')
-  | FLTQ_H x' => encode (143, encode x')
-  | FLEQ_S x' => encode (144, encode x')
-  | FLTQ_S x' => encode (145, encode x')
-  | FLEQ_D x' => encode (146, encode x')
-  | FLTQ_D x' => encode (147, encode x')
-  | FCVTMOD_W_D x' => encode (148, encode x')
-  | CSRReg x' => encode (149, encode x')
-  | CSRImm x' => encode (150, encode x')
-  | ZICBOM x' => encode (151, encode x')
-  | ZICBOZ x' => encode (152, encode x')
-  | FENCEI x' => encode (153, encode x') end.
+  | HLVTYPE x' => encode (26, encode x')
+  | HSV x' => encode (27, encode x')
+  | HFENCE_VVMA x' => encode (28, encode x')
+  | HFENCE_GVMA x' => encode (29, encode x')
+  | LOAD_FP x' => encode (30, encode x')
+  | STORE_FP x' => encode (31, encode x')
+  | F_MADD_TYPE_S x' => encode (32, encode x')
+  | F_BIN_RM_TYPE_S x' => encode (33, encode x')
+  | F_UN_RM_FF_TYPE_S x' => encode (34, encode x')
+  | F_UN_RM_FX_TYPE_S x' => encode (35, encode x')
+  | F_UN_RM_XF_TYPE_S x' => encode (36, encode x')
+  | F_BIN_TYPE_F_S x' => encode (37, encode x')
+  | F_BIN_TYPE_X_S x' => encode (38, encode x')
+  | F_UN_TYPE_F_S x' => encode (39, encode x')
+  | F_UN_TYPE_X_S x' => encode (40, encode x')
+  | C_FLWSP x' => encode (41, encode x')
+  | C_FSWSP x' => encode (42, encode x')
+  | C_FLW x' => encode (43, encode x')
+  | C_FSW x' => encode (44, encode x')
+  | F_MADD_TYPE_D x' => encode (45, encode x')
+  | F_BIN_RM_TYPE_D x' => encode (46, encode x')
+  | F_UN_RM_FF_TYPE_D x' => encode (47, encode x')
+  | F_UN_RM_XF_TYPE_D x' => encode (48, encode x')
+  | F_UN_RM_FX_TYPE_D x' => encode (49, encode x')
+  | F_BIN_F_TYPE_D x' => encode (50, encode x')
+  | F_BIN_X_TYPE_D x' => encode (51, encode x')
+  | F_UN_X_TYPE_D x' => encode (52, encode x')
+  | F_UN_F_TYPE_D x' => encode (53, encode x')
+  | C_FLDSP x' => encode (54, encode x')
+  | C_FSDSP x' => encode (55, encode x')
+  | C_FLD x' => encode (56, encode x')
+  | C_FSD x' => encode (57, encode x')
+  | F_BIN_RM_TYPE_H x' => encode (58, encode x')
+  | F_MADD_TYPE_H x' => encode (59, encode x')
+  | F_BIN_F_TYPE_H x' => encode (60, encode x')
+  | F_BIN_X_TYPE_H x' => encode (61, encode x')
+  | F_UN_RM_FF_TYPE_H x' => encode (62, encode x')
+  | F_UN_RM_FX_TYPE_H x' => encode (63, encode x')
+  | F_UN_RM_XF_TYPE_H x' => encode (64, encode x')
+  | F_UN_F_TYPE_H x' => encode (65, encode x')
+  | F_UN_X_TYPE_H x' => encode (66, encode x')
+  | FLI_H x' => encode (67, encode x')
+  | FLI_S x' => encode (68, encode x')
+  | FLI_D x' => encode (69, encode x')
+  | FMINM_H x' => encode (70, encode x')
+  | FMAXM_H x' => encode (71, encode x')
+  | FMINM_S x' => encode (72, encode x')
+  | FMAXM_S x' => encode (73, encode x')
+  | FMINM_D x' => encode (74, encode x')
+  | FMAXM_D x' => encode (75, encode x')
+  | FROUND_H x' => encode (76, encode x')
+  | FROUNDNX_H x' => encode (77, encode x')
+  | FROUND_S x' => encode (78, encode x')
+  | FROUNDNX_S x' => encode (79, encode x')
+  | FROUND_D x' => encode (80, encode x')
+  | FROUNDNX_D x' => encode (81, encode x')
+  | FMVH_X_D x' => encode (82, encode x')
+  | FMVP_D_X x' => encode (83, encode x')
+  | FLEQ_H x' => encode (84, encode x')
+  | FLTQ_H x' => encode (85, encode x')
+  | FLEQ_S x' => encode (86, encode x')
+  | FLTQ_S x' => encode (87, encode x')
+  | FLEQ_D x' => encode (88, encode x')
+  | FLTQ_D x' => encode (89, encode x')
+  | FCVTMOD_W_D x' => encode (90, encode x')
+  | ZICBOM x' => encode (91, encode x')
+  | ZICBOZ x' => encode (92, encode x') end.
 Definition sail_instruction_decode x : option instruction := match decode x with
   | Some (0, x') => ILLEGAL <$> decode x'
   | Some (1, x') => C_ILLEGAL <$> decode x'
@@ -4703,140 +4196,79 @@ Definition sail_instruction_decode x : option instruction := match decode x with
   | Some (23, x') => AMO <$> decode x'
   | Some (24, x') => LOADRES <$> decode x'
   | Some (25, x') => STORECON <$> decode x'
-  | Some (26, x') => MUL <$> decode x'
-  | Some (27, x') => DIV <$> decode x'
-  | Some (28, x') => REM <$> decode x'
-  | Some (29, x') => MULW <$> decode x'
-  | Some (30, x') => DIVW <$> decode x'
-  | Some (31, x') => REMW <$> decode x'
-  | Some (32, x') => SLLIUW <$> decode x'
-  | Some (33, x') => ZBA_RTYPEUW <$> decode x'
-  | Some (34, x') => ZBA_RTYPE <$> decode x'
-  | Some (35, x') => RORIW <$> decode x'
-  | Some (36, x') => RORI <$> decode x'
-  | Some (37, x') => ZBB_RTYPEW <$> decode x'
-  | Some (38, x') => ZBB_RTYPE <$> decode x'
-  | Some (39, x') => ZBB_EXTOP <$> decode x'
-  | Some (40, x') => REV8 <$> decode x'
-  | Some (41, x') => ORCB <$> decode x'
-  | Some (42, x') => CPOP <$> decode x'
-  | Some (43, x') => CPOPW <$> decode x'
-  | Some (44, x') => CLZ <$> decode x'
-  | Some (45, x') => CLZW <$> decode x'
-  | Some (46, x') => CTZ <$> decode x'
-  | Some (47, x') => CTZW <$> decode x'
-  | Some (48, x') => ZBS_IOP <$> decode x'
-  | Some (49, x') => ZBS_RTYPE <$> decode x'
-  | Some (50, x') => C_NOP <$> decode x'
-  | Some (51, x') => C_ADDI4SPN <$> decode x'
-  | Some (52, x') => C_LW <$> decode x'
-  | Some (53, x') => C_LD <$> decode x'
-  | Some (54, x') => C_SW <$> decode x'
-  | Some (55, x') => C_SD <$> decode x'
-  | Some (56, x') => C_ADDI <$> decode x'
-  | Some (57, x') => C_JAL <$> decode x'
-  | Some (58, x') => C_ADDIW <$> decode x'
-  | Some (59, x') => C_LI <$> decode x'
-  | Some (60, x') => C_ADDI16SP <$> decode x'
-  | Some (61, x') => C_LUI <$> decode x'
-  | Some (62, x') => C_SRLI <$> decode x'
-  | Some (63, x') => C_SRAI <$> decode x'
-  | Some (64, x') => C_ANDI <$> decode x'
-  | Some (65, x') => C_SUB <$> decode x'
-  | Some (66, x') => C_XOR <$> decode x'
-  | Some (67, x') => C_OR <$> decode x'
-  | Some (68, x') => C_AND <$> decode x'
-  | Some (69, x') => C_SUBW <$> decode x'
-  | Some (70, x') => C_ADDW <$> decode x'
-  | Some (71, x') => C_J <$> decode x'
-  | Some (72, x') => C_BEQZ <$> decode x'
-  | Some (73, x') => C_BNEZ <$> decode x'
-  | Some (74, x') => C_SLLI <$> decode x'
-  | Some (75, x') => C_LWSP <$> decode x'
-  | Some (76, x') => C_LDSP <$> decode x'
-  | Some (77, x') => C_SWSP <$> decode x'
-  | Some (78, x') => C_SDSP <$> decode x'
-  | Some (79, x') => C_JR <$> decode x'
-  | Some (80, x') => C_JALR <$> decode x'
-  | Some (81, x') => C_MV <$> decode x'
-  | Some (82, x') => C_EBREAK <$> decode x'
-  | Some (83, x') => C_ADD <$> decode x'
-  | Some (84, x') => HLVTYPE <$> decode x'
-  | Some (85, x') => HSV <$> decode x'
-  | Some (86, x') => HFENCE_VVMA <$> decode x'
-  | Some (87, x') => HFENCE_GVMA <$> decode x'
-  | Some (88, x') => LOAD_FP <$> decode x'
-  | Some (89, x') => STORE_FP <$> decode x'
-  | Some (90, x') => F_MADD_TYPE_S <$> decode x'
-  | Some (91, x') => F_BIN_RM_TYPE_S <$> decode x'
-  | Some (92, x') => F_UN_RM_FF_TYPE_S <$> decode x'
-  | Some (93, x') => F_UN_RM_FX_TYPE_S <$> decode x'
-  | Some (94, x') => F_UN_RM_XF_TYPE_S <$> decode x'
-  | Some (95, x') => F_BIN_TYPE_F_S <$> decode x'
-  | Some (96, x') => F_BIN_TYPE_X_S <$> decode x'
-  | Some (97, x') => F_UN_TYPE_F_S <$> decode x'
-  | Some (98, x') => F_UN_TYPE_X_S <$> decode x'
-  | Some (99, x') => C_FLWSP <$> decode x'
-  | Some (100, x') => C_FSWSP <$> decode x'
-  | Some (101, x') => C_FLW <$> decode x'
-  | Some (102, x') => C_FSW <$> decode x'
-  | Some (103, x') => F_MADD_TYPE_D <$> decode x'
-  | Some (104, x') => F_BIN_RM_TYPE_D <$> decode x'
-  | Some (105, x') => F_UN_RM_FF_TYPE_D <$> decode x'
-  | Some (106, x') => F_UN_RM_XF_TYPE_D <$> decode x'
-  | Some (107, x') => F_UN_RM_FX_TYPE_D <$> decode x'
-  | Some (108, x') => F_BIN_F_TYPE_D <$> decode x'
-  | Some (109, x') => F_BIN_X_TYPE_D <$> decode x'
-  | Some (110, x') => F_UN_X_TYPE_D <$> decode x'
-  | Some (111, x') => F_UN_F_TYPE_D <$> decode x'
-  | Some (112, x') => C_FLDSP <$> decode x'
-  | Some (113, x') => C_FSDSP <$> decode x'
-  | Some (114, x') => C_FLD <$> decode x'
-  | Some (115, x') => C_FSD <$> decode x'
-  | Some (116, x') => F_BIN_RM_TYPE_H <$> decode x'
-  | Some (117, x') => F_MADD_TYPE_H <$> decode x'
-  | Some (118, x') => F_BIN_F_TYPE_H <$> decode x'
-  | Some (119, x') => F_BIN_X_TYPE_H <$> decode x'
-  | Some (120, x') => F_UN_RM_FF_TYPE_H <$> decode x'
-  | Some (121, x') => F_UN_RM_FX_TYPE_H <$> decode x'
-  | Some (122, x') => F_UN_RM_XF_TYPE_H <$> decode x'
-  | Some (123, x') => F_UN_F_TYPE_H <$> decode x'
-  | Some (124, x') => F_UN_X_TYPE_H <$> decode x'
-  | Some (125, x') => FLI_H <$> decode x'
-  | Some (126, x') => FLI_S <$> decode x'
-  | Some (127, x') => FLI_D <$> decode x'
-  | Some (128, x') => FMINM_H <$> decode x'
-  | Some (129, x') => FMAXM_H <$> decode x'
-  | Some (130, x') => FMINM_S <$> decode x'
-  | Some (131, x') => FMAXM_S <$> decode x'
-  | Some (132, x') => FMINM_D <$> decode x'
-  | Some (133, x') => FMAXM_D <$> decode x'
-  | Some (134, x') => FROUND_H <$> decode x'
-  | Some (135, x') => FROUNDNX_H <$> decode x'
-  | Some (136, x') => FROUND_S <$> decode x'
-  | Some (137, x') => FROUNDNX_S <$> decode x'
-  | Some (138, x') => FROUND_D <$> decode x'
-  | Some (139, x') => FROUNDNX_D <$> decode x'
-  | Some (140, x') => FMVH_X_D <$> decode x'
-  | Some (141, x') => FMVP_D_X <$> decode x'
-  | Some (142, x') => FLEQ_H <$> decode x'
-  | Some (143, x') => FLTQ_H <$> decode x'
-  | Some (144, x') => FLEQ_S <$> decode x'
-  | Some (145, x') => FLTQ_S <$> decode x'
-  | Some (146, x') => FLEQ_D <$> decode x'
-  | Some (147, x') => FLTQ_D <$> decode x'
-  | Some (148, x') => FCVTMOD_W_D <$> decode x'
-  | Some (149, x') => CSRReg <$> decode x'
-  | Some (150, x') => CSRImm <$> decode x'
-  | Some (151, x') => ZICBOM <$> decode x'
-  | Some (152, x') => ZICBOZ <$> decode x'
-  | Some (153, x') => FENCEI <$> decode x'
+  | Some (26, x') => HLVTYPE <$> decode x'
+  | Some (27, x') => HSV <$> decode x'
+  | Some (28, x') => HFENCE_VVMA <$> decode x'
+  | Some (29, x') => HFENCE_GVMA <$> decode x'
+  | Some (30, x') => LOAD_FP <$> decode x'
+  | Some (31, x') => STORE_FP <$> decode x'
+  | Some (32, x') => F_MADD_TYPE_S <$> decode x'
+  | Some (33, x') => F_BIN_RM_TYPE_S <$> decode x'
+  | Some (34, x') => F_UN_RM_FF_TYPE_S <$> decode x'
+  | Some (35, x') => F_UN_RM_FX_TYPE_S <$> decode x'
+  | Some (36, x') => F_UN_RM_XF_TYPE_S <$> decode x'
+  | Some (37, x') => F_BIN_TYPE_F_S <$> decode x'
+  | Some (38, x') => F_BIN_TYPE_X_S <$> decode x'
+  | Some (39, x') => F_UN_TYPE_F_S <$> decode x'
+  | Some (40, x') => F_UN_TYPE_X_S <$> decode x'
+  | Some (41, x') => C_FLWSP <$> decode x'
+  | Some (42, x') => C_FSWSP <$> decode x'
+  | Some (43, x') => C_FLW <$> decode x'
+  | Some (44, x') => C_FSW <$> decode x'
+  | Some (45, x') => F_MADD_TYPE_D <$> decode x'
+  | Some (46, x') => F_BIN_RM_TYPE_D <$> decode x'
+  | Some (47, x') => F_UN_RM_FF_TYPE_D <$> decode x'
+  | Some (48, x') => F_UN_RM_XF_TYPE_D <$> decode x'
+  | Some (49, x') => F_UN_RM_FX_TYPE_D <$> decode x'
+  | Some (50, x') => F_BIN_F_TYPE_D <$> decode x'
+  | Some (51, x') => F_BIN_X_TYPE_D <$> decode x'
+  | Some (52, x') => F_UN_X_TYPE_D <$> decode x'
+  | Some (53, x') => F_UN_F_TYPE_D <$> decode x'
+  | Some (54, x') => C_FLDSP <$> decode x'
+  | Some (55, x') => C_FSDSP <$> decode x'
+  | Some (56, x') => C_FLD <$> decode x'
+  | Some (57, x') => C_FSD <$> decode x'
+  | Some (58, x') => F_BIN_RM_TYPE_H <$> decode x'
+  | Some (59, x') => F_MADD_TYPE_H <$> decode x'
+  | Some (60, x') => F_BIN_F_TYPE_H <$> decode x'
+  | Some (61, x') => F_BIN_X_TYPE_H <$> decode x'
+  | Some (62, x') => F_UN_RM_FF_TYPE_H <$> decode x'
+  | Some (63, x') => F_UN_RM_FX_TYPE_H <$> decode x'
+  | Some (64, x') => F_UN_RM_XF_TYPE_H <$> decode x'
+  | Some (65, x') => F_UN_F_TYPE_H <$> decode x'
+  | Some (66, x') => F_UN_X_TYPE_H <$> decode x'
+  | Some (67, x') => FLI_H <$> decode x'
+  | Some (68, x') => FLI_S <$> decode x'
+  | Some (69, x') => FLI_D <$> decode x'
+  | Some (70, x') => FMINM_H <$> decode x'
+  | Some (71, x') => FMAXM_H <$> decode x'
+  | Some (72, x') => FMINM_S <$> decode x'
+  | Some (73, x') => FMAXM_S <$> decode x'
+  | Some (74, x') => FMINM_D <$> decode x'
+  | Some (75, x') => FMAXM_D <$> decode x'
+  | Some (76, x') => FROUND_H <$> decode x'
+  | Some (77, x') => FROUNDNX_H <$> decode x'
+  | Some (78, x') => FROUND_S <$> decode x'
+  | Some (79, x') => FROUNDNX_S <$> decode x'
+  | Some (80, x') => FROUND_D <$> decode x'
+  | Some (81, x') => FROUNDNX_D <$> decode x'
+  | Some (82, x') => FMVH_X_D <$> decode x'
+  | Some (83, x') => FMVP_D_X <$> decode x'
+  | Some (84, x') => FLEQ_H <$> decode x'
+  | Some (85, x') => FLTQ_H <$> decode x'
+  | Some (86, x') => FLEQ_S <$> decode x'
+  | Some (87, x') => FLTQ_S <$> decode x'
+  | Some (88, x') => FLEQ_D <$> decode x'
+  | Some (89, x') => FLTQ_D <$> decode x'
+  | Some (90, x') => FCVTMOD_W_D <$> decode x'
+  | Some (91, x') => ZICBOM <$> decode x'
+  | Some (92, x') => ZICBOZ <$> decode x'
   | _ => None end.
 Lemma sail_instruction_decode_encode : forall (x : instruction), sail_instruction_decode
   (sail_instruction_encode x)  = Some x.
 Proof.
   unfold sail_instruction_decode, sail_instruction_encode;
-  intros [x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x]; rewrite !decode_encode; reflexivity.
+  intros [x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x]; rewrite !decode_encode; reflexivity.
 Qed.
 
 #[export]
@@ -8012,58 +7444,6 @@ abstract (
 Defined.
 #[export]
 Instance dummy_pmpAddrMatch : Inhabited pmpAddrMatch := { inhabitant := PMP_NoMatch }.
-
-
-Inductive brop_zbkb := PACK | PACKH.
-Definition num_of_brop_zbkb (arg_ : brop_zbkb) : Z := match arg_ with | PACK => 0 | PACKH => 1 end.
-
-Definition brop_zbkb_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : brop_zbkb :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then PACK
-   else PACKH.
-
-Lemma brop_zbkb_num_of_roundtrip (x : brop_zbkb) : brop_zbkb_of_num (num_of_brop_zbkb x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_brop_zbkb_injective (x y : brop_zbkb) : num_of_brop_zbkb x = num_of_brop_zbkb y -> x = y.
-  intro.
-  rewrite <- (brop_zbkb_num_of_roundtrip x).
-  rewrite <- (brop_zbkb_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition brop_zbkb_eq_dec (x y : brop_zbkb) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_brop_zbkb x) (num_of_brop_zbkb y) with
-  | left e => left (num_of_brop_zbkb_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition brop_zbkb_beq (x y : brop_zbkb) : bool :=
-  Z.eqb (num_of_brop_zbkb x) (num_of_brop_zbkb y).
-Lemma brop_zbkb_beq_iff x y : brop_zbkb_beq x y = true <-> x = y.
-  unfold brop_zbkb_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_brop_zbkb_injective | congruence].
-Qed.
-Lemma brop_zbkb_beq_refl x : brop_zbkb_beq x x = true.
-apply brop_zbkb_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_brop_zbkb : EqDecision brop_zbkb := brop_zbkb_eq_dec.
-#[export]
-Instance Countable_brop_zbkb : Countable brop_zbkb.
-refine {|
-  encode x := encode (num_of_brop_zbkb x);
-  decode x := z ← decode x; mret (brop_zbkb_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite brop_zbkb_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_brop_zbkb : Inhabited brop_zbkb := { inhabitant := PACK }.
 
 
 Definition fregtype : Type := flenbits.
