@@ -1,5 +1,5 @@
 {
-  description = "rocq-vm - RISC-V RVA20S64 + Ztso formal operational semantics in Rocq";
+  description = "rocq-vm - Small-step operational semantics of a QEMU virt-style RISC-V machine in Rocq";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
