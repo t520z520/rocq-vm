@@ -78,11 +78,11 @@
     "sail-riscv": {
       "flake": false,
       "locked": {
-        "lastModified": 1795365249,
-        "narHash": "sha256-JvkgkrdAvYX5I1iKL/Q3qygOUbrlHaFJ9G1UT9JAYR8=",
+        "lastModified": 1796083458,
+        "narHash": "sha256-aGt7/QUuWu/gUfWP2/VrhEGC0pm7w76ScZB6mG7fr1k=",
         "owner": "t520z520",
         "repo": "sail-riscv",
-        "rev": "eea1a26fd65e972005a8e59cb00bf8cd44f6bb7e",
+        "rev": "72f8e3e76de6a2514498435d23ff717be2fe65af",
         "type": "github"
       },
       "original": {
