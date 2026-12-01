@@ -27,6 +27,7 @@ Record CsrState : Type := mkCsrState {
   csr_mtval         : word64;
   csr_mcounteren    : word32;
   csr_mcountinhibit : word32;
+  csr_menvcfg       : word64;
   csr_stvec         : word64;
   csr_sscratch      : word64;
   csr_sepc          : word64;
@@ -34,6 +35,7 @@ Record CsrState : Type := mkCsrState {
   csr_stval         : word64;
   csr_satp          : word64;
   csr_scounteren    : word32;
+  csr_senvcfg       : word64;
   csr_fcsr          : word32;
   csr_mcycle        : word64;
   csr_minstret      : word64;
@@ -101,9 +103,9 @@ Definition dirty_fs (cs : CsrState) : CsrState :=
   mkCsrState
     (csr_misa cs) ms' (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
     (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-    (csr_mcounteren cs) (csr_mcountinhibit cs)
+    (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
     (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-    (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs)
+    (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs)
     (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs).
 
 (** Update fflags with [Fflags_Dirty_Precise]: only dirty mstatus.FS if fflags
@@ -117,9 +119,9 @@ Definition accrue_fflags (cs : CsrState) (fl : bv 5) : CsrState :=
     mkCsrState
       (csr_misa cs) (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
       (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-      (csr_mcounteren cs) (csr_mcountinhibit cs)
+      (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
       (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-      (csr_satp cs) (csr_scounteren cs) new_fcsr
+      (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) new_fcsr
       (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs)
   in
   if bool_decide (new_fl <> old_fl) then dirty_fs cs1 else cs1.
@@ -246,6 +248,7 @@ Definition csr_read
     | 0x104 => Some (get_sie cs)
     | 0x105 => Some (csr_stvec cs)
     | 0x106 => Some (zext64 (csr_scounteren cs))
+    | 0x10A => Some (csr_senvcfg cs)
     | 0x140 => Some (csr_sscratch cs)
     | 0x141 => Some (csr_sepc cs)
     | 0x142 => Some (csr_scause cs)
@@ -259,6 +262,7 @@ Definition csr_read
     | 0xF12 => Some (cfg_marchid cfg)
     | 0xF13 => Some (cfg_mimpid cfg)
     | 0xF14 => Some (cfg_mhartid cfg)
+    | 0xF15 => Some (Z_to_bv 64 0) (* mconfigptr (Priv 1.12, RO 0) *)
     (* Machine Trap Setup & Handling *)
     | 0x300 => Some (mstatus_sync_sd (csr_mstatus cs))
     | 0x301 => Some (csr_misa cs)
@@ -267,6 +271,7 @@ Definition csr_read
     | 0x304 => Some (csr_mie cs)
     | 0x305 => Some (csr_mtvec cs)
     | 0x306 => Some (zext64 (csr_mcounteren cs))
+    | 0x30A => Some (csr_menvcfg cs)
     | 0x320 => Some (zext64 (csr_mcountinhibit cs))
     | 0x340 => Some (csr_mscratch cs)
     | 0x341 => Some (csr_mepc cs)
@@ -289,6 +294,9 @@ Definition csr_read
         else None
     end.
 
+Definition envcfg_writable_mask : word64 :=
+  Z_to_bv 64 0x0000000000000001. (* FIOM (bit 0); Zicbom/Zicboz/Svpbmt/Sstc/Svadu disabled *)
+
 (** Write a CSR (returns [None] if read-only, illegal, or trapped by TVM/FS). *)
 Definition csr_write
     (cs : CsrState) (priv : PrivilegeMode) (addr : csr_addr) (v : word64) : option CsrState :=
@@ -297,14 +305,17 @@ Definition csr_write
     let upd
       (mstatus' medeleg' mideleg' mie' mip_sw' mtvec' mscratch' mepc' mcause' mtval' : word64)
       (mcounteren' mcountinhibit' : word32)
+      (menvcfg' : word64)
       (stvec' sscratch' sepc' scause' stval' satp' : word64)
-      (scounteren' fcsr' : word32)
+      (scounteren' : word32)
+      (senvcfg' : word64)
+      (fcsr' : word32)
       (mcycle' minstret' : word64)
       (pmp' : PmpState) :=
       mkCsrState
         (csr_misa cs) mstatus' medeleg' mideleg' mie' mip_sw'
-        mtvec' mscratch' mepc' mcause' mtval' mcounteren' mcountinhibit'
-        stvec' sscratch' sepc' scause' stval' satp' scounteren' fcsr'
+        mtvec' mscratch' mepc' mcause' mtval' mcounteren' mcountinhibit' menvcfg'
+        stvec' sscratch' sepc' scause' stval' satp' scounteren' senvcfg' fcsr'
         mcycle' minstret' pmp'
     in
     match bv_unsigned addr with
@@ -314,107 +325,114 @@ Definition csr_write
           let fcsr' := bv_set_field (csr_fcsr cs) 0 (bv_extract 0 5 v) in
           Some (dirty_fs (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                               (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                              (csr_mcounteren cs) (csr_mcountinhibit cs)
+                              (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                               (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                              (csr_satp cs) (csr_scounteren cs) fcsr' (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs)))
+                              (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) fcsr' (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs)))
         else None
     | 0x002 =>
         if fp_enabled cs then
           let fcsr' := bv_set_field (csr_fcsr cs) 5 (bv_extract 0 3 v) in
           Some (dirty_fs (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                               (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                              (csr_mcounteren cs) (csr_mcountinhibit cs)
+                              (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                               (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                              (csr_satp cs) (csr_scounteren cs) fcsr' (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs)))
+                              (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) fcsr' (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs)))
         else None
     | 0x003 =>
         if fp_enabled cs then
           let fcsr' := bv_zero_extend 32 (bv_extract 0 8 v) in
           Some (dirty_fs (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                               (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                              (csr_mcounteren cs) (csr_mcountinhibit cs)
+                              (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                               (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                              (csr_satp cs) (csr_scounteren cs) fcsr' (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs)))
+                              (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) fcsr' (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs)))
         else None
     (* Supervisor CSRs *)
     | 0x100 =>
         let ms' := mstatus_sync_sd (bv_masked_write (csr_mstatus cs) v sstatus_write_mask) in
         Some (upd ms' (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x104 =>
         let mask := bv_and mie_mask (csr_mideleg cs) in
         let mie' := bv_masked_write (csr_mie cs) v mask in
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) mie' (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x105 =>
         let stvec' := legalize_xtvec (csr_stvec cs) v in
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   stvec' (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x106 =>
         let sc' := bv_and (bv_extract 0 32 v) (Z_to_bv 32 0x7) in
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) sc' (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) sc' (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+    | 0x10A =>
+        let se' := bv_and v envcfg_writable_mask in
+        Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
+                  (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
+                  (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
+                  (csr_satp cs) (csr_scounteren cs) se' (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x140 =>
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) v (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x141 =>
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (legalize_epc v) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x142 =>
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) v (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x143 =>
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) v
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x144 =>
         let mask := bv_and sip_sw_mask (csr_mideleg cs) in
         let mip' := bv_masked_write (csr_mip_sw cs) v mask in
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) mip'
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x180 =>
         if bool_decide (priv = PrivS) && bv_bit (csr_mstatus cs) mstatus_TVM_bit then None
         else
           let satp' := legalize_satp (csr_satp cs) v in
           Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                     (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                    (csr_mcounteren cs) (csr_mcountinhibit cs)
+                    (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                     (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                    satp' (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                    satp' (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     (* Machine CSRs *)
     | 0x300 =>
         let ms' := legalize_mstatus (csr_mstatus cs) v in
         Some (upd ms' (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x301 =>
         (* mutable_misa = false in rva20s64.json *)
         Some cs
@@ -422,109 +440,116 @@ Definition csr_write
         let med' := bv_and v medeleg_mask in
         Some (upd (csr_mstatus cs) med' (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x303 =>
         let mid' := bv_and v mideleg_mask in
         Some (upd (csr_mstatus cs) (csr_medeleg cs) mid' (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x304 =>
         let mie' := bv_and v mie_mask in
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) mie' (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x305 =>
         let mtvec' := legalize_xtvec (csr_mtvec cs) v in
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   mtvec' (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x306 =>
         let mc' := bv_and (bv_extract 0 32 v) (Z_to_bv 32 0x7) in
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  mc' (csr_mcountinhibit cs)
+                  mc' (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+    | 0x30A =>
+        let me' := bv_and v envcfg_writable_mask in
+        Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
+                  (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) me'
+                  (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x320 =>
         let mci' := bv_and (bv_extract 0 32 v) (Z_to_bv 32 0xFFFFFFFD) in
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) mci'
+                  (csr_mcounteren cs) mci' (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x340 =>
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) v (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x341 =>
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (legalize_epc v) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x342 =>
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) v (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x343 =>
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) v
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x344 =>
         let mip' := bv_masked_write (csr_mip_sw cs) v mip_sw_mask in
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) mip'
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0xB00 =>
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) v (csr_minstret cs) (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) v (csr_minstret cs) (csr_pmp cs))
     | 0xB02 =>
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) v (csr_pmp cs))
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) v (csr_pmp cs))
     | 0x3A0 =>
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs)
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs)
                   (write_pmpcfg_8 (csr_pmp cs) 0 v))
     | 0x3A2 =>
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                  (csr_mcounteren cs) (csr_mcountinhibit cs)
+                  (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                  (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs)
+                  (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs)
                   (write_pmpcfg_8 (csr_pmp cs) 8 v))
     | a =>
         if bool_decide (0x3B0 <= a < 0x3C0) then
           let idx_n := Z.to_nat (a - 0x3B0) in
           Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                     (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-                    (csr_mcounteren cs) (csr_mcountinhibit cs)
+                    (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                     (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-                    (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs)
+                    (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs)
                     (write_pmpaddr_idx (csr_pmp cs) idx_n v))
         else None
     end.
@@ -599,9 +624,9 @@ Definition take_trap
       mkCsrState
         (csr_misa cs) (mstatus_sync_sd ms3) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
         (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-        (csr_mcounteren cs) (csr_mcountinhibit cs)
+        (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
         (csr_stvec cs) (csr_sscratch cs) (legalize_epc pc) cause tval
-        (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs)
+        (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs)
         (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs)
     in
     (PrivS, new_pc, cs')
@@ -615,9 +640,9 @@ Definition take_trap
       mkCsrState
         (csr_misa cs) (mstatus_sync_sd ms3) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
         (csr_mtvec cs) (csr_mscratch cs) (legalize_epc pc) cause tval
-        (csr_mcounteren cs) (csr_mcountinhibit cs)
+        (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
         (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-        (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs)
+        (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs)
         (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs)
     in
     (PrivM, new_pc, cs').
@@ -638,9 +663,9 @@ Definition exec_mret (cs : CsrState) : PrivilegeMode * word64 * CsrState :=
     mkCsrState
       (csr_misa cs) (mstatus_sync_sd ms4) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
       (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-      (csr_mcounteren cs) (csr_mcountinhibit cs)
+      (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
       (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-      (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs)
+      (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs)
       (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs)
   in
   (mpp, csr_mepc cs, cs').
@@ -656,9 +681,9 @@ Definition exec_sret (cs : CsrState) : PrivilegeMode * word64 * CsrState :=
     mkCsrState
       (csr_misa cs) (mstatus_sync_sd ms4) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
       (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-      (csr_mcounteren cs) (csr_mcountinhibit cs)
+      (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
       (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-      (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs)
+      (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs)
       (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs)
   in
   (spp, csr_sepc cs, cs').

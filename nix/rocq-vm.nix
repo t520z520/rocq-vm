@@ -246,7 +246,8 @@ let
         riscv64-none-elf-gcc \
           -march=rv64imafdc_zicsr_zifencei -mabi=lp64d \
           -static -mcmodel=medany -fvisibility=hidden -nostdlib -nostartfiles \
-          -DXLEN=64 -DFLEN=64 -DRVTEST_SELFCHECK \
+          -DXLEN=64 -DFLEN=64 -DTEST_FLEN=64 -DRVTEST_SELFCHECK -DRVTEST_NOSIG \
+          -DTEST_FILE="\"''${t}\"" \
           -I"${src}/tests/arch-env" \
           -I"${riscv-arch-test}/tests/env" \
           -T"${riscv-arch-test}/config/sail/sail-RVA20S64/link.ld" \

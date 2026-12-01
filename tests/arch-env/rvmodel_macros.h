@@ -19,13 +19,12 @@
 #define RVMODEL_IO_INIT(_R1, _R2, _R3)
 
 #define RVMODEL_IO_WRITE_STR(_R1, _R2, _R3, _STR_PTR) \
-  la _R1, _STR_PTR;                                   \
   li _R2, UART0_BASE_ADDRESS;                         \
 1:                                                    \
-  lbu _R3, 0(_R1);                                    \
-  beqz _R3, 2f;                                       \
-  sb _R3, 0(_R2);                                     \
-  addi _R1, _R1, 1;                                   \
+  lbu _R1, 0(_STR_PTR);                               \
+  beqz _R1, 2f;                                       \
+  sb _R1, 0(_R2);                                     \
+  addi _STR_PTR, _STR_PTR, 1;                         \
   j 1b;                                               \
 2:
 
@@ -53,27 +52,18 @@
 
 #define RVMODEL_ACCESS_FAULT_ADDRESS 0x00000000
 
-#define RVMODEL_MTIME_ADDRESS        (CLINT_BASE_ADDRESS + 0xBFF8)
-#define RVMODEL_MTIMECMP_ADDRESS     (CLINT_BASE_ADDRESS + 0x4000)
+#define RVMODEL_MTIMECMP_ADDRESS     0x02004000
+#define RVMODEL_MTIME_ADDRESS        0x0200BFF8
+#define RVMODEL_MSIP_ADDRESS         (CLINT_BASE_ADDRESS + 0x0)
 
-#define RVMODEL_SET_MSW_INT                           \
-  li t0, CLINT_BASE_ADDRESS;                          \
-  li t1, 1;                                           \
-  sw t1, 0(t0);
+#define RVMODEL_INTERRUPT_LATENCY    1
+#define RVMODEL_TIMER_INT_SOON_DELAY 5000
 
-#define RVMODEL_CLEAR_MSW_INT                         \
-  li t0, CLINT_BASE_ADDRESS;                          \
-  sw zero, 0(t0);
-
-#define RVMODEL_CLEAR_MTIMER_INT                      \
-  li t0, RVMODEL_MTIMECMP_ADDRESS;                    \
-  li t1, -1;                                          \
-  sd t1, 0(t0);
-
-#define RVMODEL_CLEAR_MEXT_INT
-#define RVMODEL_SET_SSW_INT
-#define RVMODEL_CLEAR_SSW_INT
-#define RVMODEL_SET_SEXT_INT
-#define RVMODEL_CLEAR_SEXT_INT
+#define RVMODEL_SET_MEXT_INT(_R1, _R2)
+#define RVMODEL_CLR_MEXT_INT(_R1, _R2)
+#define RVMODEL_SET_SEXT_INT(_R1, _R2)
+#define RVMODEL_CLR_SEXT_INT(_R1, _R2)
+#define RVMODEL_SET_SSW_INT(_R1, _R2)
+#define RVMODEL_CLR_SSW_INT(_R1, _R2)
 
 #endif

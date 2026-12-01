@@ -1,0 +1,42 @@
+/* RVA20S64 + Ztso configuration header for riscv-arch-test on rocq-vm. */
+
+#ifndef _RVTEST_CONFIG_H
+#define _RVTEST_CONFIG_H
+
+#define XLEN 64
+#define FLEN 64
+#define UDB_MXLEN 64
+#define UDB_TIME_CSR_IMPLEMENTED
+
+#define I_SUPPORTED
+#define M_SUPPORTED
+#define ZMMUL_SUPPORTED
+#define A_SUPPORTED
+#define ZAAMO_SUPPORTED
+#define ZALRSC_SUPPORTED
+#define F_SUPPORTED
+#define D_SUPPORTED
+#define C_SUPPORTED
+#define ZCA_SUPPORTED
+#define ZCD_SUPPORTED
+#define ZICSR_SUPPORTED
+#define ZICNTR_SUPPORTED
+#define ZIFENCEI_SUPPORTED
+#define ZTSO_SUPPORTED
+#define S_SUPPORTED
+#define U_SUPPORTED
+#define S1P12P0_SUPPORTED
+#define SM1P12P0_SUPPORTED
+#define SV39_SUPPORTED
+
+#define UDB_SATP_MODE_BARE
+#define UDB_SATP_MODE_SV39
+
+#define UDB_NUM_PMP_ENTRIES 16
+#define UDB_NUM_USABLE_PMP_ENTRIES 16
+#define UDB_PMP_GRANULARITY 0
+#define UDB_PMP_TOR_SUPPORTED
+#define UDB_PMP_NA4_SUPPORTED
+#define UDB_PMP_NAPOT_SUPPORTED
+
+#endif

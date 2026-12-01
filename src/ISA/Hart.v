@@ -144,9 +144,9 @@ Definition bump_counters (retired : bool) (cs : CsrState) : CsrState :=
   mkCsrState
     (csr_misa cs) (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
     (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
-    (csr_mcounteren cs) (csr_mcountinhibit cs)
+    (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
     (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-    (csr_satp cs) (csr_scounteren cs) (csr_fcsr cs)
+    (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs)
     cy' ir' (csr_pmp cs).
 
 Definition retire_to (h : HartState) (next_pc : word64) : HartState :=

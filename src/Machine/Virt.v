@@ -89,9 +89,9 @@ Definition init_csr_state : CsrState :=
     (mstatus_sync_sd mstatus_hardwired_uxl_sxl)
     (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0)
     (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0)
-    (Z_to_bv 32 0) (Z_to_bv 32 0)
+    (Z_to_bv 32 0) (Z_to_bv 32 0) (Z_to_bv 64 0)
     (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0)
-    (Z_to_bv 64 0) (Z_to_bv 32 0) (Z_to_bv 32 0)
+    (Z_to_bv 64 0) (Z_to_bv 32 0) (Z_to_bv 64 0) (Z_to_bv 32 0)
     (Z_to_bv 64 0) (Z_to_bv 64 0)
     init_pmp_state.
 
