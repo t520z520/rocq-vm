@@ -35,15 +35,15 @@
     "riscv-arch-test": {
       "flake": false,
       "locked": {
-        "lastModified": 1796071838,
-        "narHash": "sha256-euzmSNRneN2+ZRDsE2begyfka4g+VjQGF8ev8cws4K4=",
-        "owner": "riscv-non-isa",
+        "lastModified": 1796151776,
+        "narHash": "sha256-k7Gb2wVaBk1JnHSpjgDKQt1az83VUByzVLtR6lzbglg=",
+        "owner": "riscv",
         "repo": "riscv-arch-test",
-        "rev": "6aa0e8737bf9218a8d82a0f9f44152cce7b8e4ee",
+        "rev": "b315950e09ae873efdcdd4b664437cdd0e634954",
         "type": "github"
       },
       "original": {
-        "owner": "riscv-non-isa",
+        "owner": "riscv",
         "repo": "riscv-arch-test",
         "type": "github"
       }

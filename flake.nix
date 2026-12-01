@@ -28,9 +28,9 @@
       flake = false;
     };
 
-    # Official RISC-V Architectural Compatibility Test Suite.
+    # Official RISC-V Architectural Certification Test Suite.
     riscv-arch-test = {
-      url = "github:riscv-non-isa/riscv-arch-test";
+      url = "github:riscv/riscv-arch-test";
       flake = false;
     };
 
