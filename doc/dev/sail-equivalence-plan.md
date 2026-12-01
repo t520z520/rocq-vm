@@ -1,6 +1,6 @@
 # Sail-RISC-V Golden-Model Equivalence & Proof Plan
 
-> **Status**: Planned proof architecture (not yet implemented). Target directory: `proofs/`. Intended for human developers and AI agents (including subagents) working on `proofs/SailEquiv/` and `proofs/Invariants/`.
+> **Status**: The checked-in `--all-modules` export runs a concrete Sail `try_step`. The macro-step definitions and matching `C.NOP` and `csrrwi x0, mcountinhibit, 4` examples are checked under `proofs/SailEquiv/`; see [results and remaining obligations](sail-equivalence-status.md). The comparison does not yet establish full `R_hart` or the two general theorems.
 
 ---
 
@@ -32,8 +32,8 @@ Therefore:
 In `rocq-sail-riscv` (`Riscv/sail_riscv.v`, or exported locally to `vendor/rocq-sail-riscv/` via `nix run .#gen-rocq`), Sail's Rocq backend declares raw IEEE-754 scalar operations as **uninterpreted `Axiom`s** (`riscv_f32Add`, `riscv_f32MulAdd`, `riscv_f64Sqrt`, etc.).
 
 Because `src/ISA/Hart.v` is parameterized over `Class FloatOps`:
-- In `proofs/SailEquiv/`, define `Instance SailFloatOps : FloatOps` backed directly by `Riscv.riscv_f32*` / `Riscv.riscv_f64*` (via `stdpp.bv` ↔ `SailStdpp.mword` conversion).
-- This yields a **100% axiom-free equivalence proof** covering everything outside the raw scalar FP kernels: 32-bit/16-bit decoding, RV64I/M/A/B (`Zba`/`Zbb`/`Zbs`) semantics, NaN-boxing, `frm`/`fflags` management, `Fflags_Dirty_Precise`, `mstatus.FS` trapping, CSR views and masks (`menvcfg`, `senvcfg`, `stimecmp`, `mhpmevent*` RO-0), 16-entry PMP, Sv39 PTW, `Zicclsm` misaligned splitting, and trap/interrupt arbitration.
+- `proofs/SailEquiv/SailBridge.v` defines `SailFloatOps : FloatOps` backed directly by `Riscv.riscv_f32*` / `Riscv.riscv_f64*` (via `stdpp.bv` ↔ `SailStdpp.mword` conversion). Select it explicitly; importing the bridge does not change typeclass search.
+- This avoids adding axioms equating different kernels. A theorem specialized to this instance may still depend on Sail's existing FP axioms. The decoder, integer semantics, FP envelope, CSR masks/views, PMP, Sv39, misaligned access and trap/interrupt logic remain separate proof obligations.
 
 ---
 
@@ -52,25 +52,31 @@ requiring:
 
 ---
 
-## 5. Target Theorems
+## 5. Target Theorems (Instruction-Boundary Macro-Step Formulation)
 
-`Riscv.sail_riscv.try_step` runs in `SailStdpp`'s free monad `M`, emitting register and memory events. Interpreting `M` over a trace of `(BusReq * BusResp)` pairs defines a relational semantics `sail_step cfg irqs s ev s'`.
+`Riscv.sail_riscv.try_step` runs in `SailStdpp`'s V2 instruction monad `M` (`Interface.iMon`), emitting typed register, memory, and barrier outcomes. Raw `HartEvent` trace equality does **not** hold between `hart_step` and `try_step`. The checked witnesses and the model definitions show three differences:
+1. **Fetch width (`Ziccif`)**: `hart_step` always emits `W2` `RFetch` reads (or 0 reads on I-cache hit), whereas Sail's `Ziccif` path issues 4-byte reads at 4-byte-aligned PCs.
+2. **`Ztso` Store Buffer vs. SC**: `hart_step` enqueues normal RAM stores into `hart_sbuf` and drains them asynchronously as `W1` `Step_SbufDrain` writes, whereas Sail writes `W4`/`W8` directly.
+3. **Counter scheduling**: The handwritten model accounts for `mcycle` in the hart step, whereas Sail advances it via external `tick_clock` (`clint_tick_clock`). CSR retirement now uses pre-write `mcountinhibit.IR` for `minstret` (suppressing the increment on an explicit `minstret` write) and post-write `mcountinhibit.CY` for `mcycle`. `CounterWitness.v` checks agreement for an instruction that sets `IR`; the general clock-scheduling proof is still open.
 
-### Theorem 1: Sequential Bisimulation (Under Sequential Projection)
+Therefore, define an **instruction-boundary macro-step** on each side without modifying `src/ISA/Hart.v`. The macro-step skeletons exist in `SeqMacro.v` and `SailMacro.v`, but the general boundary correspondence and common observation policy below remain proof obligations:
+- **`hart_seq_macro_step`**: Starting from a clean instruction boundary (`hart_sbuf h = []`, `hart_icache` coherent with RAM, `hart_tlb` empty or synchronized), execute one `hart_step` followed by zero or more `Step_SbufDrain` steps until `hart_sbuf h' = []`.
+- **`sail_macro_step`**: Interpret `Riscv.sail_riscv.try_step` together with the matching `tick_clock` step against an explicit RAM + MMIO bus adapter, observing at the instruction boundary:
+  - resulting architectural registers (`R_hart h' s'`, including `mcycle`/`minstret`),
+  - final RAM byte state (without equating `W4`/`W8` writes with `W1` drain events or `W4` vs `W2` executable-RAM fetch widths),
+  - synchronous MMIO interactions (which bypass `hart_sbuf` on both sides), and
+  - architectural trap / interrupt / WFI outcomes.
 
-Define `SeqProjected h` as:
-- `hart_sbuf h = []` (empty `Ztso` Store Buffer),
-- `hart_icache h` is empty / coherent with RAM,
-- `hart_tlb h` is empty (fresh walk) or matches Sail's 64-entry deterministic TLB state.
+### Target 1: Sequential Macro-Step Bisimulation
 
-Under `PlatformConfig = sail_rva20s64_platform`, `FloatOps = SailFloatOps`, and `R_hart h s`:
-- **Bisimulation**: `hart_step` (restricted to sequential non-evict steps) and `sail_step` produce identical `HartEvent` traces and preserve `R_hart h' s'`.
+Under `PlatformConfig = sail_rva20s64_platform`, `FloatOps = SailFloatOps`, and `R_hart h s` at a clean instruction boundary (`hart_sbuf h = []`, executable RAM domain):
+- **Bisimulation**: `hart_seq_macro_step` and `sail_macro_step` agree on all observable boundary outcomes (`R_hart h' s'`, final RAM state, MMIO trace, and trap/retire status).
 
-### Theorem 2: Sound Over-Approximation (With Full `Ztso` / TLB / I-Cache Relaxations)
+### Target 2: Sound Over-Approximation (`SC ⊆ TSO`)
 
-With `hart_sbuf`, non-deterministic `hart_tlb`, and non-deterministic `hart_icache` enabled:
-- **Inclusion (`sail_step ⊆ hart_step`)**: Every valid execution step of `Riscv.sail_riscv` is a valid derivation of `hart_step`.
-- **Consequence**: Any safety property proved over the relaxed handwritten hart model holds automatically on the golden Sail reference implementation.
+With full `hart_sbuf`, non-deterministic `hart_tlb`, and non-deterministic `hart_icache` enabled in `hart_step`:
+- **Inclusion**: Every valid `sail_macro_step` is realized by a valid multi-step `hart_step*` derivation (`hart_seq_macro_step`) preserving `R_hart` and RAM equivalence at instruction boundaries.
+- **Consequence**: Any safety property expressed over boundary architectural states and RAM/MMIO observations proved for the relaxed `Ztso` handwritten hart model holds automatically on the sequential Sail reference implementation (this does not transfer properties of raw bus widths or intermediate drain states).
 
 ---
 
@@ -79,7 +85,7 @@ With `hart_sbuf`, non-deterministic `hart_tlb`, and non-deterministic `hart_icac
 To allow parallel or incremental proof development without monolithic scripts:
 
 1. **Bitvector & Register Lens Layer (`SailBridge.v`)**: Lemmas converting between `stdpp.bv` and `SailStdpp.mword`, plus `read_reg`/`write_reg` rewrite lemmas for `Riscv.regstate`.
-2. **Decode Equivalence (`DecodeEquiv.v`)**: `decode (w) = sail_dec_bits (w)` for all 32-bit (`RV64IMAFDCB` + `Priv`) and 16-bit (`Zca` + `Zcd`) instructions.
+2. **Decode Equivalence (`DecodeEquiv.v`)**: Relate handwritten `decode32` / `decode16` to Sail's monadic `ext_decode` / `ext_decode_compressed` on related states. The two sides use different ASTs; compressed instructions, hints, illegal encodings, and extension gating need explicit rules.
 3. **Pure Subsystems (`PmpEquiv.v`, `CsrEquiv.v`, `Sv39Equiv.v`)**: Standalone equivalence lemmas for 16-entry PMP matching, CSR masks/views (`Sstc`, `Priv 1.12`), and Sv39 PTE checks.
 4. **Per-Family Instruction Simulation (`ExecEquiv_*.v`)**: One file per instruction family (`IntALU` incl. `B`, `BranchJump`, `MemAtomics`, `Float`, `SystemPriv`), matching each constructor of `hart_step` against `Riscv.sail_riscv.execute`.
 5. **Top-Level Assembly (`StepEquiv.v`)**: Combines fetch, interrupt check, decode, and per-family execution lemmas into Theorems 1 and 2.

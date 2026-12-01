@@ -854,6 +854,58 @@ Defined.
 Instance dummy_cbop_zicbop : Inhabited cbop_zicbop := { inhabitant := PREFETCH_I }.
 
 
+Inductive biop := BEQI | BNEI.
+Definition num_of_biop (arg_ : biop) : Z := match arg_ with | BEQI => 0 | BNEI => 1 end.
+
+Definition biop_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : biop :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then BEQI
+   else BNEI.
+
+Lemma biop_num_of_roundtrip (x : biop) : biop_of_num (num_of_biop x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_biop_injective (x y : biop) : num_of_biop x = num_of_biop y -> x = y.
+  intro.
+  rewrite <- (biop_num_of_roundtrip x).
+  rewrite <- (biop_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition biop_eq_dec (x y : biop) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_biop x) (num_of_biop y) with
+  | left e => left (num_of_biop_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition biop_beq (x y : biop) : bool :=
+  Z.eqb (num_of_biop x) (num_of_biop y).
+Lemma biop_beq_iff x y : biop_beq x y = true <-> x = y.
+  unfold biop_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_biop_injective | congruence].
+Qed.
+Lemma biop_beq_refl x : biop_beq x x = true.
+apply biop_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_biop : EqDecision biop := biop_eq_dec.
+#[export]
+Instance Countable_biop : Countable biop.
+refine {|
+  encode x := encode (num_of_biop x);
+  decode x := z ← decode x; mret (biop_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite biop_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_biop : Inhabited biop := { inhabitant := BEQI }.
+
+
 Definition pm_len : Type := Z.
 
 Inductive PM_Ext := PM_SSNPM | PM_SMNPM | PM_SMMPM.
@@ -1567,6 +1619,60 @@ Instance Countable_cregidx : Countable cregidx := {|
 |}.
 #[export]
 Instance dummy_cregidx : Inhabited (cregidx) := { inhabitant := Cregidx inhabitant }.
+
+Inductive csrop := CSRRW | CSRRS | CSRRC.
+Definition num_of_csrop (arg_ : csrop) : Z :=
+   match arg_ with | CSRRW => 0 | CSRRS => 1 | CSRRC => 2 end.
+
+Definition csrop_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 2)*) : csrop :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then CSRRW
+   else if Z.eqb (l__0) (1) then CSRRS
+   else CSRRC.
+
+Lemma csrop_num_of_roundtrip (x : csrop) : csrop_of_num (num_of_csrop x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_csrop_injective (x y : csrop) : num_of_csrop x = num_of_csrop y -> x = y.
+  intro.
+  rewrite <- (csrop_num_of_roundtrip x).
+  rewrite <- (csrop_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition csrop_eq_dec (x y : csrop) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_csrop x) (num_of_csrop y) with
+  | left e => left (num_of_csrop_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition csrop_beq (x y : csrop) : bool :=
+  Z.eqb (num_of_csrop x) (num_of_csrop y).
+Lemma csrop_beq_iff x y : csrop_beq x y = true <-> x = y.
+  unfold csrop_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_csrop_injective | congruence].
+Qed.
+Lemma csrop_beq_refl x : csrop_beq x x = true.
+apply csrop_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_csrop : EqDecision csrop := csrop_eq_dec.
+#[export]
+Instance Countable_csrop : Countable csrop.
+refine {|
+  encode x := encode (num_of_csrop x);
+  decode x := z ← decode x; mret (csrop_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite csrop_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_csrop : Inhabited csrop := { inhabitant := CSRRW }.
+
 
 Inductive f_bin_f_op_D := FSGNJ_D | FSGNJN_D | FSGNJX_D | FMIN_D | FMAX_D.
 Definition num_of_f_bin_f_op_D (arg_ : f_bin_f_op_D) : Z :=
@@ -3522,6 +3628,817 @@ Defined.
 Instance dummy_rounding_mode : Inhabited rounding_mode := { inhabitant := RM_RNE }.
 
 
+Inductive fvfmafunct6 :=
+  | VF_VMADD | VF_VNMADD | VF_VMSUB | VF_VNMSUB | VF_VMACC | VF_VNMACC | VF_VMSAC | VF_VNMSAC.
+Definition num_of_fvfmafunct6 (arg_ : fvfmafunct6) : Z :=
+   match arg_ with
+   | VF_VMADD => 0
+   | VF_VNMADD => 1
+   | VF_VMSUB => 2
+   | VF_VNMSUB => 3
+   | VF_VMACC => 4
+   | VF_VNMACC => 5
+   | VF_VMSAC => 6
+   | VF_VNMSAC => 7
+   end.
+
+Definition fvfmafunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 7)*) : fvfmafunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VF_VMADD
+   else if Z.eqb (l__0) (1) then VF_VNMADD
+   else if Z.eqb (l__0) (2) then VF_VMSUB
+   else if Z.eqb (l__0) (3) then VF_VNMSUB
+   else if Z.eqb (l__0) (4) then VF_VMACC
+   else if Z.eqb (l__0) (5) then VF_VNMACC
+   else if Z.eqb (l__0) (6) then VF_VMSAC
+   else VF_VNMSAC.
+
+Lemma fvfmafunct6_num_of_roundtrip (x : fvfmafunct6) : fvfmafunct6_of_num (num_of_fvfmafunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_fvfmafunct6_injective (x y : fvfmafunct6) : num_of_fvfmafunct6 x = num_of_fvfmafunct6 y -> x = y.
+  intro.
+  rewrite <- (fvfmafunct6_num_of_roundtrip x).
+  rewrite <- (fvfmafunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition fvfmafunct6_eq_dec (x y : fvfmafunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_fvfmafunct6 x) (num_of_fvfmafunct6 y) with
+  | left e => left (num_of_fvfmafunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition fvfmafunct6_beq (x y : fvfmafunct6) : bool :=
+  Z.eqb (num_of_fvfmafunct6 x) (num_of_fvfmafunct6 y).
+Lemma fvfmafunct6_beq_iff x y : fvfmafunct6_beq x y = true <-> x = y.
+  unfold fvfmafunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_fvfmafunct6_injective | congruence].
+Qed.
+Lemma fvfmafunct6_beq_refl x : fvfmafunct6_beq x x = true.
+apply fvfmafunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_fvfmafunct6 : EqDecision fvfmafunct6 := fvfmafunct6_eq_dec.
+#[export]
+Instance Countable_fvfmafunct6 : Countable fvfmafunct6.
+refine {|
+  encode x := encode (num_of_fvfmafunct6 x);
+  decode x := z ← decode x; mret (fvfmafunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite fvfmafunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_fvfmafunct6 : Inhabited fvfmafunct6 := { inhabitant := VF_VMADD }.
+
+
+Inductive fvfmfunct6 := VFM_VMFEQ | VFM_VMFLE | VFM_VMFLT | VFM_VMFNE | VFM_VMFGT | VFM_VMFGE.
+Definition num_of_fvfmfunct6 (arg_ : fvfmfunct6) : Z :=
+   match arg_ with
+   | VFM_VMFEQ => 0
+   | VFM_VMFLE => 1
+   | VFM_VMFLT => 2
+   | VFM_VMFNE => 3
+   | VFM_VMFGT => 4
+   | VFM_VMFGE => 5
+   end.
+
+Definition fvfmfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 5)*) : fvfmfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VFM_VMFEQ
+   else if Z.eqb (l__0) (1) then VFM_VMFLE
+   else if Z.eqb (l__0) (2) then VFM_VMFLT
+   else if Z.eqb (l__0) (3) then VFM_VMFNE
+   else if Z.eqb (l__0) (4) then VFM_VMFGT
+   else VFM_VMFGE.
+
+Lemma fvfmfunct6_num_of_roundtrip (x : fvfmfunct6) : fvfmfunct6_of_num (num_of_fvfmfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_fvfmfunct6_injective (x y : fvfmfunct6) : num_of_fvfmfunct6 x = num_of_fvfmfunct6 y -> x = y.
+  intro.
+  rewrite <- (fvfmfunct6_num_of_roundtrip x).
+  rewrite <- (fvfmfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition fvfmfunct6_eq_dec (x y : fvfmfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_fvfmfunct6 x) (num_of_fvfmfunct6 y) with
+  | left e => left (num_of_fvfmfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition fvfmfunct6_beq (x y : fvfmfunct6) : bool :=
+  Z.eqb (num_of_fvfmfunct6 x) (num_of_fvfmfunct6 y).
+Lemma fvfmfunct6_beq_iff x y : fvfmfunct6_beq x y = true <-> x = y.
+  unfold fvfmfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_fvfmfunct6_injective | congruence].
+Qed.
+Lemma fvfmfunct6_beq_refl x : fvfmfunct6_beq x x = true.
+apply fvfmfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_fvfmfunct6 : EqDecision fvfmfunct6 := fvfmfunct6_eq_dec.
+#[export]
+Instance Countable_fvfmfunct6 : Countable fvfmfunct6.
+refine {|
+  encode x := encode (num_of_fvfmfunct6 x);
+  decode x := z ← decode x; mret (fvfmfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite fvfmfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_fvfmfunct6 : Inhabited fvfmfunct6 := { inhabitant := VFM_VMFEQ }.
+
+
+Inductive fvffunct6 :=
+  | VF_VADD
+  | VF_VSUB
+  | VF_VMIN
+  | VF_VMAX
+  | VF_VSGNJ
+  | VF_VSGNJN
+  | VF_VSGNJX
+  | VF_VDIV
+  | VF_VRDIV
+  | VF_VMUL
+  | VF_VRSUB
+  | VF_VSLIDE1UP
+  | VF_VSLIDE1DOWN.
+Definition num_of_fvffunct6 (arg_ : fvffunct6) : Z :=
+   match arg_ with
+   | VF_VADD => 0
+   | VF_VSUB => 1
+   | VF_VMIN => 2
+   | VF_VMAX => 3
+   | VF_VSGNJ => 4
+   | VF_VSGNJN => 5
+   | VF_VSGNJX => 6
+   | VF_VDIV => 7
+   | VF_VRDIV => 8
+   | VF_VMUL => 9
+   | VF_VRSUB => 10
+   | VF_VSLIDE1UP => 11
+   | VF_VSLIDE1DOWN => 12
+   end.
+
+Definition fvffunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 12)*) : fvffunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VF_VADD
+   else if Z.eqb (l__0) (1) then VF_VSUB
+   else if Z.eqb (l__0) (2) then VF_VMIN
+   else if Z.eqb (l__0) (3) then VF_VMAX
+   else if Z.eqb (l__0) (4) then VF_VSGNJ
+   else if Z.eqb (l__0) (5) then VF_VSGNJN
+   else if Z.eqb (l__0) (6) then VF_VSGNJX
+   else if Z.eqb (l__0) (7) then VF_VDIV
+   else if Z.eqb (l__0) (8) then VF_VRDIV
+   else if Z.eqb (l__0) (9) then VF_VMUL
+   else if Z.eqb (l__0) (10) then VF_VRSUB
+   else if Z.eqb (l__0) (11) then VF_VSLIDE1UP
+   else VF_VSLIDE1DOWN.
+
+Lemma fvffunct6_num_of_roundtrip (x : fvffunct6) : fvffunct6_of_num (num_of_fvffunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_fvffunct6_injective (x y : fvffunct6) : num_of_fvffunct6 x = num_of_fvffunct6 y -> x = y.
+  intro.
+  rewrite <- (fvffunct6_num_of_roundtrip x).
+  rewrite <- (fvffunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition fvffunct6_eq_dec (x y : fvffunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_fvffunct6 x) (num_of_fvffunct6 y) with
+  | left e => left (num_of_fvffunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition fvffunct6_beq (x y : fvffunct6) : bool :=
+  Z.eqb (num_of_fvffunct6 x) (num_of_fvffunct6 y).
+Lemma fvffunct6_beq_iff x y : fvffunct6_beq x y = true <-> x = y.
+  unfold fvffunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_fvffunct6_injective | congruence].
+Qed.
+Lemma fvffunct6_beq_refl x : fvffunct6_beq x x = true.
+apply fvffunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_fvffunct6 : EqDecision fvffunct6 := fvffunct6_eq_dec.
+#[export]
+Instance Countable_fvffunct6 : Countable fvffunct6.
+refine {|
+  encode x := encode (num_of_fvffunct6 x);
+  decode x := z ← decode x; mret (fvffunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite fvffunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_fvffunct6 : Inhabited fvffunct6 := { inhabitant := VF_VADD }.
+
+
+Inductive fvvmafunct6 :=
+  | FVV_VMADD
+  | FVV_VNMADD
+  | FVV_VMSUB
+  | FVV_VNMSUB
+  | FVV_VMACC
+  | FVV_VNMACC
+  | FVV_VMSAC
+  | FVV_VNMSAC.
+Definition num_of_fvvmafunct6 (arg_ : fvvmafunct6) : Z :=
+   match arg_ with
+   | FVV_VMADD => 0
+   | FVV_VNMADD => 1
+   | FVV_VMSUB => 2
+   | FVV_VNMSUB => 3
+   | FVV_VMACC => 4
+   | FVV_VNMACC => 5
+   | FVV_VMSAC => 6
+   | FVV_VNMSAC => 7
+   end.
+
+Definition fvvmafunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 7)*) : fvvmafunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then FVV_VMADD
+   else if Z.eqb (l__0) (1) then FVV_VNMADD
+   else if Z.eqb (l__0) (2) then FVV_VMSUB
+   else if Z.eqb (l__0) (3) then FVV_VNMSUB
+   else if Z.eqb (l__0) (4) then FVV_VMACC
+   else if Z.eqb (l__0) (5) then FVV_VNMACC
+   else if Z.eqb (l__0) (6) then FVV_VMSAC
+   else FVV_VNMSAC.
+
+Lemma fvvmafunct6_num_of_roundtrip (x : fvvmafunct6) : fvvmafunct6_of_num (num_of_fvvmafunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_fvvmafunct6_injective (x y : fvvmafunct6) : num_of_fvvmafunct6 x = num_of_fvvmafunct6 y -> x = y.
+  intro.
+  rewrite <- (fvvmafunct6_num_of_roundtrip x).
+  rewrite <- (fvvmafunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition fvvmafunct6_eq_dec (x y : fvvmafunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_fvvmafunct6 x) (num_of_fvvmafunct6 y) with
+  | left e => left (num_of_fvvmafunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition fvvmafunct6_beq (x y : fvvmafunct6) : bool :=
+  Z.eqb (num_of_fvvmafunct6 x) (num_of_fvvmafunct6 y).
+Lemma fvvmafunct6_beq_iff x y : fvvmafunct6_beq x y = true <-> x = y.
+  unfold fvvmafunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_fvvmafunct6_injective | congruence].
+Qed.
+Lemma fvvmafunct6_beq_refl x : fvvmafunct6_beq x x = true.
+apply fvvmafunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_fvvmafunct6 : EqDecision fvvmafunct6 := fvvmafunct6_eq_dec.
+#[export]
+Instance Countable_fvvmafunct6 : Countable fvvmafunct6.
+refine {|
+  encode x := encode (num_of_fvvmafunct6 x);
+  decode x := z ← decode x; mret (fvvmafunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite fvvmafunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_fvvmafunct6 : Inhabited fvvmafunct6 := { inhabitant := FVV_VMADD }.
+
+
+Inductive fvvmfunct6 := FVVM_VMFEQ | FVVM_VMFLE | FVVM_VMFLT | FVVM_VMFNE.
+Definition num_of_fvvmfunct6 (arg_ : fvvmfunct6) : Z :=
+   match arg_ with | FVVM_VMFEQ => 0 | FVVM_VMFLE => 1 | FVVM_VMFLT => 2 | FVVM_VMFNE => 3 end.
+
+Definition fvvmfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : fvvmfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then FVVM_VMFEQ
+   else if Z.eqb (l__0) (1) then FVVM_VMFLE
+   else if Z.eqb (l__0) (2) then FVVM_VMFLT
+   else FVVM_VMFNE.
+
+Lemma fvvmfunct6_num_of_roundtrip (x : fvvmfunct6) : fvvmfunct6_of_num (num_of_fvvmfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_fvvmfunct6_injective (x y : fvvmfunct6) : num_of_fvvmfunct6 x = num_of_fvvmfunct6 y -> x = y.
+  intro.
+  rewrite <- (fvvmfunct6_num_of_roundtrip x).
+  rewrite <- (fvvmfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition fvvmfunct6_eq_dec (x y : fvvmfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_fvvmfunct6 x) (num_of_fvvmfunct6 y) with
+  | left e => left (num_of_fvvmfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition fvvmfunct6_beq (x y : fvvmfunct6) : bool :=
+  Z.eqb (num_of_fvvmfunct6 x) (num_of_fvvmfunct6 y).
+Lemma fvvmfunct6_beq_iff x y : fvvmfunct6_beq x y = true <-> x = y.
+  unfold fvvmfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_fvvmfunct6_injective | congruence].
+Qed.
+Lemma fvvmfunct6_beq_refl x : fvvmfunct6_beq x x = true.
+apply fvvmfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_fvvmfunct6 : EqDecision fvvmfunct6 := fvvmfunct6_eq_dec.
+#[export]
+Instance Countable_fvvmfunct6 : Countable fvvmfunct6.
+refine {|
+  encode x := encode (num_of_fvvmfunct6 x);
+  decode x := z ← decode x; mret (fvvmfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite fvvmfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_fvvmfunct6 : Inhabited fvvmfunct6 := { inhabitant := FVVM_VMFEQ }.
+
+
+Inductive fvvfunct6 :=
+  | FVV_VADD
+  | FVV_VSUB
+  | FVV_VMIN
+  | FVV_VMAX
+  | FVV_VSGNJ
+  | FVV_VSGNJN
+  | FVV_VSGNJX
+  | FVV_VDIV
+  | FVV_VMUL.
+Definition num_of_fvvfunct6 (arg_ : fvvfunct6) : Z :=
+   match arg_ with
+   | FVV_VADD => 0
+   | FVV_VSUB => 1
+   | FVV_VMIN => 2
+   | FVV_VMAX => 3
+   | FVV_VSGNJ => 4
+   | FVV_VSGNJN => 5
+   | FVV_VSGNJX => 6
+   | FVV_VDIV => 7
+   | FVV_VMUL => 8
+   end.
+
+Definition fvvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 8)*) : fvvfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then FVV_VADD
+   else if Z.eqb (l__0) (1) then FVV_VSUB
+   else if Z.eqb (l__0) (2) then FVV_VMIN
+   else if Z.eqb (l__0) (3) then FVV_VMAX
+   else if Z.eqb (l__0) (4) then FVV_VSGNJ
+   else if Z.eqb (l__0) (5) then FVV_VSGNJN
+   else if Z.eqb (l__0) (6) then FVV_VSGNJX
+   else if Z.eqb (l__0) (7) then FVV_VDIV
+   else FVV_VMUL.
+
+Lemma fvvfunct6_num_of_roundtrip (x : fvvfunct6) : fvvfunct6_of_num (num_of_fvvfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_fvvfunct6_injective (x y : fvvfunct6) : num_of_fvvfunct6 x = num_of_fvvfunct6 y -> x = y.
+  intro.
+  rewrite <- (fvvfunct6_num_of_roundtrip x).
+  rewrite <- (fvvfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition fvvfunct6_eq_dec (x y : fvvfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_fvvfunct6 x) (num_of_fvvfunct6 y) with
+  | left e => left (num_of_fvvfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition fvvfunct6_beq (x y : fvvfunct6) : bool :=
+  Z.eqb (num_of_fvvfunct6 x) (num_of_fvvfunct6 y).
+Lemma fvvfunct6_beq_iff x y : fvvfunct6_beq x y = true <-> x = y.
+  unfold fvvfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_fvvfunct6_injective | congruence].
+Qed.
+Lemma fvvfunct6_beq_refl x : fvvfunct6_beq x x = true.
+apply fvvfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_fvvfunct6 : EqDecision fvvfunct6 := fvvfunct6_eq_dec.
+#[export]
+Instance Countable_fvvfunct6 : Countable fvvfunct6.
+refine {|
+  encode x := encode (num_of_fvvfunct6 x);
+  decode x := z ← decode x; mret (fvvfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite fvvfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_fvvfunct6 : Inhabited fvvfunct6 := { inhabitant := FVV_VADD }.
+
+
+Inductive fwffunct6 := FWF_VADD | FWF_VSUB.
+Definition num_of_fwffunct6 (arg_ : fwffunct6) : Z :=
+   match arg_ with | FWF_VADD => 0 | FWF_VSUB => 1 end.
+
+Definition fwffunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : fwffunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then FWF_VADD
+   else FWF_VSUB.
+
+Lemma fwffunct6_num_of_roundtrip (x : fwffunct6) : fwffunct6_of_num (num_of_fwffunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_fwffunct6_injective (x y : fwffunct6) : num_of_fwffunct6 x = num_of_fwffunct6 y -> x = y.
+  intro.
+  rewrite <- (fwffunct6_num_of_roundtrip x).
+  rewrite <- (fwffunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition fwffunct6_eq_dec (x y : fwffunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_fwffunct6 x) (num_of_fwffunct6 y) with
+  | left e => left (num_of_fwffunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition fwffunct6_beq (x y : fwffunct6) : bool :=
+  Z.eqb (num_of_fwffunct6 x) (num_of_fwffunct6 y).
+Lemma fwffunct6_beq_iff x y : fwffunct6_beq x y = true <-> x = y.
+  unfold fwffunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_fwffunct6_injective | congruence].
+Qed.
+Lemma fwffunct6_beq_refl x : fwffunct6_beq x x = true.
+apply fwffunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_fwffunct6 : EqDecision fwffunct6 := fwffunct6_eq_dec.
+#[export]
+Instance Countable_fwffunct6 : Countable fwffunct6.
+refine {|
+  encode x := encode (num_of_fwffunct6 x);
+  decode x := z ← decode x; mret (fwffunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite fwffunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_fwffunct6 : Inhabited fwffunct6 := { inhabitant := FWF_VADD }.
+
+
+Inductive fwvfmafunct6 := FWVF_VMACC | FWVF_VNMACC | FWVF_VMSAC | FWVF_VNMSAC.
+Definition num_of_fwvfmafunct6 (arg_ : fwvfmafunct6) : Z :=
+   match arg_ with | FWVF_VMACC => 0 | FWVF_VNMACC => 1 | FWVF_VMSAC => 2 | FWVF_VNMSAC => 3 end.
+
+Definition fwvfmafunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : fwvfmafunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then FWVF_VMACC
+   else if Z.eqb (l__0) (1) then FWVF_VNMACC
+   else if Z.eqb (l__0) (2) then FWVF_VMSAC
+   else FWVF_VNMSAC.
+
+Lemma fwvfmafunct6_num_of_roundtrip (x : fwvfmafunct6) : fwvfmafunct6_of_num (num_of_fwvfmafunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_fwvfmafunct6_injective (x y : fwvfmafunct6) : num_of_fwvfmafunct6 x = num_of_fwvfmafunct6 y -> x = y.
+  intro.
+  rewrite <- (fwvfmafunct6_num_of_roundtrip x).
+  rewrite <- (fwvfmafunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition fwvfmafunct6_eq_dec (x y : fwvfmafunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_fwvfmafunct6 x) (num_of_fwvfmafunct6 y) with
+  | left e => left (num_of_fwvfmafunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition fwvfmafunct6_beq (x y : fwvfmafunct6) : bool :=
+  Z.eqb (num_of_fwvfmafunct6 x) (num_of_fwvfmafunct6 y).
+Lemma fwvfmafunct6_beq_iff x y : fwvfmafunct6_beq x y = true <-> x = y.
+  unfold fwvfmafunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_fwvfmafunct6_injective | congruence].
+Qed.
+Lemma fwvfmafunct6_beq_refl x : fwvfmafunct6_beq x x = true.
+apply fwvfmafunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_fwvfmafunct6 : EqDecision fwvfmafunct6 := fwvfmafunct6_eq_dec.
+#[export]
+Instance Countable_fwvfmafunct6 : Countable fwvfmafunct6.
+refine {|
+  encode x := encode (num_of_fwvfmafunct6 x);
+  decode x := z ← decode x; mret (fwvfmafunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite fwvfmafunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_fwvfmafunct6 : Inhabited fwvfmafunct6 := { inhabitant := FWVF_VMACC }.
+
+
+Inductive fwvffunct6 := FWVF_VADD | FWVF_VSUB | FWVF_VMUL.
+Definition num_of_fwvffunct6 (arg_ : fwvffunct6) : Z :=
+   match arg_ with | FWVF_VADD => 0 | FWVF_VSUB => 1 | FWVF_VMUL => 2 end.
+
+Definition fwvffunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 2)*) : fwvffunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then FWVF_VADD
+   else if Z.eqb (l__0) (1) then FWVF_VSUB
+   else FWVF_VMUL.
+
+Lemma fwvffunct6_num_of_roundtrip (x : fwvffunct6) : fwvffunct6_of_num (num_of_fwvffunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_fwvffunct6_injective (x y : fwvffunct6) : num_of_fwvffunct6 x = num_of_fwvffunct6 y -> x = y.
+  intro.
+  rewrite <- (fwvffunct6_num_of_roundtrip x).
+  rewrite <- (fwvffunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition fwvffunct6_eq_dec (x y : fwvffunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_fwvffunct6 x) (num_of_fwvffunct6 y) with
+  | left e => left (num_of_fwvffunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition fwvffunct6_beq (x y : fwvffunct6) : bool :=
+  Z.eqb (num_of_fwvffunct6 x) (num_of_fwvffunct6 y).
+Lemma fwvffunct6_beq_iff x y : fwvffunct6_beq x y = true <-> x = y.
+  unfold fwvffunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_fwvffunct6_injective | congruence].
+Qed.
+Lemma fwvffunct6_beq_refl x : fwvffunct6_beq x x = true.
+apply fwvffunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_fwvffunct6 : EqDecision fwvffunct6 := fwvffunct6_eq_dec.
+#[export]
+Instance Countable_fwvffunct6 : Countable fwvffunct6.
+refine {|
+  encode x := encode (num_of_fwvffunct6 x);
+  decode x := z ← decode x; mret (fwvffunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite fwvffunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_fwvffunct6 : Inhabited fwvffunct6 := { inhabitant := FWVF_VADD }.
+
+
+Inductive fwvfunct6 := FWV_VADD | FWV_VSUB.
+Definition num_of_fwvfunct6 (arg_ : fwvfunct6) : Z :=
+   match arg_ with | FWV_VADD => 0 | FWV_VSUB => 1 end.
+
+Definition fwvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : fwvfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then FWV_VADD
+   else FWV_VSUB.
+
+Lemma fwvfunct6_num_of_roundtrip (x : fwvfunct6) : fwvfunct6_of_num (num_of_fwvfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_fwvfunct6_injective (x y : fwvfunct6) : num_of_fwvfunct6 x = num_of_fwvfunct6 y -> x = y.
+  intro.
+  rewrite <- (fwvfunct6_num_of_roundtrip x).
+  rewrite <- (fwvfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition fwvfunct6_eq_dec (x y : fwvfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_fwvfunct6 x) (num_of_fwvfunct6 y) with
+  | left e => left (num_of_fwvfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition fwvfunct6_beq (x y : fwvfunct6) : bool :=
+  Z.eqb (num_of_fwvfunct6 x) (num_of_fwvfunct6 y).
+Lemma fwvfunct6_beq_iff x y : fwvfunct6_beq x y = true <-> x = y.
+  unfold fwvfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_fwvfunct6_injective | congruence].
+Qed.
+Lemma fwvfunct6_beq_refl x : fwvfunct6_beq x x = true.
+apply fwvfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_fwvfunct6 : EqDecision fwvfunct6 := fwvfunct6_eq_dec.
+#[export]
+Instance Countable_fwvfunct6 : Countable fwvfunct6.
+refine {|
+  encode x := encode (num_of_fwvfunct6 x);
+  decode x := z ← decode x; mret (fwvfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite fwvfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_fwvfunct6 : Inhabited fwvfunct6 := { inhabitant := FWV_VADD }.
+
+
+Inductive fwvvmafunct6 := FWVV_VMACC | FWVV_VNMACC | FWVV_VMSAC | FWVV_VNMSAC.
+Definition num_of_fwvvmafunct6 (arg_ : fwvvmafunct6) : Z :=
+   match arg_ with | FWVV_VMACC => 0 | FWVV_VNMACC => 1 | FWVV_VMSAC => 2 | FWVV_VNMSAC => 3 end.
+
+Definition fwvvmafunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : fwvvmafunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then FWVV_VMACC
+   else if Z.eqb (l__0) (1) then FWVV_VNMACC
+   else if Z.eqb (l__0) (2) then FWVV_VMSAC
+   else FWVV_VNMSAC.
+
+Lemma fwvvmafunct6_num_of_roundtrip (x : fwvvmafunct6) : fwvvmafunct6_of_num (num_of_fwvvmafunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_fwvvmafunct6_injective (x y : fwvvmafunct6) : num_of_fwvvmafunct6 x = num_of_fwvvmafunct6 y -> x = y.
+  intro.
+  rewrite <- (fwvvmafunct6_num_of_roundtrip x).
+  rewrite <- (fwvvmafunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition fwvvmafunct6_eq_dec (x y : fwvvmafunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_fwvvmafunct6 x) (num_of_fwvvmafunct6 y) with
+  | left e => left (num_of_fwvvmafunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition fwvvmafunct6_beq (x y : fwvvmafunct6) : bool :=
+  Z.eqb (num_of_fwvvmafunct6 x) (num_of_fwvvmafunct6 y).
+Lemma fwvvmafunct6_beq_iff x y : fwvvmafunct6_beq x y = true <-> x = y.
+  unfold fwvvmafunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_fwvvmafunct6_injective | congruence].
+Qed.
+Lemma fwvvmafunct6_beq_refl x : fwvvmafunct6_beq x x = true.
+apply fwvvmafunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_fwvvmafunct6 : EqDecision fwvvmafunct6 := fwvvmafunct6_eq_dec.
+#[export]
+Instance Countable_fwvvmafunct6 : Countable fwvvmafunct6.
+refine {|
+  encode x := encode (num_of_fwvvmafunct6 x);
+  decode x := z ← decode x; mret (fwvvmafunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite fwvvmafunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_fwvvmafunct6 : Inhabited fwvvmafunct6 := { inhabitant := FWVV_VMACC }.
+
+
+Inductive fwvvfunct6 := FWVV_VADD | FWVV_VSUB | FWVV_VMUL.
+Definition num_of_fwvvfunct6 (arg_ : fwvvfunct6) : Z :=
+   match arg_ with | FWVV_VADD => 0 | FWVV_VSUB => 1 | FWVV_VMUL => 2 end.
+
+Definition fwvvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 2)*) : fwvvfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then FWVV_VADD
+   else if Z.eqb (l__0) (1) then FWVV_VSUB
+   else FWVV_VMUL.
+
+Lemma fwvvfunct6_num_of_roundtrip (x : fwvvfunct6) : fwvvfunct6_of_num (num_of_fwvvfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_fwvvfunct6_injective (x y : fwvvfunct6) : num_of_fwvvfunct6 x = num_of_fwvvfunct6 y -> x = y.
+  intro.
+  rewrite <- (fwvvfunct6_num_of_roundtrip x).
+  rewrite <- (fwvvfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition fwvvfunct6_eq_dec (x y : fwvvfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_fwvvfunct6 x) (num_of_fwvvfunct6 y) with
+  | left e => left (num_of_fwvvfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition fwvvfunct6_beq (x y : fwvvfunct6) : bool :=
+  Z.eqb (num_of_fwvvfunct6 x) (num_of_fwvvfunct6 y).
+Lemma fwvvfunct6_beq_iff x y : fwvvfunct6_beq x y = true <-> x = y.
+  unfold fwvvfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_fwvvfunct6_injective | congruence].
+Qed.
+Lemma fwvvfunct6_beq_refl x : fwvvfunct6_beq x x = true.
+apply fwvvfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_fwvvfunct6 : EqDecision fwvvfunct6 := fwvvfunct6_eq_dec.
+#[export]
+Instance Countable_fwvvfunct6 : Countable fwvvfunct6.
+refine {|
+  encode x := encode (num_of_fwvvfunct6 x);
+  decode x := z ← decode x; mret (fwvvfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite fwvvfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_fwvvfunct6 : Inhabited fwvvfunct6 := { inhabitant := FWVV_VADD }.
+
+
+Inductive indexed_mop := INDEXED_UNORDERED | INDEXED_ORDERED.
+Definition num_of_indexed_mop (arg_ : indexed_mop) : Z :=
+   match arg_ with | INDEXED_UNORDERED => 0 | INDEXED_ORDERED => 1 end.
+
+Definition indexed_mop_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : indexed_mop :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then INDEXED_UNORDERED
+   else INDEXED_ORDERED.
+
+Lemma indexed_mop_num_of_roundtrip (x : indexed_mop) : indexed_mop_of_num (num_of_indexed_mop x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_indexed_mop_injective (x y : indexed_mop) : num_of_indexed_mop x = num_of_indexed_mop y -> x = y.
+  intro.
+  rewrite <- (indexed_mop_num_of_roundtrip x).
+  rewrite <- (indexed_mop_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition indexed_mop_eq_dec (x y : indexed_mop) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_indexed_mop x) (num_of_indexed_mop y) with
+  | left e => left (num_of_indexed_mop_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition indexed_mop_beq (x y : indexed_mop) : bool :=
+  Z.eqb (num_of_indexed_mop x) (num_of_indexed_mop y).
+Lemma indexed_mop_beq_iff x y : indexed_mop_beq x y = true <-> x = y.
+  unfold indexed_mop_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_indexed_mop_injective | congruence].
+Qed.
+Lemma indexed_mop_beq_refl x : indexed_mop_beq x x = true.
+apply indexed_mop_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_indexed_mop : EqDecision indexed_mop := indexed_mop_eq_dec.
+#[export]
+Instance Countable_indexed_mop : Countable indexed_mop.
+refine {|
+  encode x := encode (num_of_indexed_mop x);
+  decode x := z ← decode x; mret (indexed_mop_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite indexed_mop_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_indexed_mop : Inhabited indexed_mop := { inhabitant := INDEXED_UNORDERED }.
+
+
 Inductive iop := ADDI | SLTI | SLTIU | XORI | ORI | ANDI.
 Definition num_of_iop (arg_ : iop) : Z :=
    match arg_ with | ADDI => 0 | SLTI => 1 | SLTIU => 2 | XORI => 3 | ORI => 4 | ANDI => 5 end.
@@ -3629,6 +4546,1025 @@ abstract (
 Defined.
 #[export]
 Instance dummy_hlvop : Inhabited hlvop := { inhabitant := HLV }.
+
+
+Inductive mmfunct6 :=
+  | MM_VMAND | MM_VMNAND | MM_VMANDN | MM_VMXOR | MM_VMOR | MM_VMNOR | MM_VMORN | MM_VMXNOR.
+Definition num_of_mmfunct6 (arg_ : mmfunct6) : Z :=
+   match arg_ with
+   | MM_VMAND => 0
+   | MM_VMNAND => 1
+   | MM_VMANDN => 2
+   | MM_VMXOR => 3
+   | MM_VMOR => 4
+   | MM_VMNOR => 5
+   | MM_VMORN => 6
+   | MM_VMXNOR => 7
+   end.
+
+Definition mmfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 7)*) : mmfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then MM_VMAND
+   else if Z.eqb (l__0) (1) then MM_VMNAND
+   else if Z.eqb (l__0) (2) then MM_VMANDN
+   else if Z.eqb (l__0) (3) then MM_VMXOR
+   else if Z.eqb (l__0) (4) then MM_VMOR
+   else if Z.eqb (l__0) (5) then MM_VMNOR
+   else if Z.eqb (l__0) (6) then MM_VMORN
+   else MM_VMXNOR.
+
+Lemma mmfunct6_num_of_roundtrip (x : mmfunct6) : mmfunct6_of_num (num_of_mmfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_mmfunct6_injective (x y : mmfunct6) : num_of_mmfunct6 x = num_of_mmfunct6 y -> x = y.
+  intro.
+  rewrite <- (mmfunct6_num_of_roundtrip x).
+  rewrite <- (mmfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition mmfunct6_eq_dec (x y : mmfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_mmfunct6 x) (num_of_mmfunct6 y) with
+  | left e => left (num_of_mmfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition mmfunct6_beq (x y : mmfunct6) : bool :=
+  Z.eqb (num_of_mmfunct6 x) (num_of_mmfunct6 y).
+Lemma mmfunct6_beq_iff x y : mmfunct6_beq x y = true <-> x = y.
+  unfold mmfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_mmfunct6_injective | congruence].
+Qed.
+Lemma mmfunct6_beq_refl x : mmfunct6_beq x x = true.
+apply mmfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_mmfunct6 : EqDecision mmfunct6 := mmfunct6_eq_dec.
+#[export]
+Instance Countable_mmfunct6 : Countable mmfunct6.
+refine {|
+  encode x := encode (num_of_mmfunct6 x);
+  decode x := z ← decode x; mret (mmfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite mmfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_mmfunct6 : Inhabited mmfunct6 := { inhabitant := MM_VMAND }.
+
+
+Record mul_op := {
+  mul_op_result_part : VectorHalf;
+  mul_op_signed_rs1 : Signedness;
+  mul_op_signed_rs2 : Signedness;
+}.
+Arguments mul_op : clear implicits.
+#[export]
+Instance Decidable_eq_mul_op : EqDecision mul_op.
+   intros [x0 x1 x2].
+   intros [y0 y1 y2].
+  cmp_record_field x0 y0.
+  cmp_record_field x1 y1.
+  cmp_record_field x2 y2.
+left; subst; reflexivity.
+Defined.
+#[export]
+Instance Countable_mul_op : Countable mul_op.
+refine {|
+  encode x := encode (mul_op_result_part x, mul_op_signed_rs1 x, mul_op_signed_rs2 x);
+  decode x := '(x0, x1, x2) ← decode x;
+              mret (Build_mul_op x0 x1 x2)
+|}.
+abstract (
+  intros [x0 x1 x2];
+  rewrite decode_encode;
+  reflexivity).
+Defined.
+
+Notation "{[ r 'with' 'mul_op_result_part' := e ]}" :=
+  match r with Build_mul_op _ (_ as f1) (_ as f2) => Build_mul_op e f1 f2 end (at level 1).
+Notation "{[ r 'with' 'mul_op_signed_rs1' := e ]}" :=
+  match r with Build_mul_op (_ as f0) _ (_ as f2) => Build_mul_op f0 e f2 end (at level 1).
+Notation "{[ r 'with' 'mul_op_signed_rs2' := e ]}" :=
+  match r with Build_mul_op (_ as f0) (_ as f1) _ => Build_mul_op f0 f1 e end (at level 1).
+#[export]
+Instance dummy_mul_op : Inhabited (mul_op) := {
+  inhabitant := {|
+    mul_op_result_part := inhabitant;
+    mul_op_signed_rs1 := inhabitant;
+    mul_op_signed_rs2 := inhabitant
+|} }.
+
+
+Inductive mvvmafunct6 := MVV_VMACC | MVV_VNMSAC | MVV_VMADD | MVV_VNMSUB.
+Definition num_of_mvvmafunct6 (arg_ : mvvmafunct6) : Z :=
+   match arg_ with | MVV_VMACC => 0 | MVV_VNMSAC => 1 | MVV_VMADD => 2 | MVV_VNMSUB => 3 end.
+
+Definition mvvmafunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : mvvmafunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then MVV_VMACC
+   else if Z.eqb (l__0) (1) then MVV_VNMSAC
+   else if Z.eqb (l__0) (2) then MVV_VMADD
+   else MVV_VNMSUB.
+
+Lemma mvvmafunct6_num_of_roundtrip (x : mvvmafunct6) : mvvmafunct6_of_num (num_of_mvvmafunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_mvvmafunct6_injective (x y : mvvmafunct6) : num_of_mvvmafunct6 x = num_of_mvvmafunct6 y -> x = y.
+  intro.
+  rewrite <- (mvvmafunct6_num_of_roundtrip x).
+  rewrite <- (mvvmafunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition mvvmafunct6_eq_dec (x y : mvvmafunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_mvvmafunct6 x) (num_of_mvvmafunct6 y) with
+  | left e => left (num_of_mvvmafunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition mvvmafunct6_beq (x y : mvvmafunct6) : bool :=
+  Z.eqb (num_of_mvvmafunct6 x) (num_of_mvvmafunct6 y).
+Lemma mvvmafunct6_beq_iff x y : mvvmafunct6_beq x y = true <-> x = y.
+  unfold mvvmafunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_mvvmafunct6_injective | congruence].
+Qed.
+Lemma mvvmafunct6_beq_refl x : mvvmafunct6_beq x x = true.
+apply mvvmafunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_mvvmafunct6 : EqDecision mvvmafunct6 := mvvmafunct6_eq_dec.
+#[export]
+Instance Countable_mvvmafunct6 : Countable mvvmafunct6.
+refine {|
+  encode x := encode (num_of_mvvmafunct6 x);
+  decode x := z ← decode x; mret (mvvmafunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite mvvmafunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_mvvmafunct6 : Inhabited mvvmafunct6 := { inhabitant := MVV_VMACC }.
+
+
+Inductive mvvfunct6 :=
+  | MVV_VAADDU
+  | MVV_VAADD
+  | MVV_VASUBU
+  | MVV_VASUB
+  | MVV_VMUL
+  | MVV_VMULH
+  | MVV_VMULHU
+  | MVV_VMULHSU
+  | MVV_VDIVU
+  | MVV_VDIV
+  | MVV_VREMU
+  | MVV_VREM.
+Definition num_of_mvvfunct6 (arg_ : mvvfunct6) : Z :=
+   match arg_ with
+   | MVV_VAADDU => 0
+   | MVV_VAADD => 1
+   | MVV_VASUBU => 2
+   | MVV_VASUB => 3
+   | MVV_VMUL => 4
+   | MVV_VMULH => 5
+   | MVV_VMULHU => 6
+   | MVV_VMULHSU => 7
+   | MVV_VDIVU => 8
+   | MVV_VDIV => 9
+   | MVV_VREMU => 10
+   | MVV_VREM => 11
+   end.
+
+Definition mvvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 11)*) : mvvfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then MVV_VAADDU
+   else if Z.eqb (l__0) (1) then MVV_VAADD
+   else if Z.eqb (l__0) (2) then MVV_VASUBU
+   else if Z.eqb (l__0) (3) then MVV_VASUB
+   else if Z.eqb (l__0) (4) then MVV_VMUL
+   else if Z.eqb (l__0) (5) then MVV_VMULH
+   else if Z.eqb (l__0) (6) then MVV_VMULHU
+   else if Z.eqb (l__0) (7) then MVV_VMULHSU
+   else if Z.eqb (l__0) (8) then MVV_VDIVU
+   else if Z.eqb (l__0) (9) then MVV_VDIV
+   else if Z.eqb (l__0) (10) then MVV_VREMU
+   else MVV_VREM.
+
+Lemma mvvfunct6_num_of_roundtrip (x : mvvfunct6) : mvvfunct6_of_num (num_of_mvvfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_mvvfunct6_injective (x y : mvvfunct6) : num_of_mvvfunct6 x = num_of_mvvfunct6 y -> x = y.
+  intro.
+  rewrite <- (mvvfunct6_num_of_roundtrip x).
+  rewrite <- (mvvfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition mvvfunct6_eq_dec (x y : mvvfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_mvvfunct6 x) (num_of_mvvfunct6 y) with
+  | left e => left (num_of_mvvfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition mvvfunct6_beq (x y : mvvfunct6) : bool :=
+  Z.eqb (num_of_mvvfunct6 x) (num_of_mvvfunct6 y).
+Lemma mvvfunct6_beq_iff x y : mvvfunct6_beq x y = true <-> x = y.
+  unfold mvvfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_mvvfunct6_injective | congruence].
+Qed.
+Lemma mvvfunct6_beq_refl x : mvvfunct6_beq x x = true.
+apply mvvfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_mvvfunct6 : EqDecision mvvfunct6 := mvvfunct6_eq_dec.
+#[export]
+Instance Countable_mvvfunct6 : Countable mvvfunct6.
+refine {|
+  encode x := encode (num_of_mvvfunct6 x);
+  decode x := z ← decode x; mret (mvvfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite mvvfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_mvvfunct6 : Inhabited mvvfunct6 := { inhabitant := MVV_VAADDU }.
+
+
+Inductive mvxmafunct6 := MVX_VMACC | MVX_VNMSAC | MVX_VMADD | MVX_VNMSUB.
+Definition num_of_mvxmafunct6 (arg_ : mvxmafunct6) : Z :=
+   match arg_ with | MVX_VMACC => 0 | MVX_VNMSAC => 1 | MVX_VMADD => 2 | MVX_VNMSUB => 3 end.
+
+Definition mvxmafunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : mvxmafunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then MVX_VMACC
+   else if Z.eqb (l__0) (1) then MVX_VNMSAC
+   else if Z.eqb (l__0) (2) then MVX_VMADD
+   else MVX_VNMSUB.
+
+Lemma mvxmafunct6_num_of_roundtrip (x : mvxmafunct6) : mvxmafunct6_of_num (num_of_mvxmafunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_mvxmafunct6_injective (x y : mvxmafunct6) : num_of_mvxmafunct6 x = num_of_mvxmafunct6 y -> x = y.
+  intro.
+  rewrite <- (mvxmafunct6_num_of_roundtrip x).
+  rewrite <- (mvxmafunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition mvxmafunct6_eq_dec (x y : mvxmafunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_mvxmafunct6 x) (num_of_mvxmafunct6 y) with
+  | left e => left (num_of_mvxmafunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition mvxmafunct6_beq (x y : mvxmafunct6) : bool :=
+  Z.eqb (num_of_mvxmafunct6 x) (num_of_mvxmafunct6 y).
+Lemma mvxmafunct6_beq_iff x y : mvxmafunct6_beq x y = true <-> x = y.
+  unfold mvxmafunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_mvxmafunct6_injective | congruence].
+Qed.
+Lemma mvxmafunct6_beq_refl x : mvxmafunct6_beq x x = true.
+apply mvxmafunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_mvxmafunct6 : EqDecision mvxmafunct6 := mvxmafunct6_eq_dec.
+#[export]
+Instance Countable_mvxmafunct6 : Countable mvxmafunct6.
+refine {|
+  encode x := encode (num_of_mvxmafunct6 x);
+  decode x := z ← decode x; mret (mvxmafunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite mvxmafunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_mvxmafunct6 : Inhabited mvxmafunct6 := { inhabitant := MVX_VMACC }.
+
+
+Inductive mvxfunct6 :=
+  | MVX_VAADDU
+  | MVX_VAADD
+  | MVX_VASUBU
+  | MVX_VASUB
+  | MVX_VSLIDE1UP
+  | MVX_VSLIDE1DOWN
+  | MVX_VMUL
+  | MVX_VMULH
+  | MVX_VMULHU
+  | MVX_VMULHSU
+  | MVX_VDIVU
+  | MVX_VDIV
+  | MVX_VREMU
+  | MVX_VREM.
+Definition num_of_mvxfunct6 (arg_ : mvxfunct6) : Z :=
+   match arg_ with
+   | MVX_VAADDU => 0
+   | MVX_VAADD => 1
+   | MVX_VASUBU => 2
+   | MVX_VASUB => 3
+   | MVX_VSLIDE1UP => 4
+   | MVX_VSLIDE1DOWN => 5
+   | MVX_VMUL => 6
+   | MVX_VMULH => 7
+   | MVX_VMULHU => 8
+   | MVX_VMULHSU => 9
+   | MVX_VDIVU => 10
+   | MVX_VDIV => 11
+   | MVX_VREMU => 12
+   | MVX_VREM => 13
+   end.
+
+Definition mvxfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 13)*) : mvxfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then MVX_VAADDU
+   else if Z.eqb (l__0) (1) then MVX_VAADD
+   else if Z.eqb (l__0) (2) then MVX_VASUBU
+   else if Z.eqb (l__0) (3) then MVX_VASUB
+   else if Z.eqb (l__0) (4) then MVX_VSLIDE1UP
+   else if Z.eqb (l__0) (5) then MVX_VSLIDE1DOWN
+   else if Z.eqb (l__0) (6) then MVX_VMUL
+   else if Z.eqb (l__0) (7) then MVX_VMULH
+   else if Z.eqb (l__0) (8) then MVX_VMULHU
+   else if Z.eqb (l__0) (9) then MVX_VMULHSU
+   else if Z.eqb (l__0) (10) then MVX_VDIVU
+   else if Z.eqb (l__0) (11) then MVX_VDIV
+   else if Z.eqb (l__0) (12) then MVX_VREMU
+   else MVX_VREM.
+
+Lemma mvxfunct6_num_of_roundtrip (x : mvxfunct6) : mvxfunct6_of_num (num_of_mvxfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_mvxfunct6_injective (x y : mvxfunct6) : num_of_mvxfunct6 x = num_of_mvxfunct6 y -> x = y.
+  intro.
+  rewrite <- (mvxfunct6_num_of_roundtrip x).
+  rewrite <- (mvxfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition mvxfunct6_eq_dec (x y : mvxfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_mvxfunct6 x) (num_of_mvxfunct6 y) with
+  | left e => left (num_of_mvxfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition mvxfunct6_beq (x y : mvxfunct6) : bool :=
+  Z.eqb (num_of_mvxfunct6 x) (num_of_mvxfunct6 y).
+Lemma mvxfunct6_beq_iff x y : mvxfunct6_beq x y = true <-> x = y.
+  unfold mvxfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_mvxfunct6_injective | congruence].
+Qed.
+Lemma mvxfunct6_beq_refl x : mvxfunct6_beq x x = true.
+apply mvxfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_mvxfunct6 : EqDecision mvxfunct6 := mvxfunct6_eq_dec.
+#[export]
+Instance Countable_mvxfunct6 : Countable mvxfunct6.
+refine {|
+  encode x := encode (num_of_mvxfunct6 x);
+  decode x := z ← decode x; mret (mvxfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite mvxfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_mvxfunct6 : Inhabited mvxfunct6 := { inhabitant := MVX_VAADDU }.
+
+
+Inductive nisfunct6 := NIS_VNSRL | NIS_VNSRA.
+Definition num_of_nisfunct6 (arg_ : nisfunct6) : Z :=
+   match arg_ with | NIS_VNSRL => 0 | NIS_VNSRA => 1 end.
+
+Definition nisfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : nisfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then NIS_VNSRL
+   else NIS_VNSRA.
+
+Lemma nisfunct6_num_of_roundtrip (x : nisfunct6) : nisfunct6_of_num (num_of_nisfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_nisfunct6_injective (x y : nisfunct6) : num_of_nisfunct6 x = num_of_nisfunct6 y -> x = y.
+  intro.
+  rewrite <- (nisfunct6_num_of_roundtrip x).
+  rewrite <- (nisfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition nisfunct6_eq_dec (x y : nisfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_nisfunct6 x) (num_of_nisfunct6 y) with
+  | left e => left (num_of_nisfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition nisfunct6_beq (x y : nisfunct6) : bool :=
+  Z.eqb (num_of_nisfunct6 x) (num_of_nisfunct6 y).
+Lemma nisfunct6_beq_iff x y : nisfunct6_beq x y = true <-> x = y.
+  unfold nisfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_nisfunct6_injective | congruence].
+Qed.
+Lemma nisfunct6_beq_refl x : nisfunct6_beq x x = true.
+apply nisfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_nisfunct6 : EqDecision nisfunct6 := nisfunct6_eq_dec.
+#[export]
+Instance Countable_nisfunct6 : Countable nisfunct6.
+refine {|
+  encode x := encode (num_of_nisfunct6 x);
+  decode x := z ← decode x; mret (nisfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite nisfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_nisfunct6 : Inhabited nisfunct6 := { inhabitant := NIS_VNSRL }.
+
+
+Inductive nifunct6 := NI_VNCLIPU | NI_VNCLIP.
+Definition num_of_nifunct6 (arg_ : nifunct6) : Z :=
+   match arg_ with | NI_VNCLIPU => 0 | NI_VNCLIP => 1 end.
+
+Definition nifunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : nifunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then NI_VNCLIPU
+   else NI_VNCLIP.
+
+Lemma nifunct6_num_of_roundtrip (x : nifunct6) : nifunct6_of_num (num_of_nifunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_nifunct6_injective (x y : nifunct6) : num_of_nifunct6 x = num_of_nifunct6 y -> x = y.
+  intro.
+  rewrite <- (nifunct6_num_of_roundtrip x).
+  rewrite <- (nifunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition nifunct6_eq_dec (x y : nifunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_nifunct6 x) (num_of_nifunct6 y) with
+  | left e => left (num_of_nifunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition nifunct6_beq (x y : nifunct6) : bool :=
+  Z.eqb (num_of_nifunct6 x) (num_of_nifunct6 y).
+Lemma nifunct6_beq_iff x y : nifunct6_beq x y = true <-> x = y.
+  unfold nifunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_nifunct6_injective | congruence].
+Qed.
+Lemma nifunct6_beq_refl x : nifunct6_beq x x = true.
+apply nifunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_nifunct6 : EqDecision nifunct6 := nifunct6_eq_dec.
+#[export]
+Instance Countable_nifunct6 : Countable nifunct6.
+refine {|
+  encode x := encode (num_of_nifunct6 x);
+  decode x := z ← decode x; mret (nifunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite nifunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_nifunct6 : Inhabited nifunct6 := { inhabitant := NI_VNCLIPU }.
+
+
+Inductive ntl_type := NTL_P1 | NTL_PALL | NTL_S1 | NTL_ALL.
+Definition num_of_ntl_type (arg_ : ntl_type) : Z :=
+   match arg_ with | NTL_P1 => 0 | NTL_PALL => 1 | NTL_S1 => 2 | NTL_ALL => 3 end.
+
+Definition ntl_type_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : ntl_type :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then NTL_P1
+   else if Z.eqb (l__0) (1) then NTL_PALL
+   else if Z.eqb (l__0) (2) then NTL_S1
+   else NTL_ALL.
+
+Lemma ntl_type_num_of_roundtrip (x : ntl_type) : ntl_type_of_num (num_of_ntl_type x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_ntl_type_injective (x y : ntl_type) : num_of_ntl_type x = num_of_ntl_type y -> x = y.
+  intro.
+  rewrite <- (ntl_type_num_of_roundtrip x).
+  rewrite <- (ntl_type_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition ntl_type_eq_dec (x y : ntl_type) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_ntl_type x) (num_of_ntl_type y) with
+  | left e => left (num_of_ntl_type_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition ntl_type_beq (x y : ntl_type) : bool :=
+  Z.eqb (num_of_ntl_type x) (num_of_ntl_type y).
+Lemma ntl_type_beq_iff x y : ntl_type_beq x y = true <-> x = y.
+  unfold ntl_type_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_ntl_type_injective | congruence].
+Qed.
+Lemma ntl_type_beq_refl x : ntl_type_beq x x = true.
+apply ntl_type_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_ntl_type : EqDecision ntl_type := ntl_type_eq_dec.
+#[export]
+Instance Countable_ntl_type : Countable ntl_type.
+refine {|
+  encode x := encode (num_of_ntl_type x);
+  decode x := z ← decode x; mret (ntl_type_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite ntl_type_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_ntl_type : Inhabited ntl_type := { inhabitant := NTL_P1 }.
+
+
+Inductive nvsfunct6 := NVS_VNSRL | NVS_VNSRA.
+Definition num_of_nvsfunct6 (arg_ : nvsfunct6) : Z :=
+   match arg_ with | NVS_VNSRL => 0 | NVS_VNSRA => 1 end.
+
+Definition nvsfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : nvsfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then NVS_VNSRL
+   else NVS_VNSRA.
+
+Lemma nvsfunct6_num_of_roundtrip (x : nvsfunct6) : nvsfunct6_of_num (num_of_nvsfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_nvsfunct6_injective (x y : nvsfunct6) : num_of_nvsfunct6 x = num_of_nvsfunct6 y -> x = y.
+  intro.
+  rewrite <- (nvsfunct6_num_of_roundtrip x).
+  rewrite <- (nvsfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition nvsfunct6_eq_dec (x y : nvsfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_nvsfunct6 x) (num_of_nvsfunct6 y) with
+  | left e => left (num_of_nvsfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition nvsfunct6_beq (x y : nvsfunct6) : bool :=
+  Z.eqb (num_of_nvsfunct6 x) (num_of_nvsfunct6 y).
+Lemma nvsfunct6_beq_iff x y : nvsfunct6_beq x y = true <-> x = y.
+  unfold nvsfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_nvsfunct6_injective | congruence].
+Qed.
+Lemma nvsfunct6_beq_refl x : nvsfunct6_beq x x = true.
+apply nvsfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_nvsfunct6 : EqDecision nvsfunct6 := nvsfunct6_eq_dec.
+#[export]
+Instance Countable_nvsfunct6 : Countable nvsfunct6.
+refine {|
+  encode x := encode (num_of_nvsfunct6 x);
+  decode x := z ← decode x; mret (nvsfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite nvsfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_nvsfunct6 : Inhabited nvsfunct6 := { inhabitant := NVS_VNSRL }.
+
+
+Inductive nvfunct6 := NV_VNCLIPU | NV_VNCLIP.
+Definition num_of_nvfunct6 (arg_ : nvfunct6) : Z :=
+   match arg_ with | NV_VNCLIPU => 0 | NV_VNCLIP => 1 end.
+
+Definition nvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : nvfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then NV_VNCLIPU
+   else NV_VNCLIP.
+
+Lemma nvfunct6_num_of_roundtrip (x : nvfunct6) : nvfunct6_of_num (num_of_nvfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_nvfunct6_injective (x y : nvfunct6) : num_of_nvfunct6 x = num_of_nvfunct6 y -> x = y.
+  intro.
+  rewrite <- (nvfunct6_num_of_roundtrip x).
+  rewrite <- (nvfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition nvfunct6_eq_dec (x y : nvfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_nvfunct6 x) (num_of_nvfunct6 y) with
+  | left e => left (num_of_nvfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition nvfunct6_beq (x y : nvfunct6) : bool :=
+  Z.eqb (num_of_nvfunct6 x) (num_of_nvfunct6 y).
+Lemma nvfunct6_beq_iff x y : nvfunct6_beq x y = true <-> x = y.
+  unfold nvfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_nvfunct6_injective | congruence].
+Qed.
+Lemma nvfunct6_beq_refl x : nvfunct6_beq x x = true.
+apply nvfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_nvfunct6 : EqDecision nvfunct6 := nvfunct6_eq_dec.
+#[export]
+Instance Countable_nvfunct6 : Countable nvfunct6.
+refine {|
+  encode x := encode (num_of_nvfunct6 x);
+  decode x := z ← decode x; mret (nvfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite nvfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_nvfunct6 : Inhabited nvfunct6 := { inhabitant := NV_VNCLIPU }.
+
+
+Inductive nxsfunct6 := NXS_VNSRL | NXS_VNSRA.
+Definition num_of_nxsfunct6 (arg_ : nxsfunct6) : Z :=
+   match arg_ with | NXS_VNSRL => 0 | NXS_VNSRA => 1 end.
+
+Definition nxsfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : nxsfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then NXS_VNSRL
+   else NXS_VNSRA.
+
+Lemma nxsfunct6_num_of_roundtrip (x : nxsfunct6) : nxsfunct6_of_num (num_of_nxsfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_nxsfunct6_injective (x y : nxsfunct6) : num_of_nxsfunct6 x = num_of_nxsfunct6 y -> x = y.
+  intro.
+  rewrite <- (nxsfunct6_num_of_roundtrip x).
+  rewrite <- (nxsfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition nxsfunct6_eq_dec (x y : nxsfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_nxsfunct6 x) (num_of_nxsfunct6 y) with
+  | left e => left (num_of_nxsfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition nxsfunct6_beq (x y : nxsfunct6) : bool :=
+  Z.eqb (num_of_nxsfunct6 x) (num_of_nxsfunct6 y).
+Lemma nxsfunct6_beq_iff x y : nxsfunct6_beq x y = true <-> x = y.
+  unfold nxsfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_nxsfunct6_injective | congruence].
+Qed.
+Lemma nxsfunct6_beq_refl x : nxsfunct6_beq x x = true.
+apply nxsfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_nxsfunct6 : EqDecision nxsfunct6 := nxsfunct6_eq_dec.
+#[export]
+Instance Countable_nxsfunct6 : Countable nxsfunct6.
+refine {|
+  encode x := encode (num_of_nxsfunct6 x);
+  decode x := z ← decode x; mret (nxsfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite nxsfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_nxsfunct6 : Inhabited nxsfunct6 := { inhabitant := NXS_VNSRL }.
+
+
+Inductive nxfunct6 := NX_VNCLIPU | NX_VNCLIP.
+Definition num_of_nxfunct6 (arg_ : nxfunct6) : Z :=
+   match arg_ with | NX_VNCLIPU => 0 | NX_VNCLIP => 1 end.
+
+Definition nxfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : nxfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then NX_VNCLIPU
+   else NX_VNCLIP.
+
+Lemma nxfunct6_num_of_roundtrip (x : nxfunct6) : nxfunct6_of_num (num_of_nxfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_nxfunct6_injective (x y : nxfunct6) : num_of_nxfunct6 x = num_of_nxfunct6 y -> x = y.
+  intro.
+  rewrite <- (nxfunct6_num_of_roundtrip x).
+  rewrite <- (nxfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition nxfunct6_eq_dec (x y : nxfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_nxfunct6 x) (num_of_nxfunct6 y) with
+  | left e => left (num_of_nxfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition nxfunct6_beq (x y : nxfunct6) : bool :=
+  Z.eqb (num_of_nxfunct6 x) (num_of_nxfunct6 y).
+Lemma nxfunct6_beq_iff x y : nxfunct6_beq x y = true <-> x = y.
+  unfold nxfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_nxfunct6_injective | congruence].
+Qed.
+Lemma nxfunct6_beq_refl x : nxfunct6_beq x x = true.
+apply nxfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_nxfunct6 : EqDecision nxfunct6 := nxfunct6_eq_dec.
+#[export]
+Instance Countable_nxfunct6 : Countable nxfunct6.
+refine {|
+  encode x := encode (num_of_nxfunct6 x);
+  decode x := z ← decode x; mret (nxfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite nxfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_nxfunct6 : Inhabited nxfunct6 := { inhabitant := NX_VNCLIPU }.
+
+
+Inductive rfvvfunct6 := FVV_VFREDOSUM | FVV_VFREDUSUM | FVV_VFREDMAX | FVV_VFREDMIN.
+Definition num_of_rfvvfunct6 (arg_ : rfvvfunct6) : Z :=
+   match arg_ with
+   | FVV_VFREDOSUM => 0
+   | FVV_VFREDUSUM => 1
+   | FVV_VFREDMAX => 2
+   | FVV_VFREDMIN => 3
+   end.
+
+Definition rfvvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : rfvvfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then FVV_VFREDOSUM
+   else if Z.eqb (l__0) (1) then FVV_VFREDUSUM
+   else if Z.eqb (l__0) (2) then FVV_VFREDMAX
+   else FVV_VFREDMIN.
+
+Lemma rfvvfunct6_num_of_roundtrip (x : rfvvfunct6) : rfvvfunct6_of_num (num_of_rfvvfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_rfvvfunct6_injective (x y : rfvvfunct6) : num_of_rfvvfunct6 x = num_of_rfvvfunct6 y -> x = y.
+  intro.
+  rewrite <- (rfvvfunct6_num_of_roundtrip x).
+  rewrite <- (rfvvfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition rfvvfunct6_eq_dec (x y : rfvvfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_rfvvfunct6 x) (num_of_rfvvfunct6 y) with
+  | left e => left (num_of_rfvvfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition rfvvfunct6_beq (x y : rfvvfunct6) : bool :=
+  Z.eqb (num_of_rfvvfunct6 x) (num_of_rfvvfunct6 y).
+Lemma rfvvfunct6_beq_iff x y : rfvvfunct6_beq x y = true <-> x = y.
+  unfold rfvvfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_rfvvfunct6_injective | congruence].
+Qed.
+Lemma rfvvfunct6_beq_refl x : rfvvfunct6_beq x x = true.
+apply rfvvfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_rfvvfunct6 : EqDecision rfvvfunct6 := rfvvfunct6_eq_dec.
+#[export]
+Instance Countable_rfvvfunct6 : Countable rfvvfunct6.
+refine {|
+  encode x := encode (num_of_rfvvfunct6 x);
+  decode x := z ← decode x; mret (rfvvfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite rfvvfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_rfvvfunct6 : Inhabited rfvvfunct6 := { inhabitant := FVV_VFREDOSUM }.
+
+
+Inductive rfwvvfunct6 := FVV_VFWREDOSUM | FVV_VFWREDUSUM.
+Definition num_of_rfwvvfunct6 (arg_ : rfwvvfunct6) : Z :=
+   match arg_ with | FVV_VFWREDOSUM => 0 | FVV_VFWREDUSUM => 1 end.
+
+Definition rfwvvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : rfwvvfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then FVV_VFWREDOSUM
+   else FVV_VFWREDUSUM.
+
+Lemma rfwvvfunct6_num_of_roundtrip (x : rfwvvfunct6) : rfwvvfunct6_of_num (num_of_rfwvvfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_rfwvvfunct6_injective (x y : rfwvvfunct6) : num_of_rfwvvfunct6 x = num_of_rfwvvfunct6 y -> x = y.
+  intro.
+  rewrite <- (rfwvvfunct6_num_of_roundtrip x).
+  rewrite <- (rfwvvfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition rfwvvfunct6_eq_dec (x y : rfwvvfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_rfwvvfunct6 x) (num_of_rfwvvfunct6 y) with
+  | left e => left (num_of_rfwvvfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition rfwvvfunct6_beq (x y : rfwvvfunct6) : bool :=
+  Z.eqb (num_of_rfwvvfunct6 x) (num_of_rfwvvfunct6 y).
+Lemma rfwvvfunct6_beq_iff x y : rfwvvfunct6_beq x y = true <-> x = y.
+  unfold rfwvvfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_rfwvvfunct6_injective | congruence].
+Qed.
+Lemma rfwvvfunct6_beq_refl x : rfwvvfunct6_beq x x = true.
+apply rfwvvfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_rfwvvfunct6 : EqDecision rfwvvfunct6 := rfwvvfunct6_eq_dec.
+#[export]
+Instance Countable_rfwvvfunct6 : Countable rfwvvfunct6.
+refine {|
+  encode x := encode (num_of_rfwvvfunct6 x);
+  decode x := z ← decode x; mret (rfwvvfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite rfwvvfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_rfwvvfunct6 : Inhabited rfwvvfunct6 := { inhabitant := FVV_VFWREDOSUM }.
+
+
+Inductive rivvfunct6 := IVV_VWREDSUMU | IVV_VWREDSUM.
+Definition num_of_rivvfunct6 (arg_ : rivvfunct6) : Z :=
+   match arg_ with | IVV_VWREDSUMU => 0 | IVV_VWREDSUM => 1 end.
+
+Definition rivvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : rivvfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then IVV_VWREDSUMU
+   else IVV_VWREDSUM.
+
+Lemma rivvfunct6_num_of_roundtrip (x : rivvfunct6) : rivvfunct6_of_num (num_of_rivvfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_rivvfunct6_injective (x y : rivvfunct6) : num_of_rivvfunct6 x = num_of_rivvfunct6 y -> x = y.
+  intro.
+  rewrite <- (rivvfunct6_num_of_roundtrip x).
+  rewrite <- (rivvfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition rivvfunct6_eq_dec (x y : rivvfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_rivvfunct6 x) (num_of_rivvfunct6 y) with
+  | left e => left (num_of_rivvfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition rivvfunct6_beq (x y : rivvfunct6) : bool :=
+  Z.eqb (num_of_rivvfunct6 x) (num_of_rivvfunct6 y).
+Lemma rivvfunct6_beq_iff x y : rivvfunct6_beq x y = true <-> x = y.
+  unfold rivvfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_rivvfunct6_injective | congruence].
+Qed.
+Lemma rivvfunct6_beq_refl x : rivvfunct6_beq x x = true.
+apply rivvfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_rivvfunct6 : EqDecision rivvfunct6 := rivvfunct6_eq_dec.
+#[export]
+Instance Countable_rivvfunct6 : Countable rivvfunct6.
+refine {|
+  encode x := encode (num_of_rivvfunct6 x);
+  decode x := z ← decode x; mret (rivvfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite rivvfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_rivvfunct6 : Inhabited rivvfunct6 := { inhabitant := IVV_VWREDSUMU }.
+
+
+Inductive rmvvfunct6 :=
+  | MVV_VREDSUM
+  | MVV_VREDAND
+  | MVV_VREDOR
+  | MVV_VREDXOR
+  | MVV_VREDMINU
+  | MVV_VREDMIN
+  | MVV_VREDMAXU
+  | MVV_VREDMAX.
+Definition num_of_rmvvfunct6 (arg_ : rmvvfunct6) : Z :=
+   match arg_ with
+   | MVV_VREDSUM => 0
+   | MVV_VREDAND => 1
+   | MVV_VREDOR => 2
+   | MVV_VREDXOR => 3
+   | MVV_VREDMINU => 4
+   | MVV_VREDMIN => 5
+   | MVV_VREDMAXU => 6
+   | MVV_VREDMAX => 7
+   end.
+
+Definition rmvvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 7)*) : rmvvfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then MVV_VREDSUM
+   else if Z.eqb (l__0) (1) then MVV_VREDAND
+   else if Z.eqb (l__0) (2) then MVV_VREDOR
+   else if Z.eqb (l__0) (3) then MVV_VREDXOR
+   else if Z.eqb (l__0) (4) then MVV_VREDMINU
+   else if Z.eqb (l__0) (5) then MVV_VREDMIN
+   else if Z.eqb (l__0) (6) then MVV_VREDMAXU
+   else MVV_VREDMAX.
+
+Lemma rmvvfunct6_num_of_roundtrip (x : rmvvfunct6) : rmvvfunct6_of_num (num_of_rmvvfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_rmvvfunct6_injective (x y : rmvvfunct6) : num_of_rmvvfunct6 x = num_of_rmvvfunct6 y -> x = y.
+  intro.
+  rewrite <- (rmvvfunct6_num_of_roundtrip x).
+  rewrite <- (rmvvfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition rmvvfunct6_eq_dec (x y : rmvvfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_rmvvfunct6 x) (num_of_rmvvfunct6 y) with
+  | left e => left (num_of_rmvvfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition rmvvfunct6_beq (x y : rmvvfunct6) : bool :=
+  Z.eqb (num_of_rmvvfunct6 x) (num_of_rmvvfunct6 y).
+Lemma rmvvfunct6_beq_iff x y : rmvvfunct6_beq x y = true <-> x = y.
+  unfold rmvvfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_rmvvfunct6_injective | congruence].
+Qed.
+Lemma rmvvfunct6_beq_refl x : rmvvfunct6_beq x x = true.
+apply rmvvfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_rmvvfunct6 : EqDecision rmvvfunct6 := rmvvfunct6_eq_dec.
+#[export]
+Instance Countable_rmvvfunct6 : Countable rmvvfunct6.
+refine {|
+  encode x := encode (num_of_rmvvfunct6 x);
+  decode x := z ← decode x; mret (rmvvfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite rmvvfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_rmvvfunct6 : Inhabited rmvvfunct6 := { inhabitant := MVV_VREDSUM }.
 
 
 Inductive rop := ADD | SUB | SLL | SLT | SLTU | XOR | SRL | SRA | OR | AND.
@@ -3918,6 +5854,2774 @@ Defined.
 Instance dummy_uop : Inhabited uop := { inhabitant := LUI }.
 
 
+Inductive zvabd_vabd_func6 := VABD | VABDU.
+Definition num_of_zvabd_vabd_func6 (arg_ : zvabd_vabd_func6) : Z :=
+   match arg_ with | VABD => 0 | VABDU => 1 end.
+
+Definition zvabd_vabd_func6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : zvabd_vabd_func6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VABD
+   else VABDU.
+
+Lemma zvabd_vabd_func6_num_of_roundtrip (x : zvabd_vabd_func6) : zvabd_vabd_func6_of_num (num_of_zvabd_vabd_func6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_zvabd_vabd_func6_injective (x y : zvabd_vabd_func6) : num_of_zvabd_vabd_func6 x = num_of_zvabd_vabd_func6 y -> x = y.
+  intro.
+  rewrite <- (zvabd_vabd_func6_num_of_roundtrip x).
+  rewrite <- (zvabd_vabd_func6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition zvabd_vabd_func6_eq_dec (x y : zvabd_vabd_func6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_zvabd_vabd_func6 x) (num_of_zvabd_vabd_func6 y) with
+  | left e => left (num_of_zvabd_vabd_func6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition zvabd_vabd_func6_beq (x y : zvabd_vabd_func6) : bool :=
+  Z.eqb (num_of_zvabd_vabd_func6 x) (num_of_zvabd_vabd_func6 y).
+Lemma zvabd_vabd_func6_beq_iff x y : zvabd_vabd_func6_beq x y = true <-> x = y.
+  unfold zvabd_vabd_func6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_zvabd_vabd_func6_injective | congruence].
+Qed.
+Lemma zvabd_vabd_func6_beq_refl x : zvabd_vabd_func6_beq x x = true.
+apply zvabd_vabd_func6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_zvabd_vabd_func6 : EqDecision zvabd_vabd_func6 := zvabd_vabd_func6_eq_dec.
+#[export]
+Instance Countable_zvabd_vabd_func6 : Countable zvabd_vabd_func6.
+refine {|
+  encode x := encode (num_of_zvabd_vabd_func6 x);
+  decode x := z ← decode x; mret (zvabd_vabd_func6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite zvabd_vabd_func6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_zvabd_vabd_func6 : Inhabited zvabd_vabd_func6 := { inhabitant := VABD }.
+
+
+Inductive zvk_vaesdf_funct6 := ZVK_VAESDF_VV | ZVK_VAESDF_VS.
+Definition num_of_zvk_vaesdf_funct6 (arg_ : zvk_vaesdf_funct6) : Z :=
+   match arg_ with | ZVK_VAESDF_VV => 0 | ZVK_VAESDF_VS => 1 end.
+
+Definition zvk_vaesdf_funct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : zvk_vaesdf_funct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then ZVK_VAESDF_VV
+   else ZVK_VAESDF_VS.
+
+Lemma zvk_vaesdf_funct6_num_of_roundtrip (x : zvk_vaesdf_funct6) : zvk_vaesdf_funct6_of_num (num_of_zvk_vaesdf_funct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_zvk_vaesdf_funct6_injective (x y : zvk_vaesdf_funct6) : num_of_zvk_vaesdf_funct6 x = num_of_zvk_vaesdf_funct6 y -> x = y.
+  intro.
+  rewrite <- (zvk_vaesdf_funct6_num_of_roundtrip x).
+  rewrite <- (zvk_vaesdf_funct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition zvk_vaesdf_funct6_eq_dec (x y : zvk_vaesdf_funct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_zvk_vaesdf_funct6 x) (num_of_zvk_vaesdf_funct6 y) with
+  | left e => left (num_of_zvk_vaesdf_funct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition zvk_vaesdf_funct6_beq (x y : zvk_vaesdf_funct6) : bool :=
+  Z.eqb (num_of_zvk_vaesdf_funct6 x) (num_of_zvk_vaesdf_funct6 y).
+Lemma zvk_vaesdf_funct6_beq_iff x y : zvk_vaesdf_funct6_beq x y = true <-> x = y.
+  unfold zvk_vaesdf_funct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_zvk_vaesdf_funct6_injective | congruence].
+Qed.
+Lemma zvk_vaesdf_funct6_beq_refl x : zvk_vaesdf_funct6_beq x x = true.
+apply zvk_vaesdf_funct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_zvk_vaesdf_funct6 : EqDecision zvk_vaesdf_funct6 := zvk_vaesdf_funct6_eq_dec.
+#[export]
+Instance Countable_zvk_vaesdf_funct6 : Countable zvk_vaesdf_funct6.
+refine {|
+  encode x := encode (num_of_zvk_vaesdf_funct6 x);
+  decode x := z ← decode x; mret (zvk_vaesdf_funct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite zvk_vaesdf_funct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_zvk_vaesdf_funct6 : Inhabited zvk_vaesdf_funct6 := { inhabitant := ZVK_VAESDF_VV }.
+
+
+Inductive zvk_vaesdm_funct6 := ZVK_VAESDM_VV | ZVK_VAESDM_VS.
+Definition num_of_zvk_vaesdm_funct6 (arg_ : zvk_vaesdm_funct6) : Z :=
+   match arg_ with | ZVK_VAESDM_VV => 0 | ZVK_VAESDM_VS => 1 end.
+
+Definition zvk_vaesdm_funct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : zvk_vaesdm_funct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then ZVK_VAESDM_VV
+   else ZVK_VAESDM_VS.
+
+Lemma zvk_vaesdm_funct6_num_of_roundtrip (x : zvk_vaesdm_funct6) : zvk_vaesdm_funct6_of_num (num_of_zvk_vaesdm_funct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_zvk_vaesdm_funct6_injective (x y : zvk_vaesdm_funct6) : num_of_zvk_vaesdm_funct6 x = num_of_zvk_vaesdm_funct6 y -> x = y.
+  intro.
+  rewrite <- (zvk_vaesdm_funct6_num_of_roundtrip x).
+  rewrite <- (zvk_vaesdm_funct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition zvk_vaesdm_funct6_eq_dec (x y : zvk_vaesdm_funct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_zvk_vaesdm_funct6 x) (num_of_zvk_vaesdm_funct6 y) with
+  | left e => left (num_of_zvk_vaesdm_funct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition zvk_vaesdm_funct6_beq (x y : zvk_vaesdm_funct6) : bool :=
+  Z.eqb (num_of_zvk_vaesdm_funct6 x) (num_of_zvk_vaesdm_funct6 y).
+Lemma zvk_vaesdm_funct6_beq_iff x y : zvk_vaesdm_funct6_beq x y = true <-> x = y.
+  unfold zvk_vaesdm_funct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_zvk_vaesdm_funct6_injective | congruence].
+Qed.
+Lemma zvk_vaesdm_funct6_beq_refl x : zvk_vaesdm_funct6_beq x x = true.
+apply zvk_vaesdm_funct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_zvk_vaesdm_funct6 : EqDecision zvk_vaesdm_funct6 := zvk_vaesdm_funct6_eq_dec.
+#[export]
+Instance Countable_zvk_vaesdm_funct6 : Countable zvk_vaesdm_funct6.
+refine {|
+  encode x := encode (num_of_zvk_vaesdm_funct6 x);
+  decode x := z ← decode x; mret (zvk_vaesdm_funct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite zvk_vaesdm_funct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_zvk_vaesdm_funct6 : Inhabited zvk_vaesdm_funct6 := { inhabitant := ZVK_VAESDM_VV }.
+
+
+Inductive zvk_vaesef_funct6 := ZVK_VAESEF_VV | ZVK_VAESEF_VS.
+Definition num_of_zvk_vaesef_funct6 (arg_ : zvk_vaesef_funct6) : Z :=
+   match arg_ with | ZVK_VAESEF_VV => 0 | ZVK_VAESEF_VS => 1 end.
+
+Definition zvk_vaesef_funct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : zvk_vaesef_funct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then ZVK_VAESEF_VV
+   else ZVK_VAESEF_VS.
+
+Lemma zvk_vaesef_funct6_num_of_roundtrip (x : zvk_vaesef_funct6) : zvk_vaesef_funct6_of_num (num_of_zvk_vaesef_funct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_zvk_vaesef_funct6_injective (x y : zvk_vaesef_funct6) : num_of_zvk_vaesef_funct6 x = num_of_zvk_vaesef_funct6 y -> x = y.
+  intro.
+  rewrite <- (zvk_vaesef_funct6_num_of_roundtrip x).
+  rewrite <- (zvk_vaesef_funct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition zvk_vaesef_funct6_eq_dec (x y : zvk_vaesef_funct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_zvk_vaesef_funct6 x) (num_of_zvk_vaesef_funct6 y) with
+  | left e => left (num_of_zvk_vaesef_funct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition zvk_vaesef_funct6_beq (x y : zvk_vaesef_funct6) : bool :=
+  Z.eqb (num_of_zvk_vaesef_funct6 x) (num_of_zvk_vaesef_funct6 y).
+Lemma zvk_vaesef_funct6_beq_iff x y : zvk_vaesef_funct6_beq x y = true <-> x = y.
+  unfold zvk_vaesef_funct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_zvk_vaesef_funct6_injective | congruence].
+Qed.
+Lemma zvk_vaesef_funct6_beq_refl x : zvk_vaesef_funct6_beq x x = true.
+apply zvk_vaesef_funct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_zvk_vaesef_funct6 : EqDecision zvk_vaesef_funct6 := zvk_vaesef_funct6_eq_dec.
+#[export]
+Instance Countable_zvk_vaesef_funct6 : Countable zvk_vaesef_funct6.
+refine {|
+  encode x := encode (num_of_zvk_vaesef_funct6 x);
+  decode x := z ← decode x; mret (zvk_vaesef_funct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite zvk_vaesef_funct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_zvk_vaesef_funct6 : Inhabited zvk_vaesef_funct6 := { inhabitant := ZVK_VAESEF_VV }.
+
+
+Inductive zvk_vaesem_funct6 := ZVK_VAESEM_VV | ZVK_VAESEM_VS.
+Definition num_of_zvk_vaesem_funct6 (arg_ : zvk_vaesem_funct6) : Z :=
+   match arg_ with | ZVK_VAESEM_VV => 0 | ZVK_VAESEM_VS => 1 end.
+
+Definition zvk_vaesem_funct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : zvk_vaesem_funct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then ZVK_VAESEM_VV
+   else ZVK_VAESEM_VS.
+
+Lemma zvk_vaesem_funct6_num_of_roundtrip (x : zvk_vaesem_funct6) : zvk_vaesem_funct6_of_num (num_of_zvk_vaesem_funct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_zvk_vaesem_funct6_injective (x y : zvk_vaesem_funct6) : num_of_zvk_vaesem_funct6 x = num_of_zvk_vaesem_funct6 y -> x = y.
+  intro.
+  rewrite <- (zvk_vaesem_funct6_num_of_roundtrip x).
+  rewrite <- (zvk_vaesem_funct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition zvk_vaesem_funct6_eq_dec (x y : zvk_vaesem_funct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_zvk_vaesem_funct6 x) (num_of_zvk_vaesem_funct6 y) with
+  | left e => left (num_of_zvk_vaesem_funct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition zvk_vaesem_funct6_beq (x y : zvk_vaesem_funct6) : bool :=
+  Z.eqb (num_of_zvk_vaesem_funct6 x) (num_of_zvk_vaesem_funct6 y).
+Lemma zvk_vaesem_funct6_beq_iff x y : zvk_vaesem_funct6_beq x y = true <-> x = y.
+  unfold zvk_vaesem_funct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_zvk_vaesem_funct6_injective | congruence].
+Qed.
+Lemma zvk_vaesem_funct6_beq_refl x : zvk_vaesem_funct6_beq x x = true.
+apply zvk_vaesem_funct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_zvk_vaesem_funct6 : EqDecision zvk_vaesem_funct6 := zvk_vaesem_funct6_eq_dec.
+#[export]
+Instance Countable_zvk_vaesem_funct6 : Countable zvk_vaesem_funct6.
+refine {|
+  encode x := encode (num_of_zvk_vaesem_funct6 x);
+  decode x := z ← decode x; mret (zvk_vaesem_funct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite zvk_vaesem_funct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_zvk_vaesem_funct6 : Inhabited zvk_vaesem_funct6 := { inhabitant := ZVK_VAESEM_VV }.
+
+
+Inductive vextfunct6 := VEXT2_ZVF2 | VEXT2_SVF2 | VEXT4_ZVF4 | VEXT4_SVF4 | VEXT8_ZVF8 | VEXT8_SVF8.
+Definition num_of_vextfunct6 (arg_ : vextfunct6) : Z :=
+   match arg_ with
+   | VEXT2_ZVF2 => 0
+   | VEXT2_SVF2 => 1
+   | VEXT4_ZVF4 => 2
+   | VEXT4_SVF4 => 3
+   | VEXT8_ZVF8 => 4
+   | VEXT8_SVF8 => 5
+   end.
+
+Definition vextfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 5)*) : vextfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VEXT2_ZVF2
+   else if Z.eqb (l__0) (1) then VEXT2_SVF2
+   else if Z.eqb (l__0) (2) then VEXT4_ZVF4
+   else if Z.eqb (l__0) (3) then VEXT4_SVF4
+   else if Z.eqb (l__0) (4) then VEXT8_ZVF8
+   else VEXT8_SVF8.
+
+Lemma vextfunct6_num_of_roundtrip (x : vextfunct6) : vextfunct6_of_num (num_of_vextfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vextfunct6_injective (x y : vextfunct6) : num_of_vextfunct6 x = num_of_vextfunct6 y -> x = y.
+  intro.
+  rewrite <- (vextfunct6_num_of_roundtrip x).
+  rewrite <- (vextfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vextfunct6_eq_dec (x y : vextfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vextfunct6 x) (num_of_vextfunct6 y) with
+  | left e => left (num_of_vextfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vextfunct6_beq (x y : vextfunct6) : bool :=
+  Z.eqb (num_of_vextfunct6 x) (num_of_vextfunct6 y).
+Lemma vextfunct6_beq_iff x y : vextfunct6_beq x y = true <-> x = y.
+  unfold vextfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vextfunct6_injective | congruence].
+Qed.
+Lemma vextfunct6_beq_refl x : vextfunct6_beq x x = true.
+apply vextfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vextfunct6 : EqDecision vextfunct6 := vextfunct6_eq_dec.
+#[export]
+Instance Countable_vextfunct6 : Countable vextfunct6.
+refine {|
+  encode x := encode (num_of_vextfunct6 x);
+  decode x := z ← decode x; mret (vextfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vextfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vextfunct6 : Inhabited vextfunct6 := { inhabitant := VEXT2_ZVF2 }.
+
+
+Inductive vfnunary0 :=
+  | FNV_CVT_XU_F
+  | FNV_CVT_X_F
+  | FNV_CVT_F_XU
+  | FNV_CVT_F_X
+  | FNV_CVT_F_F
+  | FNV_CVT_ROD_F_F
+  | FNV_CVT_RTZ_XU_F
+  | FNV_CVT_RTZ_X_F.
+Definition num_of_vfnunary0 (arg_ : vfnunary0) : Z :=
+   match arg_ with
+   | FNV_CVT_XU_F => 0
+   | FNV_CVT_X_F => 1
+   | FNV_CVT_F_XU => 2
+   | FNV_CVT_F_X => 3
+   | FNV_CVT_F_F => 4
+   | FNV_CVT_ROD_F_F => 5
+   | FNV_CVT_RTZ_XU_F => 6
+   | FNV_CVT_RTZ_X_F => 7
+   end.
+
+Definition vfnunary0_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 7)*) : vfnunary0 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then FNV_CVT_XU_F
+   else if Z.eqb (l__0) (1) then FNV_CVT_X_F
+   else if Z.eqb (l__0) (2) then FNV_CVT_F_XU
+   else if Z.eqb (l__0) (3) then FNV_CVT_F_X
+   else if Z.eqb (l__0) (4) then FNV_CVT_F_F
+   else if Z.eqb (l__0) (5) then FNV_CVT_ROD_F_F
+   else if Z.eqb (l__0) (6) then FNV_CVT_RTZ_XU_F
+   else FNV_CVT_RTZ_X_F.
+
+Lemma vfnunary0_num_of_roundtrip (x : vfnunary0) : vfnunary0_of_num (num_of_vfnunary0 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vfnunary0_injective (x y : vfnunary0) : num_of_vfnunary0 x = num_of_vfnunary0 y -> x = y.
+  intro.
+  rewrite <- (vfnunary0_num_of_roundtrip x).
+  rewrite <- (vfnunary0_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vfnunary0_eq_dec (x y : vfnunary0) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vfnunary0 x) (num_of_vfnunary0 y) with
+  | left e => left (num_of_vfnunary0_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vfnunary0_beq (x y : vfnunary0) : bool :=
+  Z.eqb (num_of_vfnunary0 x) (num_of_vfnunary0 y).
+Lemma vfnunary0_beq_iff x y : vfnunary0_beq x y = true <-> x = y.
+  unfold vfnunary0_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vfnunary0_injective | congruence].
+Qed.
+Lemma vfnunary0_beq_refl x : vfnunary0_beq x x = true.
+apply vfnunary0_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vfnunary0 : EqDecision vfnunary0 := vfnunary0_eq_dec.
+#[export]
+Instance Countable_vfnunary0 : Countable vfnunary0.
+refine {|
+  encode x := encode (num_of_vfnunary0 x);
+  decode x := z ← decode x; mret (vfnunary0_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vfnunary0_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vfnunary0 : Inhabited vfnunary0 := { inhabitant := FNV_CVT_XU_F }.
+
+
+Inductive vfunary0 :=
+  | FV_CVT_XU_F | FV_CVT_X_F | FV_CVT_F_XU | FV_CVT_F_X | FV_CVT_RTZ_XU_F | FV_CVT_RTZ_X_F.
+Definition num_of_vfunary0 (arg_ : vfunary0) : Z :=
+   match arg_ with
+   | FV_CVT_XU_F => 0
+   | FV_CVT_X_F => 1
+   | FV_CVT_F_XU => 2
+   | FV_CVT_F_X => 3
+   | FV_CVT_RTZ_XU_F => 4
+   | FV_CVT_RTZ_X_F => 5
+   end.
+
+Definition vfunary0_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 5)*) : vfunary0 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then FV_CVT_XU_F
+   else if Z.eqb (l__0) (1) then FV_CVT_X_F
+   else if Z.eqb (l__0) (2) then FV_CVT_F_XU
+   else if Z.eqb (l__0) (3) then FV_CVT_F_X
+   else if Z.eqb (l__0) (4) then FV_CVT_RTZ_XU_F
+   else FV_CVT_RTZ_X_F.
+
+Lemma vfunary0_num_of_roundtrip (x : vfunary0) : vfunary0_of_num (num_of_vfunary0 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vfunary0_injective (x y : vfunary0) : num_of_vfunary0 x = num_of_vfunary0 y -> x = y.
+  intro.
+  rewrite <- (vfunary0_num_of_roundtrip x).
+  rewrite <- (vfunary0_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vfunary0_eq_dec (x y : vfunary0) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vfunary0 x) (num_of_vfunary0 y) with
+  | left e => left (num_of_vfunary0_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vfunary0_beq (x y : vfunary0) : bool :=
+  Z.eqb (num_of_vfunary0 x) (num_of_vfunary0 y).
+Lemma vfunary0_beq_iff x y : vfunary0_beq x y = true <-> x = y.
+  unfold vfunary0_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vfunary0_injective | congruence].
+Qed.
+Lemma vfunary0_beq_refl x : vfunary0_beq x x = true.
+apply vfunary0_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vfunary0 : EqDecision vfunary0 := vfunary0_eq_dec.
+#[export]
+Instance Countable_vfunary0 : Countable vfunary0.
+refine {|
+  encode x := encode (num_of_vfunary0 x);
+  decode x := z ← decode x; mret (vfunary0_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vfunary0_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vfunary0 : Inhabited vfunary0 := { inhabitant := FV_CVT_XU_F }.
+
+
+Inductive vfunary1 := FVV_VSQRT | FVV_VRSQRT7 | FVV_VREC7 | FVV_VCLASS.
+Definition num_of_vfunary1 (arg_ : vfunary1) : Z :=
+   match arg_ with | FVV_VSQRT => 0 | FVV_VRSQRT7 => 1 | FVV_VREC7 => 2 | FVV_VCLASS => 3 end.
+
+Definition vfunary1_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : vfunary1 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then FVV_VSQRT
+   else if Z.eqb (l__0) (1) then FVV_VRSQRT7
+   else if Z.eqb (l__0) (2) then FVV_VREC7
+   else FVV_VCLASS.
+
+Lemma vfunary1_num_of_roundtrip (x : vfunary1) : vfunary1_of_num (num_of_vfunary1 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vfunary1_injective (x y : vfunary1) : num_of_vfunary1 x = num_of_vfunary1 y -> x = y.
+  intro.
+  rewrite <- (vfunary1_num_of_roundtrip x).
+  rewrite <- (vfunary1_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vfunary1_eq_dec (x y : vfunary1) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vfunary1 x) (num_of_vfunary1 y) with
+  | left e => left (num_of_vfunary1_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vfunary1_beq (x y : vfunary1) : bool :=
+  Z.eqb (num_of_vfunary1 x) (num_of_vfunary1 y).
+Lemma vfunary1_beq_iff x y : vfunary1_beq x y = true <-> x = y.
+  unfold vfunary1_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vfunary1_injective | congruence].
+Qed.
+Lemma vfunary1_beq_refl x : vfunary1_beq x x = true.
+apply vfunary1_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vfunary1 : EqDecision vfunary1 := vfunary1_eq_dec.
+#[export]
+Instance Countable_vfunary1 : Countable vfunary1.
+refine {|
+  encode x := encode (num_of_vfunary1 x);
+  decode x := z ← decode x; mret (vfunary1_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vfunary1_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vfunary1 : Inhabited vfunary1 := { inhabitant := FVV_VSQRT }.
+
+
+Inductive vfwunary0 :=
+  | FWV_CVT_XU_F
+  | FWV_CVT_X_F
+  | FWV_CVT_F_XU
+  | FWV_CVT_F_X
+  | FWV_CVT_F_F
+  | FWV_CVT_RTZ_XU_F
+  | FWV_CVT_RTZ_X_F.
+Definition num_of_vfwunary0 (arg_ : vfwunary0) : Z :=
+   match arg_ with
+   | FWV_CVT_XU_F => 0
+   | FWV_CVT_X_F => 1
+   | FWV_CVT_F_XU => 2
+   | FWV_CVT_F_X => 3
+   | FWV_CVT_F_F => 4
+   | FWV_CVT_RTZ_XU_F => 5
+   | FWV_CVT_RTZ_X_F => 6
+   end.
+
+Definition vfwunary0_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 6)*) : vfwunary0 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then FWV_CVT_XU_F
+   else if Z.eqb (l__0) (1) then FWV_CVT_X_F
+   else if Z.eqb (l__0) (2) then FWV_CVT_F_XU
+   else if Z.eqb (l__0) (3) then FWV_CVT_F_X
+   else if Z.eqb (l__0) (4) then FWV_CVT_F_F
+   else if Z.eqb (l__0) (5) then FWV_CVT_RTZ_XU_F
+   else FWV_CVT_RTZ_X_F.
+
+Lemma vfwunary0_num_of_roundtrip (x : vfwunary0) : vfwunary0_of_num (num_of_vfwunary0 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vfwunary0_injective (x y : vfwunary0) : num_of_vfwunary0 x = num_of_vfwunary0 y -> x = y.
+  intro.
+  rewrite <- (vfwunary0_num_of_roundtrip x).
+  rewrite <- (vfwunary0_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vfwunary0_eq_dec (x y : vfwunary0) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vfwunary0 x) (num_of_vfwunary0 y) with
+  | left e => left (num_of_vfwunary0_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vfwunary0_beq (x y : vfwunary0) : bool :=
+  Z.eqb (num_of_vfwunary0 x) (num_of_vfwunary0 y).
+Lemma vfwunary0_beq_iff x y : vfwunary0_beq x y = true <-> x = y.
+  unfold vfwunary0_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vfwunary0_injective | congruence].
+Qed.
+Lemma vfwunary0_beq_refl x : vfwunary0_beq x x = true.
+apply vfwunary0_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vfwunary0 : EqDecision vfwunary0 := vfwunary0_eq_dec.
+#[export]
+Instance Countable_vfwunary0 : Countable vfwunary0.
+refine {|
+  encode x := encode (num_of_vfwunary0 x);
+  decode x := z ← decode x; mret (vfwunary0_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vfwunary0_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vfwunary0 : Inhabited vfwunary0 := { inhabitant := FWV_CVT_XU_F }.
+
+
+Inductive vicmpfunct6 :=
+  | VICMP_VMSEQ | VICMP_VMSNE | VICMP_VMSLEU | VICMP_VMSLE | VICMP_VMSGTU | VICMP_VMSGT.
+Definition num_of_vicmpfunct6 (arg_ : vicmpfunct6) : Z :=
+   match arg_ with
+   | VICMP_VMSEQ => 0
+   | VICMP_VMSNE => 1
+   | VICMP_VMSLEU => 2
+   | VICMP_VMSLE => 3
+   | VICMP_VMSGTU => 4
+   | VICMP_VMSGT => 5
+   end.
+
+Definition vicmpfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 5)*) : vicmpfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VICMP_VMSEQ
+   else if Z.eqb (l__0) (1) then VICMP_VMSNE
+   else if Z.eqb (l__0) (2) then VICMP_VMSLEU
+   else if Z.eqb (l__0) (3) then VICMP_VMSLE
+   else if Z.eqb (l__0) (4) then VICMP_VMSGTU
+   else VICMP_VMSGT.
+
+Lemma vicmpfunct6_num_of_roundtrip (x : vicmpfunct6) : vicmpfunct6_of_num (num_of_vicmpfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vicmpfunct6_injective (x y : vicmpfunct6) : num_of_vicmpfunct6 x = num_of_vicmpfunct6 y -> x = y.
+  intro.
+  rewrite <- (vicmpfunct6_num_of_roundtrip x).
+  rewrite <- (vicmpfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vicmpfunct6_eq_dec (x y : vicmpfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vicmpfunct6 x) (num_of_vicmpfunct6 y) with
+  | left e => left (num_of_vicmpfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vicmpfunct6_beq (x y : vicmpfunct6) : bool :=
+  Z.eqb (num_of_vicmpfunct6 x) (num_of_vicmpfunct6 y).
+Lemma vicmpfunct6_beq_iff x y : vicmpfunct6_beq x y = true <-> x = y.
+  unfold vicmpfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vicmpfunct6_injective | congruence].
+Qed.
+Lemma vicmpfunct6_beq_refl x : vicmpfunct6_beq x x = true.
+apply vicmpfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vicmpfunct6 : EqDecision vicmpfunct6 := vicmpfunct6_eq_dec.
+#[export]
+Instance Countable_vicmpfunct6 : Countable vicmpfunct6.
+refine {|
+  encode x := encode (num_of_vicmpfunct6 x);
+  decode x := z ← decode x; mret (vicmpfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vicmpfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vicmpfunct6 : Inhabited vicmpfunct6 := { inhabitant := VICMP_VMSEQ }.
+
+
+Inductive vimcfunct6 := VIMC_VMADC.
+Definition num_of_vimcfunct6 (arg_ : vimcfunct6) : Z := match arg_ with | VIMC_VMADC => 0 end.
+
+Definition vimcfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 0)*) : vimcfunct6 :=
+   match arg_ with | _ => VIMC_VMADC end.
+
+Lemma vimcfunct6_num_of_roundtrip (x : vimcfunct6) : vimcfunct6_of_num (num_of_vimcfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vimcfunct6_injective (x y : vimcfunct6) : num_of_vimcfunct6 x = num_of_vimcfunct6 y -> x = y.
+  intro.
+  rewrite <- (vimcfunct6_num_of_roundtrip x).
+  rewrite <- (vimcfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vimcfunct6_eq_dec (x y : vimcfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vimcfunct6 x) (num_of_vimcfunct6 y) with
+  | left e => left (num_of_vimcfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vimcfunct6_beq (x y : vimcfunct6) : bool :=
+  Z.eqb (num_of_vimcfunct6 x) (num_of_vimcfunct6 y).
+Lemma vimcfunct6_beq_iff x y : vimcfunct6_beq x y = true <-> x = y.
+  unfold vimcfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vimcfunct6_injective | congruence].
+Qed.
+Lemma vimcfunct6_beq_refl x : vimcfunct6_beq x x = true.
+apply vimcfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vimcfunct6 : EqDecision vimcfunct6 := vimcfunct6_eq_dec.
+#[export]
+Instance Countable_vimcfunct6 : Countable vimcfunct6.
+refine {|
+  encode x := encode (num_of_vimcfunct6 x);
+  decode x := z ← decode x; mret (vimcfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vimcfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vimcfunct6 : Inhabited vimcfunct6 := { inhabitant := VIMC_VMADC }.
+
+
+Inductive vimsfunct6 := VIMS_VADC.
+Definition num_of_vimsfunct6 (arg_ : vimsfunct6) : Z := match arg_ with | VIMS_VADC => 0 end.
+
+Definition vimsfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 0)*) : vimsfunct6 :=
+   match arg_ with | _ => VIMS_VADC end.
+
+Lemma vimsfunct6_num_of_roundtrip (x : vimsfunct6) : vimsfunct6_of_num (num_of_vimsfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vimsfunct6_injective (x y : vimsfunct6) : num_of_vimsfunct6 x = num_of_vimsfunct6 y -> x = y.
+  intro.
+  rewrite <- (vimsfunct6_num_of_roundtrip x).
+  rewrite <- (vimsfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vimsfunct6_eq_dec (x y : vimsfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vimsfunct6 x) (num_of_vimsfunct6 y) with
+  | left e => left (num_of_vimsfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vimsfunct6_beq (x y : vimsfunct6) : bool :=
+  Z.eqb (num_of_vimsfunct6 x) (num_of_vimsfunct6 y).
+Lemma vimsfunct6_beq_iff x y : vimsfunct6_beq x y = true <-> x = y.
+  unfold vimsfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vimsfunct6_injective | congruence].
+Qed.
+Lemma vimsfunct6_beq_refl x : vimsfunct6_beq x x = true.
+apply vimsfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vimsfunct6 : EqDecision vimsfunct6 := vimsfunct6_eq_dec.
+#[export]
+Instance Countable_vimsfunct6 : Countable vimsfunct6.
+refine {|
+  encode x := encode (num_of_vimsfunct6 x);
+  decode x := z ← decode x; mret (vimsfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vimsfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vimsfunct6 : Inhabited vimsfunct6 := { inhabitant := VIMS_VADC }.
+
+
+Inductive vimfunct6 := VIM_VMADC.
+Definition num_of_vimfunct6 (arg_ : vimfunct6) : Z := match arg_ with | VIM_VMADC => 0 end.
+
+Definition vimfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 0)*) : vimfunct6 :=
+   match arg_ with | _ => VIM_VMADC end.
+
+Lemma vimfunct6_num_of_roundtrip (x : vimfunct6) : vimfunct6_of_num (num_of_vimfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vimfunct6_injective (x y : vimfunct6) : num_of_vimfunct6 x = num_of_vimfunct6 y -> x = y.
+  intro.
+  rewrite <- (vimfunct6_num_of_roundtrip x).
+  rewrite <- (vimfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vimfunct6_eq_dec (x y : vimfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vimfunct6 x) (num_of_vimfunct6 y) with
+  | left e => left (num_of_vimfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vimfunct6_beq (x y : vimfunct6) : bool :=
+  Z.eqb (num_of_vimfunct6 x) (num_of_vimfunct6 y).
+Lemma vimfunct6_beq_iff x y : vimfunct6_beq x y = true <-> x = y.
+  unfold vimfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vimfunct6_injective | congruence].
+Qed.
+Lemma vimfunct6_beq_refl x : vimfunct6_beq x x = true.
+apply vimfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vimfunct6 : EqDecision vimfunct6 := vimfunct6_eq_dec.
+#[export]
+Instance Countable_vimfunct6 : Countable vimfunct6.
+refine {|
+  encode x := encode (num_of_vimfunct6 x);
+  decode x := z ← decode x; mret (vimfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vimfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vimfunct6 : Inhabited vimfunct6 := { inhabitant := VIM_VMADC }.
+
+
+Inductive visgfunct6 := VI_VSLIDEUP | VI_VSLIDEDOWN | VI_VRGATHER.
+Definition num_of_visgfunct6 (arg_ : visgfunct6) : Z :=
+   match arg_ with | VI_VSLIDEUP => 0 | VI_VSLIDEDOWN => 1 | VI_VRGATHER => 2 end.
+
+Definition visgfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 2)*) : visgfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VI_VSLIDEUP
+   else if Z.eqb (l__0) (1) then VI_VSLIDEDOWN
+   else VI_VRGATHER.
+
+Lemma visgfunct6_num_of_roundtrip (x : visgfunct6) : visgfunct6_of_num (num_of_visgfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_visgfunct6_injective (x y : visgfunct6) : num_of_visgfunct6 x = num_of_visgfunct6 y -> x = y.
+  intro.
+  rewrite <- (visgfunct6_num_of_roundtrip x).
+  rewrite <- (visgfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition visgfunct6_eq_dec (x y : visgfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_visgfunct6 x) (num_of_visgfunct6 y) with
+  | left e => left (num_of_visgfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition visgfunct6_beq (x y : visgfunct6) : bool :=
+  Z.eqb (num_of_visgfunct6 x) (num_of_visgfunct6 y).
+Lemma visgfunct6_beq_iff x y : visgfunct6_beq x y = true <-> x = y.
+  unfold visgfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_visgfunct6_injective | congruence].
+Qed.
+Lemma visgfunct6_beq_refl x : visgfunct6_beq x x = true.
+apply visgfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_visgfunct6 : EqDecision visgfunct6 := visgfunct6_eq_dec.
+#[export]
+Instance Countable_visgfunct6 : Countable visgfunct6.
+refine {|
+  encode x := encode (num_of_visgfunct6 x);
+  decode x := z ← decode x; mret (visgfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite visgfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_visgfunct6 : Inhabited visgfunct6 := { inhabitant := VI_VSLIDEUP }.
+
+
+Inductive vifunct6 :=
+  | VI_VADD
+  | VI_VRSUB
+  | VI_VAND
+  | VI_VOR
+  | VI_VXOR
+  | VI_VSADDU
+  | VI_VSADD
+  | VI_VSLL
+  | VI_VSRL
+  | VI_VSRA
+  | VI_VSSRL
+  | VI_VSSRA.
+Definition num_of_vifunct6 (arg_ : vifunct6) : Z :=
+   match arg_ with
+   | VI_VADD => 0
+   | VI_VRSUB => 1
+   | VI_VAND => 2
+   | VI_VOR => 3
+   | VI_VXOR => 4
+   | VI_VSADDU => 5
+   | VI_VSADD => 6
+   | VI_VSLL => 7
+   | VI_VSRL => 8
+   | VI_VSRA => 9
+   | VI_VSSRL => 10
+   | VI_VSSRA => 11
+   end.
+
+Definition vifunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 11)*) : vifunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VI_VADD
+   else if Z.eqb (l__0) (1) then VI_VRSUB
+   else if Z.eqb (l__0) (2) then VI_VAND
+   else if Z.eqb (l__0) (3) then VI_VOR
+   else if Z.eqb (l__0) (4) then VI_VXOR
+   else if Z.eqb (l__0) (5) then VI_VSADDU
+   else if Z.eqb (l__0) (6) then VI_VSADD
+   else if Z.eqb (l__0) (7) then VI_VSLL
+   else if Z.eqb (l__0) (8) then VI_VSRL
+   else if Z.eqb (l__0) (9) then VI_VSRA
+   else if Z.eqb (l__0) (10) then VI_VSSRL
+   else VI_VSSRA.
+
+Lemma vifunct6_num_of_roundtrip (x : vifunct6) : vifunct6_of_num (num_of_vifunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vifunct6_injective (x y : vifunct6) : num_of_vifunct6 x = num_of_vifunct6 y -> x = y.
+  intro.
+  rewrite <- (vifunct6_num_of_roundtrip x).
+  rewrite <- (vifunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vifunct6_eq_dec (x y : vifunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vifunct6 x) (num_of_vifunct6 y) with
+  | left e => left (num_of_vifunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vifunct6_beq (x y : vifunct6) : bool :=
+  Z.eqb (num_of_vifunct6 x) (num_of_vifunct6 y).
+Lemma vifunct6_beq_iff x y : vifunct6_beq x y = true <-> x = y.
+  unfold vifunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vifunct6_injective | congruence].
+Qed.
+Lemma vifunct6_beq_refl x : vifunct6_beq x x = true.
+apply vifunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vifunct6 : EqDecision vifunct6 := vifunct6_eq_dec.
+#[export]
+Instance Countable_vifunct6 : Countable vifunct6.
+refine {|
+  encode x := encode (num_of_vifunct6 x);
+  decode x := z ← decode x; mret (vifunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vifunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vifunct6 : Inhabited vifunct6 := { inhabitant := VI_VADD }.
+
+
+Inductive vlewidth := VLE8 | VLE16 | VLE32 | VLE64.
+Definition num_of_vlewidth (arg_ : vlewidth) : Z :=
+   match arg_ with | VLE8 => 0 | VLE16 => 1 | VLE32 => 2 | VLE64 => 3 end.
+
+Definition vlewidth_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : vlewidth :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VLE8
+   else if Z.eqb (l__0) (1) then VLE16
+   else if Z.eqb (l__0) (2) then VLE32
+   else VLE64.
+
+Lemma vlewidth_num_of_roundtrip (x : vlewidth) : vlewidth_of_num (num_of_vlewidth x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vlewidth_injective (x y : vlewidth) : num_of_vlewidth x = num_of_vlewidth y -> x = y.
+  intro.
+  rewrite <- (vlewidth_num_of_roundtrip x).
+  rewrite <- (vlewidth_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vlewidth_eq_dec (x y : vlewidth) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vlewidth x) (num_of_vlewidth y) with
+  | left e => left (num_of_vlewidth_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vlewidth_beq (x y : vlewidth) : bool :=
+  Z.eqb (num_of_vlewidth x) (num_of_vlewidth y).
+Lemma vlewidth_beq_iff x y : vlewidth_beq x y = true <-> x = y.
+  unfold vlewidth_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vlewidth_injective | congruence].
+Qed.
+Lemma vlewidth_beq_refl x : vlewidth_beq x x = true.
+apply vlewidth_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vlewidth : EqDecision vlewidth := vlewidth_eq_dec.
+#[export]
+Instance Countable_vlewidth : Countable vlewidth.
+refine {|
+  encode x := encode (num_of_vlewidth x);
+  decode x := z ← decode x; mret (vlewidth_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vlewidth_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vlewidth : Inhabited vlewidth := { inhabitant := VLE8 }.
+
+
+Inductive vmlsop := VLM | VSM.
+Definition num_of_vmlsop (arg_ : vmlsop) : Z := match arg_ with | VLM => 0 | VSM => 1 end.
+
+Definition vmlsop_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : vmlsop :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VLM
+   else VSM.
+
+Lemma vmlsop_num_of_roundtrip (x : vmlsop) : vmlsop_of_num (num_of_vmlsop x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vmlsop_injective (x y : vmlsop) : num_of_vmlsop x = num_of_vmlsop y -> x = y.
+  intro.
+  rewrite <- (vmlsop_num_of_roundtrip x).
+  rewrite <- (vmlsop_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vmlsop_eq_dec (x y : vmlsop) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vmlsop x) (num_of_vmlsop y) with
+  | left e => left (num_of_vmlsop_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vmlsop_beq (x y : vmlsop) : bool :=
+  Z.eqb (num_of_vmlsop x) (num_of_vmlsop y).
+Lemma vmlsop_beq_iff x y : vmlsop_beq x y = true <-> x = y.
+  unfold vmlsop_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vmlsop_injective | congruence].
+Qed.
+Lemma vmlsop_beq_refl x : vmlsop_beq x x = true.
+apply vmlsop_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vmlsop : EqDecision vmlsop := vmlsop_eq_dec.
+#[export]
+Instance Countable_vmlsop : Countable vmlsop.
+refine {|
+  encode x := encode (num_of_vmlsop x);
+  decode x := z ← decode x; mret (vmlsop_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vmlsop_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vmlsop : Inhabited vmlsop := { inhabitant := VLM }.
+
+
+Inductive zvk_vsha2_funct6 := ZVK_VSHA2CH_VV | ZVK_VSHA2CL_VV.
+Definition num_of_zvk_vsha2_funct6 (arg_ : zvk_vsha2_funct6) : Z :=
+   match arg_ with | ZVK_VSHA2CH_VV => 0 | ZVK_VSHA2CL_VV => 1 end.
+
+Definition zvk_vsha2_funct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : zvk_vsha2_funct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then ZVK_VSHA2CH_VV
+   else ZVK_VSHA2CL_VV.
+
+Lemma zvk_vsha2_funct6_num_of_roundtrip (x : zvk_vsha2_funct6) : zvk_vsha2_funct6_of_num (num_of_zvk_vsha2_funct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_zvk_vsha2_funct6_injective (x y : zvk_vsha2_funct6) : num_of_zvk_vsha2_funct6 x = num_of_zvk_vsha2_funct6 y -> x = y.
+  intro.
+  rewrite <- (zvk_vsha2_funct6_num_of_roundtrip x).
+  rewrite <- (zvk_vsha2_funct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition zvk_vsha2_funct6_eq_dec (x y : zvk_vsha2_funct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_zvk_vsha2_funct6 x) (num_of_zvk_vsha2_funct6 y) with
+  | left e => left (num_of_zvk_vsha2_funct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition zvk_vsha2_funct6_beq (x y : zvk_vsha2_funct6) : bool :=
+  Z.eqb (num_of_zvk_vsha2_funct6 x) (num_of_zvk_vsha2_funct6 y).
+Lemma zvk_vsha2_funct6_beq_iff x y : zvk_vsha2_funct6_beq x y = true <-> x = y.
+  unfold zvk_vsha2_funct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_zvk_vsha2_funct6_injective | congruence].
+Qed.
+Lemma zvk_vsha2_funct6_beq_refl x : zvk_vsha2_funct6_beq x x = true.
+apply zvk_vsha2_funct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_zvk_vsha2_funct6 : EqDecision zvk_vsha2_funct6 := zvk_vsha2_funct6_eq_dec.
+#[export]
+Instance Countable_zvk_vsha2_funct6 : Countable zvk_vsha2_funct6.
+refine {|
+  encode x := encode (num_of_zvk_vsha2_funct6 x);
+  decode x := z ← decode x; mret (zvk_vsha2_funct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite zvk_vsha2_funct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_zvk_vsha2_funct6 : Inhabited zvk_vsha2_funct6 := { inhabitant := ZVK_VSHA2CH_VV }.
+
+
+Inductive zvk_vsm4r_funct6 := ZVK_VSM4R_VV | ZVK_VSM4R_VS.
+Definition num_of_zvk_vsm4r_funct6 (arg_ : zvk_vsm4r_funct6) : Z :=
+   match arg_ with | ZVK_VSM4R_VV => 0 | ZVK_VSM4R_VS => 1 end.
+
+Definition zvk_vsm4r_funct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : zvk_vsm4r_funct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then ZVK_VSM4R_VV
+   else ZVK_VSM4R_VS.
+
+Lemma zvk_vsm4r_funct6_num_of_roundtrip (x : zvk_vsm4r_funct6) : zvk_vsm4r_funct6_of_num (num_of_zvk_vsm4r_funct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_zvk_vsm4r_funct6_injective (x y : zvk_vsm4r_funct6) : num_of_zvk_vsm4r_funct6 x = num_of_zvk_vsm4r_funct6 y -> x = y.
+  intro.
+  rewrite <- (zvk_vsm4r_funct6_num_of_roundtrip x).
+  rewrite <- (zvk_vsm4r_funct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition zvk_vsm4r_funct6_eq_dec (x y : zvk_vsm4r_funct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_zvk_vsm4r_funct6 x) (num_of_zvk_vsm4r_funct6 y) with
+  | left e => left (num_of_zvk_vsm4r_funct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition zvk_vsm4r_funct6_beq (x y : zvk_vsm4r_funct6) : bool :=
+  Z.eqb (num_of_zvk_vsm4r_funct6 x) (num_of_zvk_vsm4r_funct6 y).
+Lemma zvk_vsm4r_funct6_beq_iff x y : zvk_vsm4r_funct6_beq x y = true <-> x = y.
+  unfold zvk_vsm4r_funct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_zvk_vsm4r_funct6_injective | congruence].
+Qed.
+Lemma zvk_vsm4r_funct6_beq_refl x : zvk_vsm4r_funct6_beq x x = true.
+apply zvk_vsm4r_funct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_zvk_vsm4r_funct6 : EqDecision zvk_vsm4r_funct6 := zvk_vsm4r_funct6_eq_dec.
+#[export]
+Instance Countable_zvk_vsm4r_funct6 : Countable zvk_vsm4r_funct6.
+refine {|
+  encode x := encode (num_of_zvk_vsm4r_funct6 x);
+  decode x := z ← decode x; mret (zvk_vsm4r_funct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite zvk_vsm4r_funct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_zvk_vsm4r_funct6 : Inhabited zvk_vsm4r_funct6 := { inhabitant := ZVK_VSM4R_VV }.
+
+
+Inductive vvcmpfunct6 :=
+  | VVCMP_VMSEQ | VVCMP_VMSNE | VVCMP_VMSLTU | VVCMP_VMSLT | VVCMP_VMSLEU | VVCMP_VMSLE.
+Definition num_of_vvcmpfunct6 (arg_ : vvcmpfunct6) : Z :=
+   match arg_ with
+   | VVCMP_VMSEQ => 0
+   | VVCMP_VMSNE => 1
+   | VVCMP_VMSLTU => 2
+   | VVCMP_VMSLT => 3
+   | VVCMP_VMSLEU => 4
+   | VVCMP_VMSLE => 5
+   end.
+
+Definition vvcmpfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 5)*) : vvcmpfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VVCMP_VMSEQ
+   else if Z.eqb (l__0) (1) then VVCMP_VMSNE
+   else if Z.eqb (l__0) (2) then VVCMP_VMSLTU
+   else if Z.eqb (l__0) (3) then VVCMP_VMSLT
+   else if Z.eqb (l__0) (4) then VVCMP_VMSLEU
+   else VVCMP_VMSLE.
+
+Lemma vvcmpfunct6_num_of_roundtrip (x : vvcmpfunct6) : vvcmpfunct6_of_num (num_of_vvcmpfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vvcmpfunct6_injective (x y : vvcmpfunct6) : num_of_vvcmpfunct6 x = num_of_vvcmpfunct6 y -> x = y.
+  intro.
+  rewrite <- (vvcmpfunct6_num_of_roundtrip x).
+  rewrite <- (vvcmpfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vvcmpfunct6_eq_dec (x y : vvcmpfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vvcmpfunct6 x) (num_of_vvcmpfunct6 y) with
+  | left e => left (num_of_vvcmpfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vvcmpfunct6_beq (x y : vvcmpfunct6) : bool :=
+  Z.eqb (num_of_vvcmpfunct6 x) (num_of_vvcmpfunct6 y).
+Lemma vvcmpfunct6_beq_iff x y : vvcmpfunct6_beq x y = true <-> x = y.
+  unfold vvcmpfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vvcmpfunct6_injective | congruence].
+Qed.
+Lemma vvcmpfunct6_beq_refl x : vvcmpfunct6_beq x x = true.
+apply vvcmpfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vvcmpfunct6 : EqDecision vvcmpfunct6 := vvcmpfunct6_eq_dec.
+#[export]
+Instance Countable_vvcmpfunct6 : Countable vvcmpfunct6.
+refine {|
+  encode x := encode (num_of_vvcmpfunct6 x);
+  decode x := z ← decode x; mret (vvcmpfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vvcmpfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vvcmpfunct6 : Inhabited vvcmpfunct6 := { inhabitant := VVCMP_VMSEQ }.
+
+
+Inductive vvmcfunct6 := VVMC_VMADC | VVMC_VMSBC.
+Definition num_of_vvmcfunct6 (arg_ : vvmcfunct6) : Z :=
+   match arg_ with | VVMC_VMADC => 0 | VVMC_VMSBC => 1 end.
+
+Definition vvmcfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : vvmcfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VVMC_VMADC
+   else VVMC_VMSBC.
+
+Lemma vvmcfunct6_num_of_roundtrip (x : vvmcfunct6) : vvmcfunct6_of_num (num_of_vvmcfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vvmcfunct6_injective (x y : vvmcfunct6) : num_of_vvmcfunct6 x = num_of_vvmcfunct6 y -> x = y.
+  intro.
+  rewrite <- (vvmcfunct6_num_of_roundtrip x).
+  rewrite <- (vvmcfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vvmcfunct6_eq_dec (x y : vvmcfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vvmcfunct6 x) (num_of_vvmcfunct6 y) with
+  | left e => left (num_of_vvmcfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vvmcfunct6_beq (x y : vvmcfunct6) : bool :=
+  Z.eqb (num_of_vvmcfunct6 x) (num_of_vvmcfunct6 y).
+Lemma vvmcfunct6_beq_iff x y : vvmcfunct6_beq x y = true <-> x = y.
+  unfold vvmcfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vvmcfunct6_injective | congruence].
+Qed.
+Lemma vvmcfunct6_beq_refl x : vvmcfunct6_beq x x = true.
+apply vvmcfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vvmcfunct6 : EqDecision vvmcfunct6 := vvmcfunct6_eq_dec.
+#[export]
+Instance Countable_vvmcfunct6 : Countable vvmcfunct6.
+refine {|
+  encode x := encode (num_of_vvmcfunct6 x);
+  decode x := z ← decode x; mret (vvmcfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vvmcfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vvmcfunct6 : Inhabited vvmcfunct6 := { inhabitant := VVMC_VMADC }.
+
+
+Inductive vvmsfunct6 := VVMS_VADC | VVMS_VSBC.
+Definition num_of_vvmsfunct6 (arg_ : vvmsfunct6) : Z :=
+   match arg_ with | VVMS_VADC => 0 | VVMS_VSBC => 1 end.
+
+Definition vvmsfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : vvmsfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VVMS_VADC
+   else VVMS_VSBC.
+
+Lemma vvmsfunct6_num_of_roundtrip (x : vvmsfunct6) : vvmsfunct6_of_num (num_of_vvmsfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vvmsfunct6_injective (x y : vvmsfunct6) : num_of_vvmsfunct6 x = num_of_vvmsfunct6 y -> x = y.
+  intro.
+  rewrite <- (vvmsfunct6_num_of_roundtrip x).
+  rewrite <- (vvmsfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vvmsfunct6_eq_dec (x y : vvmsfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vvmsfunct6 x) (num_of_vvmsfunct6 y) with
+  | left e => left (num_of_vvmsfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vvmsfunct6_beq (x y : vvmsfunct6) : bool :=
+  Z.eqb (num_of_vvmsfunct6 x) (num_of_vvmsfunct6 y).
+Lemma vvmsfunct6_beq_iff x y : vvmsfunct6_beq x y = true <-> x = y.
+  unfold vvmsfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vvmsfunct6_injective | congruence].
+Qed.
+Lemma vvmsfunct6_beq_refl x : vvmsfunct6_beq x x = true.
+apply vvmsfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vvmsfunct6 : EqDecision vvmsfunct6 := vvmsfunct6_eq_dec.
+#[export]
+Instance Countable_vvmsfunct6 : Countable vvmsfunct6.
+refine {|
+  encode x := encode (num_of_vvmsfunct6 x);
+  decode x := z ← decode x; mret (vvmsfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vvmsfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vvmsfunct6 : Inhabited vvmsfunct6 := { inhabitant := VVMS_VADC }.
+
+
+Inductive vvmfunct6 := VVM_VMADC | VVM_VMSBC.
+Definition num_of_vvmfunct6 (arg_ : vvmfunct6) : Z :=
+   match arg_ with | VVM_VMADC => 0 | VVM_VMSBC => 1 end.
+
+Definition vvmfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : vvmfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VVM_VMADC
+   else VVM_VMSBC.
+
+Lemma vvmfunct6_num_of_roundtrip (x : vvmfunct6) : vvmfunct6_of_num (num_of_vvmfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vvmfunct6_injective (x y : vvmfunct6) : num_of_vvmfunct6 x = num_of_vvmfunct6 y -> x = y.
+  intro.
+  rewrite <- (vvmfunct6_num_of_roundtrip x).
+  rewrite <- (vvmfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vvmfunct6_eq_dec (x y : vvmfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vvmfunct6 x) (num_of_vvmfunct6 y) with
+  | left e => left (num_of_vvmfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vvmfunct6_beq (x y : vvmfunct6) : bool :=
+  Z.eqb (num_of_vvmfunct6 x) (num_of_vvmfunct6 y).
+Lemma vvmfunct6_beq_iff x y : vvmfunct6_beq x y = true <-> x = y.
+  unfold vvmfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vvmfunct6_injective | congruence].
+Qed.
+Lemma vvmfunct6_beq_refl x : vvmfunct6_beq x x = true.
+apply vvmfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vvmfunct6 : EqDecision vvmfunct6 := vvmfunct6_eq_dec.
+#[export]
+Instance Countable_vvmfunct6 : Countable vvmfunct6.
+refine {|
+  encode x := encode (num_of_vvmfunct6 x);
+  decode x := z ← decode x; mret (vvmfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vvmfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vvmfunct6 : Inhabited vvmfunct6 := { inhabitant := VVM_VMADC }.
+
+
+Inductive vvfunct6 :=
+  | VV_VADD
+  | VV_VSUB
+  | VV_VMINU
+  | VV_VMIN
+  | VV_VMAXU
+  | VV_VMAX
+  | VV_VAND
+  | VV_VOR
+  | VV_VXOR
+  | VV_VRGATHER
+  | VV_VRGATHEREI16
+  | VV_VSADDU
+  | VV_VSADD
+  | VV_VSSUBU
+  | VV_VSSUB
+  | VV_VSLL
+  | VV_VSMUL
+  | VV_VSRL
+  | VV_VSRA
+  | VV_VSSRL
+  | VV_VSSRA.
+Definition num_of_vvfunct6 (arg_ : vvfunct6) : Z :=
+   match arg_ with
+   | VV_VADD => 0
+   | VV_VSUB => 1
+   | VV_VMINU => 2
+   | VV_VMIN => 3
+   | VV_VMAXU => 4
+   | VV_VMAX => 5
+   | VV_VAND => 6
+   | VV_VOR => 7
+   | VV_VXOR => 8
+   | VV_VRGATHER => 9
+   | VV_VRGATHEREI16 => 10
+   | VV_VSADDU => 11
+   | VV_VSADD => 12
+   | VV_VSSUBU => 13
+   | VV_VSSUB => 14
+   | VV_VSLL => 15
+   | VV_VSMUL => 16
+   | VV_VSRL => 17
+   | VV_VSRA => 18
+   | VV_VSSRL => 19
+   | VV_VSSRA => 20
+   end.
+
+Definition vvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 20)*) : vvfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VV_VADD
+   else if Z.eqb (l__0) (1) then VV_VSUB
+   else if Z.eqb (l__0) (2) then VV_VMINU
+   else if Z.eqb (l__0) (3) then VV_VMIN
+   else if Z.eqb (l__0) (4) then VV_VMAXU
+   else if Z.eqb (l__0) (5) then VV_VMAX
+   else if Z.eqb (l__0) (6) then VV_VAND
+   else if Z.eqb (l__0) (7) then VV_VOR
+   else if Z.eqb (l__0) (8) then VV_VXOR
+   else if Z.eqb (l__0) (9) then VV_VRGATHER
+   else if Z.eqb (l__0) (10) then VV_VRGATHEREI16
+   else if Z.eqb (l__0) (11) then VV_VSADDU
+   else if Z.eqb (l__0) (12) then VV_VSADD
+   else if Z.eqb (l__0) (13) then VV_VSSUBU
+   else if Z.eqb (l__0) (14) then VV_VSSUB
+   else if Z.eqb (l__0) (15) then VV_VSLL
+   else if Z.eqb (l__0) (16) then VV_VSMUL
+   else if Z.eqb (l__0) (17) then VV_VSRL
+   else if Z.eqb (l__0) (18) then VV_VSRA
+   else if Z.eqb (l__0) (19) then VV_VSSRL
+   else VV_VSSRA.
+
+Lemma vvfunct6_num_of_roundtrip (x : vvfunct6) : vvfunct6_of_num (num_of_vvfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vvfunct6_injective (x y : vvfunct6) : num_of_vvfunct6 x = num_of_vvfunct6 y -> x = y.
+  intro.
+  rewrite <- (vvfunct6_num_of_roundtrip x).
+  rewrite <- (vvfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vvfunct6_eq_dec (x y : vvfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vvfunct6 x) (num_of_vvfunct6 y) with
+  | left e => left (num_of_vvfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vvfunct6_beq (x y : vvfunct6) : bool :=
+  Z.eqb (num_of_vvfunct6 x) (num_of_vvfunct6 y).
+Lemma vvfunct6_beq_iff x y : vvfunct6_beq x y = true <-> x = y.
+  unfold vvfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vvfunct6_injective | congruence].
+Qed.
+Lemma vvfunct6_beq_refl x : vvfunct6_beq x x = true.
+apply vvfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vvfunct6 : EqDecision vvfunct6 := vvfunct6_eq_dec.
+#[export]
+Instance Countable_vvfunct6 : Countable vvfunct6.
+refine {|
+  encode x := encode (num_of_vvfunct6 x);
+  decode x := z ← decode x; mret (vvfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vvfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vvfunct6 : Inhabited vvfunct6 := { inhabitant := VV_VADD }.
+
+
+Inductive zvabd_vwabda_func6 := VWABDA | VWABDAU.
+Definition num_of_zvabd_vwabda_func6 (arg_ : zvabd_vwabda_func6) : Z :=
+   match arg_ with | VWABDA => 0 | VWABDAU => 1 end.
+
+Definition zvabd_vwabda_func6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*)
+: zvabd_vwabda_func6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VWABDA
+   else VWABDAU.
+
+Lemma zvabd_vwabda_func6_num_of_roundtrip (x : zvabd_vwabda_func6) : zvabd_vwabda_func6_of_num (num_of_zvabd_vwabda_func6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_zvabd_vwabda_func6_injective (x y : zvabd_vwabda_func6) : num_of_zvabd_vwabda_func6 x = num_of_zvabd_vwabda_func6 y -> x = y.
+  intro.
+  rewrite <- (zvabd_vwabda_func6_num_of_roundtrip x).
+  rewrite <- (zvabd_vwabda_func6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition zvabd_vwabda_func6_eq_dec (x y : zvabd_vwabda_func6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_zvabd_vwabda_func6 x) (num_of_zvabd_vwabda_func6 y) with
+  | left e => left (num_of_zvabd_vwabda_func6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition zvabd_vwabda_func6_beq (x y : zvabd_vwabda_func6) : bool :=
+  Z.eqb (num_of_zvabd_vwabda_func6 x) (num_of_zvabd_vwabda_func6 y).
+Lemma zvabd_vwabda_func6_beq_iff x y : zvabd_vwabda_func6_beq x y = true <-> x = y.
+  unfold zvabd_vwabda_func6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_zvabd_vwabda_func6_injective | congruence].
+Qed.
+Lemma zvabd_vwabda_func6_beq_refl x : zvabd_vwabda_func6_beq x x = true.
+apply zvabd_vwabda_func6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_zvabd_vwabda_func6 : EqDecision zvabd_vwabda_func6 :=
+  zvabd_vwabda_func6_eq_dec.
+#[export]
+Instance Countable_zvabd_vwabda_func6 : Countable zvabd_vwabda_func6.
+refine {|
+  encode x := encode (num_of_zvabd_vwabda_func6 x);
+  decode x := z ← decode x; mret (zvabd_vwabda_func6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite zvabd_vwabda_func6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_zvabd_vwabda_func6 : Inhabited zvabd_vwabda_func6 := { inhabitant := VWABDA }.
+
+
+Inductive vxcmpfunct6 :=
+  | VXCMP_VMSEQ
+  | VXCMP_VMSNE
+  | VXCMP_VMSLTU
+  | VXCMP_VMSLT
+  | VXCMP_VMSLEU
+  | VXCMP_VMSLE
+  | VXCMP_VMSGTU
+  | VXCMP_VMSGT.
+Definition num_of_vxcmpfunct6 (arg_ : vxcmpfunct6) : Z :=
+   match arg_ with
+   | VXCMP_VMSEQ => 0
+   | VXCMP_VMSNE => 1
+   | VXCMP_VMSLTU => 2
+   | VXCMP_VMSLT => 3
+   | VXCMP_VMSLEU => 4
+   | VXCMP_VMSLE => 5
+   | VXCMP_VMSGTU => 6
+   | VXCMP_VMSGT => 7
+   end.
+
+Definition vxcmpfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 7)*) : vxcmpfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VXCMP_VMSEQ
+   else if Z.eqb (l__0) (1) then VXCMP_VMSNE
+   else if Z.eqb (l__0) (2) then VXCMP_VMSLTU
+   else if Z.eqb (l__0) (3) then VXCMP_VMSLT
+   else if Z.eqb (l__0) (4) then VXCMP_VMSLEU
+   else if Z.eqb (l__0) (5) then VXCMP_VMSLE
+   else if Z.eqb (l__0) (6) then VXCMP_VMSGTU
+   else VXCMP_VMSGT.
+
+Lemma vxcmpfunct6_num_of_roundtrip (x : vxcmpfunct6) : vxcmpfunct6_of_num (num_of_vxcmpfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vxcmpfunct6_injective (x y : vxcmpfunct6) : num_of_vxcmpfunct6 x = num_of_vxcmpfunct6 y -> x = y.
+  intro.
+  rewrite <- (vxcmpfunct6_num_of_roundtrip x).
+  rewrite <- (vxcmpfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vxcmpfunct6_eq_dec (x y : vxcmpfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vxcmpfunct6 x) (num_of_vxcmpfunct6 y) with
+  | left e => left (num_of_vxcmpfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vxcmpfunct6_beq (x y : vxcmpfunct6) : bool :=
+  Z.eqb (num_of_vxcmpfunct6 x) (num_of_vxcmpfunct6 y).
+Lemma vxcmpfunct6_beq_iff x y : vxcmpfunct6_beq x y = true <-> x = y.
+  unfold vxcmpfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vxcmpfunct6_injective | congruence].
+Qed.
+Lemma vxcmpfunct6_beq_refl x : vxcmpfunct6_beq x x = true.
+apply vxcmpfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vxcmpfunct6 : EqDecision vxcmpfunct6 := vxcmpfunct6_eq_dec.
+#[export]
+Instance Countable_vxcmpfunct6 : Countable vxcmpfunct6.
+refine {|
+  encode x := encode (num_of_vxcmpfunct6 x);
+  decode x := z ← decode x; mret (vxcmpfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vxcmpfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vxcmpfunct6 : Inhabited vxcmpfunct6 := { inhabitant := VXCMP_VMSEQ }.
+
+
+Inductive vxmcfunct6 := VXMC_VMADC | VXMC_VMSBC.
+Definition num_of_vxmcfunct6 (arg_ : vxmcfunct6) : Z :=
+   match arg_ with | VXMC_VMADC => 0 | VXMC_VMSBC => 1 end.
+
+Definition vxmcfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : vxmcfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VXMC_VMADC
+   else VXMC_VMSBC.
+
+Lemma vxmcfunct6_num_of_roundtrip (x : vxmcfunct6) : vxmcfunct6_of_num (num_of_vxmcfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vxmcfunct6_injective (x y : vxmcfunct6) : num_of_vxmcfunct6 x = num_of_vxmcfunct6 y -> x = y.
+  intro.
+  rewrite <- (vxmcfunct6_num_of_roundtrip x).
+  rewrite <- (vxmcfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vxmcfunct6_eq_dec (x y : vxmcfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vxmcfunct6 x) (num_of_vxmcfunct6 y) with
+  | left e => left (num_of_vxmcfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vxmcfunct6_beq (x y : vxmcfunct6) : bool :=
+  Z.eqb (num_of_vxmcfunct6 x) (num_of_vxmcfunct6 y).
+Lemma vxmcfunct6_beq_iff x y : vxmcfunct6_beq x y = true <-> x = y.
+  unfold vxmcfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vxmcfunct6_injective | congruence].
+Qed.
+Lemma vxmcfunct6_beq_refl x : vxmcfunct6_beq x x = true.
+apply vxmcfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vxmcfunct6 : EqDecision vxmcfunct6 := vxmcfunct6_eq_dec.
+#[export]
+Instance Countable_vxmcfunct6 : Countable vxmcfunct6.
+refine {|
+  encode x := encode (num_of_vxmcfunct6 x);
+  decode x := z ← decode x; mret (vxmcfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vxmcfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vxmcfunct6 : Inhabited vxmcfunct6 := { inhabitant := VXMC_VMADC }.
+
+
+Inductive vxmsfunct6 := VXMS_VADC | VXMS_VSBC.
+Definition num_of_vxmsfunct6 (arg_ : vxmsfunct6) : Z :=
+   match arg_ with | VXMS_VADC => 0 | VXMS_VSBC => 1 end.
+
+Definition vxmsfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : vxmsfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VXMS_VADC
+   else VXMS_VSBC.
+
+Lemma vxmsfunct6_num_of_roundtrip (x : vxmsfunct6) : vxmsfunct6_of_num (num_of_vxmsfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vxmsfunct6_injective (x y : vxmsfunct6) : num_of_vxmsfunct6 x = num_of_vxmsfunct6 y -> x = y.
+  intro.
+  rewrite <- (vxmsfunct6_num_of_roundtrip x).
+  rewrite <- (vxmsfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vxmsfunct6_eq_dec (x y : vxmsfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vxmsfunct6 x) (num_of_vxmsfunct6 y) with
+  | left e => left (num_of_vxmsfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vxmsfunct6_beq (x y : vxmsfunct6) : bool :=
+  Z.eqb (num_of_vxmsfunct6 x) (num_of_vxmsfunct6 y).
+Lemma vxmsfunct6_beq_iff x y : vxmsfunct6_beq x y = true <-> x = y.
+  unfold vxmsfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vxmsfunct6_injective | congruence].
+Qed.
+Lemma vxmsfunct6_beq_refl x : vxmsfunct6_beq x x = true.
+apply vxmsfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vxmsfunct6 : EqDecision vxmsfunct6 := vxmsfunct6_eq_dec.
+#[export]
+Instance Countable_vxmsfunct6 : Countable vxmsfunct6.
+refine {|
+  encode x := encode (num_of_vxmsfunct6 x);
+  decode x := z ← decode x; mret (vxmsfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vxmsfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vxmsfunct6 : Inhabited vxmsfunct6 := { inhabitant := VXMS_VADC }.
+
+
+Inductive vxmfunct6 := VXM_VMADC | VXM_VMSBC.
+Definition num_of_vxmfunct6 (arg_ : vxmfunct6) : Z :=
+   match arg_ with | VXM_VMADC => 0 | VXM_VMSBC => 1 end.
+
+Definition vxmfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : vxmfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VXM_VMADC
+   else VXM_VMSBC.
+
+Lemma vxmfunct6_num_of_roundtrip (x : vxmfunct6) : vxmfunct6_of_num (num_of_vxmfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vxmfunct6_injective (x y : vxmfunct6) : num_of_vxmfunct6 x = num_of_vxmfunct6 y -> x = y.
+  intro.
+  rewrite <- (vxmfunct6_num_of_roundtrip x).
+  rewrite <- (vxmfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vxmfunct6_eq_dec (x y : vxmfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vxmfunct6 x) (num_of_vxmfunct6 y) with
+  | left e => left (num_of_vxmfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vxmfunct6_beq (x y : vxmfunct6) : bool :=
+  Z.eqb (num_of_vxmfunct6 x) (num_of_vxmfunct6 y).
+Lemma vxmfunct6_beq_iff x y : vxmfunct6_beq x y = true <-> x = y.
+  unfold vxmfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vxmfunct6_injective | congruence].
+Qed.
+Lemma vxmfunct6_beq_refl x : vxmfunct6_beq x x = true.
+apply vxmfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vxmfunct6 : EqDecision vxmfunct6 := vxmfunct6_eq_dec.
+#[export]
+Instance Countable_vxmfunct6 : Countable vxmfunct6.
+refine {|
+  encode x := encode (num_of_vxmfunct6 x);
+  decode x := z ← decode x; mret (vxmfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vxmfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vxmfunct6 : Inhabited vxmfunct6 := { inhabitant := VXM_VMADC }.
+
+
+Inductive vxsgfunct6 := VX_VSLIDEUP | VX_VSLIDEDOWN | VX_VRGATHER.
+Definition num_of_vxsgfunct6 (arg_ : vxsgfunct6) : Z :=
+   match arg_ with | VX_VSLIDEUP => 0 | VX_VSLIDEDOWN => 1 | VX_VRGATHER => 2 end.
+
+Definition vxsgfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 2)*) : vxsgfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VX_VSLIDEUP
+   else if Z.eqb (l__0) (1) then VX_VSLIDEDOWN
+   else VX_VRGATHER.
+
+Lemma vxsgfunct6_num_of_roundtrip (x : vxsgfunct6) : vxsgfunct6_of_num (num_of_vxsgfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vxsgfunct6_injective (x y : vxsgfunct6) : num_of_vxsgfunct6 x = num_of_vxsgfunct6 y -> x = y.
+  intro.
+  rewrite <- (vxsgfunct6_num_of_roundtrip x).
+  rewrite <- (vxsgfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vxsgfunct6_eq_dec (x y : vxsgfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vxsgfunct6 x) (num_of_vxsgfunct6 y) with
+  | left e => left (num_of_vxsgfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vxsgfunct6_beq (x y : vxsgfunct6) : bool :=
+  Z.eqb (num_of_vxsgfunct6 x) (num_of_vxsgfunct6 y).
+Lemma vxsgfunct6_beq_iff x y : vxsgfunct6_beq x y = true <-> x = y.
+  unfold vxsgfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vxsgfunct6_injective | congruence].
+Qed.
+Lemma vxsgfunct6_beq_refl x : vxsgfunct6_beq x x = true.
+apply vxsgfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vxsgfunct6 : EqDecision vxsgfunct6 := vxsgfunct6_eq_dec.
+#[export]
+Instance Countable_vxsgfunct6 : Countable vxsgfunct6.
+refine {|
+  encode x := encode (num_of_vxsgfunct6 x);
+  decode x := z ← decode x; mret (vxsgfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vxsgfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vxsgfunct6 : Inhabited vxsgfunct6 := { inhabitant := VX_VSLIDEUP }.
+
+
+Inductive vxfunct6 :=
+  | VX_VADD
+  | VX_VSUB
+  | VX_VRSUB
+  | VX_VMINU
+  | VX_VMIN
+  | VX_VMAXU
+  | VX_VMAX
+  | VX_VAND
+  | VX_VOR
+  | VX_VXOR
+  | VX_VSADDU
+  | VX_VSADD
+  | VX_VSSUBU
+  | VX_VSSUB
+  | VX_VSLL
+  | VX_VSMUL
+  | VX_VSRL
+  | VX_VSRA
+  | VX_VSSRL
+  | VX_VSSRA.
+Definition num_of_vxfunct6 (arg_ : vxfunct6) : Z :=
+   match arg_ with
+   | VX_VADD => 0
+   | VX_VSUB => 1
+   | VX_VRSUB => 2
+   | VX_VMINU => 3
+   | VX_VMIN => 4
+   | VX_VMAXU => 5
+   | VX_VMAX => 6
+   | VX_VAND => 7
+   | VX_VOR => 8
+   | VX_VXOR => 9
+   | VX_VSADDU => 10
+   | VX_VSADD => 11
+   | VX_VSSUBU => 12
+   | VX_VSSUB => 13
+   | VX_VSLL => 14
+   | VX_VSMUL => 15
+   | VX_VSRL => 16
+   | VX_VSRA => 17
+   | VX_VSSRL => 18
+   | VX_VSSRA => 19
+   end.
+
+Definition vxfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 19)*) : vxfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then VX_VADD
+   else if Z.eqb (l__0) (1) then VX_VSUB
+   else if Z.eqb (l__0) (2) then VX_VRSUB
+   else if Z.eqb (l__0) (3) then VX_VMINU
+   else if Z.eqb (l__0) (4) then VX_VMIN
+   else if Z.eqb (l__0) (5) then VX_VMAXU
+   else if Z.eqb (l__0) (6) then VX_VMAX
+   else if Z.eqb (l__0) (7) then VX_VAND
+   else if Z.eqb (l__0) (8) then VX_VOR
+   else if Z.eqb (l__0) (9) then VX_VXOR
+   else if Z.eqb (l__0) (10) then VX_VSADDU
+   else if Z.eqb (l__0) (11) then VX_VSADD
+   else if Z.eqb (l__0) (12) then VX_VSSUBU
+   else if Z.eqb (l__0) (13) then VX_VSSUB
+   else if Z.eqb (l__0) (14) then VX_VSLL
+   else if Z.eqb (l__0) (15) then VX_VSMUL
+   else if Z.eqb (l__0) (16) then VX_VSRL
+   else if Z.eqb (l__0) (17) then VX_VSRA
+   else if Z.eqb (l__0) (18) then VX_VSSRL
+   else VX_VSSRA.
+
+Lemma vxfunct6_num_of_roundtrip (x : vxfunct6) : vxfunct6_of_num (num_of_vxfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_vxfunct6_injective (x y : vxfunct6) : num_of_vxfunct6 x = num_of_vxfunct6 y -> x = y.
+  intro.
+  rewrite <- (vxfunct6_num_of_roundtrip x).
+  rewrite <- (vxfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition vxfunct6_eq_dec (x y : vxfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_vxfunct6 x) (num_of_vxfunct6 y) with
+  | left e => left (num_of_vxfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition vxfunct6_beq (x y : vxfunct6) : bool :=
+  Z.eqb (num_of_vxfunct6 x) (num_of_vxfunct6 y).
+Lemma vxfunct6_beq_iff x y : vxfunct6_beq x y = true <-> x = y.
+  unfold vxfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_vxfunct6_injective | congruence].
+Qed.
+Lemma vxfunct6_beq_refl x : vxfunct6_beq x x = true.
+apply vxfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_vxfunct6 : EqDecision vxfunct6 := vxfunct6_eq_dec.
+#[export]
+Instance Countable_vxfunct6 : Countable vxfunct6.
+refine {|
+  encode x := encode (num_of_vxfunct6 x);
+  decode x := z ← decode x; mret (vxfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite vxfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_vxfunct6 : Inhabited vxfunct6 := { inhabitant := VX_VADD }.
+
+
+Inductive wmvvfunct6 := WMVV_VWMACCU | WMVV_VWMACC | WMVV_VWMACCSU.
+Definition num_of_wmvvfunct6 (arg_ : wmvvfunct6) : Z :=
+   match arg_ with | WMVV_VWMACCU => 0 | WMVV_VWMACC => 1 | WMVV_VWMACCSU => 2 end.
+
+Definition wmvvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 2)*) : wmvvfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then WMVV_VWMACCU
+   else if Z.eqb (l__0) (1) then WMVV_VWMACC
+   else WMVV_VWMACCSU.
+
+Lemma wmvvfunct6_num_of_roundtrip (x : wmvvfunct6) : wmvvfunct6_of_num (num_of_wmvvfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_wmvvfunct6_injective (x y : wmvvfunct6) : num_of_wmvvfunct6 x = num_of_wmvvfunct6 y -> x = y.
+  intro.
+  rewrite <- (wmvvfunct6_num_of_roundtrip x).
+  rewrite <- (wmvvfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition wmvvfunct6_eq_dec (x y : wmvvfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_wmvvfunct6 x) (num_of_wmvvfunct6 y) with
+  | left e => left (num_of_wmvvfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition wmvvfunct6_beq (x y : wmvvfunct6) : bool :=
+  Z.eqb (num_of_wmvvfunct6 x) (num_of_wmvvfunct6 y).
+Lemma wmvvfunct6_beq_iff x y : wmvvfunct6_beq x y = true <-> x = y.
+  unfold wmvvfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_wmvvfunct6_injective | congruence].
+Qed.
+Lemma wmvvfunct6_beq_refl x : wmvvfunct6_beq x x = true.
+apply wmvvfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_wmvvfunct6 : EqDecision wmvvfunct6 := wmvvfunct6_eq_dec.
+#[export]
+Instance Countable_wmvvfunct6 : Countable wmvvfunct6.
+refine {|
+  encode x := encode (num_of_wmvvfunct6 x);
+  decode x := z ← decode x; mret (wmvvfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite wmvvfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_wmvvfunct6 : Inhabited wmvvfunct6 := { inhabitant := WMVV_VWMACCU }.
+
+
+Inductive wmvxfunct6 := WMVX_VWMACCU | WMVX_VWMACC | WMVX_VWMACCUS | WMVX_VWMACCSU.
+Definition num_of_wmvxfunct6 (arg_ : wmvxfunct6) : Z :=
+   match arg_ with
+   | WMVX_VWMACCU => 0
+   | WMVX_VWMACC => 1
+   | WMVX_VWMACCUS => 2
+   | WMVX_VWMACCSU => 3
+   end.
+
+Definition wmvxfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : wmvxfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then WMVX_VWMACCU
+   else if Z.eqb (l__0) (1) then WMVX_VWMACC
+   else if Z.eqb (l__0) (2) then WMVX_VWMACCUS
+   else WMVX_VWMACCSU.
+
+Lemma wmvxfunct6_num_of_roundtrip (x : wmvxfunct6) : wmvxfunct6_of_num (num_of_wmvxfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_wmvxfunct6_injective (x y : wmvxfunct6) : num_of_wmvxfunct6 x = num_of_wmvxfunct6 y -> x = y.
+  intro.
+  rewrite <- (wmvxfunct6_num_of_roundtrip x).
+  rewrite <- (wmvxfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition wmvxfunct6_eq_dec (x y : wmvxfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_wmvxfunct6 x) (num_of_wmvxfunct6 y) with
+  | left e => left (num_of_wmvxfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition wmvxfunct6_beq (x y : wmvxfunct6) : bool :=
+  Z.eqb (num_of_wmvxfunct6 x) (num_of_wmvxfunct6 y).
+Lemma wmvxfunct6_beq_iff x y : wmvxfunct6_beq x y = true <-> x = y.
+  unfold wmvxfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_wmvxfunct6_injective | congruence].
+Qed.
+Lemma wmvxfunct6_beq_refl x : wmvxfunct6_beq x x = true.
+apply wmvxfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_wmvxfunct6 : EqDecision wmvxfunct6 := wmvxfunct6_eq_dec.
+#[export]
+Instance Countable_wmvxfunct6 : Countable wmvxfunct6.
+refine {|
+  encode x := encode (num_of_wmvxfunct6 x);
+  decode x := z ← decode x; mret (wmvxfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite wmvxfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_wmvxfunct6 : Inhabited wmvxfunct6 := { inhabitant := WMVX_VWMACCU }.
+
+
+Inductive wvfunct6 := WV_VADD | WV_VSUB | WV_VADDU | WV_VSUBU.
+Definition num_of_wvfunct6 (arg_ : wvfunct6) : Z :=
+   match arg_ with | WV_VADD => 0 | WV_VSUB => 1 | WV_VADDU => 2 | WV_VSUBU => 3 end.
+
+Definition wvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : wvfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then WV_VADD
+   else if Z.eqb (l__0) (1) then WV_VSUB
+   else if Z.eqb (l__0) (2) then WV_VADDU
+   else WV_VSUBU.
+
+Lemma wvfunct6_num_of_roundtrip (x : wvfunct6) : wvfunct6_of_num (num_of_wvfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_wvfunct6_injective (x y : wvfunct6) : num_of_wvfunct6 x = num_of_wvfunct6 y -> x = y.
+  intro.
+  rewrite <- (wvfunct6_num_of_roundtrip x).
+  rewrite <- (wvfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition wvfunct6_eq_dec (x y : wvfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_wvfunct6 x) (num_of_wvfunct6 y) with
+  | left e => left (num_of_wvfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition wvfunct6_beq (x y : wvfunct6) : bool :=
+  Z.eqb (num_of_wvfunct6 x) (num_of_wvfunct6 y).
+Lemma wvfunct6_beq_iff x y : wvfunct6_beq x y = true <-> x = y.
+  unfold wvfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_wvfunct6_injective | congruence].
+Qed.
+Lemma wvfunct6_beq_refl x : wvfunct6_beq x x = true.
+apply wvfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_wvfunct6 : EqDecision wvfunct6 := wvfunct6_eq_dec.
+#[export]
+Instance Countable_wvfunct6 : Countable wvfunct6.
+refine {|
+  encode x := encode (num_of_wvfunct6 x);
+  decode x := z ← decode x; mret (wvfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite wvfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_wvfunct6 : Inhabited wvfunct6 := { inhabitant := WV_VADD }.
+
+
+Inductive wvvfunct6 :=
+  | WVV_VADD | WVV_VSUB | WVV_VADDU | WVV_VSUBU | WVV_VWMUL | WVV_VWMULU | WVV_VWMULSU.
+Definition num_of_wvvfunct6 (arg_ : wvvfunct6) : Z :=
+   match arg_ with
+   | WVV_VADD => 0
+   | WVV_VSUB => 1
+   | WVV_VADDU => 2
+   | WVV_VSUBU => 3
+   | WVV_VWMUL => 4
+   | WVV_VWMULU => 5
+   | WVV_VWMULSU => 6
+   end.
+
+Definition wvvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 6)*) : wvvfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then WVV_VADD
+   else if Z.eqb (l__0) (1) then WVV_VSUB
+   else if Z.eqb (l__0) (2) then WVV_VADDU
+   else if Z.eqb (l__0) (3) then WVV_VSUBU
+   else if Z.eqb (l__0) (4) then WVV_VWMUL
+   else if Z.eqb (l__0) (5) then WVV_VWMULU
+   else WVV_VWMULSU.
+
+Lemma wvvfunct6_num_of_roundtrip (x : wvvfunct6) : wvvfunct6_of_num (num_of_wvvfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_wvvfunct6_injective (x y : wvvfunct6) : num_of_wvvfunct6 x = num_of_wvvfunct6 y -> x = y.
+  intro.
+  rewrite <- (wvvfunct6_num_of_roundtrip x).
+  rewrite <- (wvvfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition wvvfunct6_eq_dec (x y : wvvfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_wvvfunct6 x) (num_of_wvvfunct6 y) with
+  | left e => left (num_of_wvvfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition wvvfunct6_beq (x y : wvvfunct6) : bool :=
+  Z.eqb (num_of_wvvfunct6 x) (num_of_wvvfunct6 y).
+Lemma wvvfunct6_beq_iff x y : wvvfunct6_beq x y = true <-> x = y.
+  unfold wvvfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_wvvfunct6_injective | congruence].
+Qed.
+Lemma wvvfunct6_beq_refl x : wvvfunct6_beq x x = true.
+apply wvvfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_wvvfunct6 : EqDecision wvvfunct6 := wvvfunct6_eq_dec.
+#[export]
+Instance Countable_wvvfunct6 : Countable wvvfunct6.
+refine {|
+  encode x := encode (num_of_wvvfunct6 x);
+  decode x := z ← decode x; mret (wvvfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite wvvfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_wvvfunct6 : Inhabited wvvfunct6 := { inhabitant := WVV_VADD }.
+
+
+Inductive wvxfunct6 :=
+  | WVX_VADD | WVX_VSUB | WVX_VADDU | WVX_VSUBU | WVX_VWMUL | WVX_VWMULU | WVX_VWMULSU.
+Definition num_of_wvxfunct6 (arg_ : wvxfunct6) : Z :=
+   match arg_ with
+   | WVX_VADD => 0
+   | WVX_VSUB => 1
+   | WVX_VADDU => 2
+   | WVX_VSUBU => 3
+   | WVX_VWMUL => 4
+   | WVX_VWMULU => 5
+   | WVX_VWMULSU => 6
+   end.
+
+Definition wvxfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 6)*) : wvxfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then WVX_VADD
+   else if Z.eqb (l__0) (1) then WVX_VSUB
+   else if Z.eqb (l__0) (2) then WVX_VADDU
+   else if Z.eqb (l__0) (3) then WVX_VSUBU
+   else if Z.eqb (l__0) (4) then WVX_VWMUL
+   else if Z.eqb (l__0) (5) then WVX_VWMULU
+   else WVX_VWMULSU.
+
+Lemma wvxfunct6_num_of_roundtrip (x : wvxfunct6) : wvxfunct6_of_num (num_of_wvxfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_wvxfunct6_injective (x y : wvxfunct6) : num_of_wvxfunct6 x = num_of_wvxfunct6 y -> x = y.
+  intro.
+  rewrite <- (wvxfunct6_num_of_roundtrip x).
+  rewrite <- (wvxfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition wvxfunct6_eq_dec (x y : wvxfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_wvxfunct6 x) (num_of_wvxfunct6 y) with
+  | left e => left (num_of_wvxfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition wvxfunct6_beq (x y : wvxfunct6) : bool :=
+  Z.eqb (num_of_wvxfunct6 x) (num_of_wvxfunct6 y).
+Lemma wvxfunct6_beq_iff x y : wvxfunct6_beq x y = true <-> x = y.
+  unfold wvxfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_wvxfunct6_injective | congruence].
+Qed.
+Lemma wvxfunct6_beq_refl x : wvxfunct6_beq x x = true.
+apply wvxfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_wvxfunct6 : EqDecision wvxfunct6 := wvxfunct6_eq_dec.
+#[export]
+Instance Countable_wvxfunct6 : Countable wvxfunct6.
+refine {|
+  encode x := encode (num_of_wvxfunct6 x);
+  decode x := z ← decode x; mret (wvxfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite wvxfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_wvxfunct6 : Inhabited wvxfunct6 := { inhabitant := WVX_VADD }.
+
+
+Inductive wxfunct6 := WX_VADD | WX_VSUB | WX_VADDU | WX_VSUBU.
+Definition num_of_wxfunct6 (arg_ : wxfunct6) : Z :=
+   match arg_ with | WX_VADD => 0 | WX_VSUB => 1 | WX_VADDU => 2 | WX_VSUBU => 3 end.
+
+Definition wxfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : wxfunct6 :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then WX_VADD
+   else if Z.eqb (l__0) (1) then WX_VSUB
+   else if Z.eqb (l__0) (2) then WX_VADDU
+   else WX_VSUBU.
+
+Lemma wxfunct6_num_of_roundtrip (x : wxfunct6) : wxfunct6_of_num (num_of_wxfunct6 x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_wxfunct6_injective (x y : wxfunct6) : num_of_wxfunct6 x = num_of_wxfunct6 y -> x = y.
+  intro.
+  rewrite <- (wxfunct6_num_of_roundtrip x).
+  rewrite <- (wxfunct6_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition wxfunct6_eq_dec (x y : wxfunct6) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_wxfunct6 x) (num_of_wxfunct6 y) with
+  | left e => left (num_of_wxfunct6_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition wxfunct6_beq (x y : wxfunct6) : bool :=
+  Z.eqb (num_of_wxfunct6 x) (num_of_wxfunct6 y).
+Lemma wxfunct6_beq_iff x y : wxfunct6_beq x y = true <-> x = y.
+  unfold wxfunct6_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_wxfunct6_injective | congruence].
+Qed.
+Lemma wxfunct6_beq_refl x : wxfunct6_beq x x = true.
+apply wxfunct6_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_wxfunct6 : EqDecision wxfunct6 := wxfunct6_eq_dec.
+#[export]
+Instance Countable_wxfunct6 : Countable wxfunct6.
+refine {|
+  encode x := encode (num_of_wxfunct6 x);
+  decode x := z ← decode x; mret (wxfunct6_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite wxfunct6_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_wxfunct6 : Inhabited wxfunct6 := { inhabitant := WX_VADD }.
+
+
+Inductive extop_zbb := SEXTB | SEXTH | ZEXTH.
+Definition num_of_extop_zbb (arg_ : extop_zbb) : Z :=
+   match arg_ with | SEXTB => 0 | SEXTH => 1 | ZEXTH => 2 end.
+
+Definition extop_zbb_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 2)*) : extop_zbb :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then SEXTB
+   else if Z.eqb (l__0) (1) then SEXTH
+   else ZEXTH.
+
+Lemma extop_zbb_num_of_roundtrip (x : extop_zbb) : extop_zbb_of_num (num_of_extop_zbb x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_extop_zbb_injective (x y : extop_zbb) : num_of_extop_zbb x = num_of_extop_zbb y -> x = y.
+  intro.
+  rewrite <- (extop_zbb_num_of_roundtrip x).
+  rewrite <- (extop_zbb_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition extop_zbb_eq_dec (x y : extop_zbb) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_extop_zbb x) (num_of_extop_zbb y) with
+  | left e => left (num_of_extop_zbb_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition extop_zbb_beq (x y : extop_zbb) : bool :=
+  Z.eqb (num_of_extop_zbb x) (num_of_extop_zbb y).
+Lemma extop_zbb_beq_iff x y : extop_zbb_beq x y = true <-> x = y.
+  unfold extop_zbb_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_extop_zbb_injective | congruence].
+Qed.
+Lemma extop_zbb_beq_refl x : extop_zbb_beq x x = true.
+apply extop_zbb_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_extop_zbb : EqDecision extop_zbb := extop_zbb_eq_dec.
+#[export]
+Instance Countable_extop_zbb : Countable extop_zbb.
+refine {|
+  encode x := encode (num_of_extop_zbb x);
+  decode x := z ← decode x; mret (extop_zbb_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite extop_zbb_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_extop_zbb : Inhabited extop_zbb := { inhabitant := SEXTB }.
+
+
+Inductive brop_zbb := ANDN | ORN | XNOR | MAX | MAXU | MIN | MINU | ROL | ROR.
+Definition num_of_brop_zbb (arg_ : brop_zbb) : Z :=
+   match arg_ with
+   | ANDN => 0
+   | ORN => 1
+   | XNOR => 2
+   | MAX => 3
+   | MAXU => 4
+   | MIN => 5
+   | MINU => 6
+   | ROL => 7
+   | ROR => 8
+   end.
+
+Definition brop_zbb_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 8)*) : brop_zbb :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then ANDN
+   else if Z.eqb (l__0) (1) then ORN
+   else if Z.eqb (l__0) (2) then XNOR
+   else if Z.eqb (l__0) (3) then MAX
+   else if Z.eqb (l__0) (4) then MAXU
+   else if Z.eqb (l__0) (5) then MIN
+   else if Z.eqb (l__0) (6) then MINU
+   else if Z.eqb (l__0) (7) then ROL
+   else ROR.
+
+Lemma brop_zbb_num_of_roundtrip (x : brop_zbb) : brop_zbb_of_num (num_of_brop_zbb x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_brop_zbb_injective (x y : brop_zbb) : num_of_brop_zbb x = num_of_brop_zbb y -> x = y.
+  intro.
+  rewrite <- (brop_zbb_num_of_roundtrip x).
+  rewrite <- (brop_zbb_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition brop_zbb_eq_dec (x y : brop_zbb) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_brop_zbb x) (num_of_brop_zbb y) with
+  | left e => left (num_of_brop_zbb_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition brop_zbb_beq (x y : brop_zbb) : bool :=
+  Z.eqb (num_of_brop_zbb x) (num_of_brop_zbb y).
+Lemma brop_zbb_beq_iff x y : brop_zbb_beq x y = true <-> x = y.
+  unfold brop_zbb_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_brop_zbb_injective | congruence].
+Qed.
+Lemma brop_zbb_beq_refl x : brop_zbb_beq x x = true.
+apply brop_zbb_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_brop_zbb : EqDecision brop_zbb := brop_zbb_eq_dec.
+#[export]
+Instance Countable_brop_zbb : Countable brop_zbb.
+refine {|
+  encode x := encode (num_of_brop_zbb x);
+  decode x := z ← decode x; mret (brop_zbb_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite brop_zbb_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_brop_zbb : Inhabited brop_zbb := { inhabitant := ANDN }.
+
+
+Inductive bropw_zbb := ROLW | RORW.
+Definition num_of_bropw_zbb (arg_ : bropw_zbb) : Z := match arg_ with | ROLW => 0 | RORW => 1 end.
+
+Definition bropw_zbb_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : bropw_zbb :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then ROLW
+   else RORW.
+
+Lemma bropw_zbb_num_of_roundtrip (x : bropw_zbb) : bropw_zbb_of_num (num_of_bropw_zbb x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_bropw_zbb_injective (x y : bropw_zbb) : num_of_bropw_zbb x = num_of_bropw_zbb y -> x = y.
+  intro.
+  rewrite <- (bropw_zbb_num_of_roundtrip x).
+  rewrite <- (bropw_zbb_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition bropw_zbb_eq_dec (x y : bropw_zbb) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_bropw_zbb x) (num_of_bropw_zbb y) with
+  | left e => left (num_of_bropw_zbb_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition bropw_zbb_beq (x y : bropw_zbb) : bool :=
+  Z.eqb (num_of_bropw_zbb x) (num_of_bropw_zbb y).
+Lemma bropw_zbb_beq_iff x y : bropw_zbb_beq x y = true <-> x = y.
+  unfold bropw_zbb_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_bropw_zbb_injective | congruence].
+Qed.
+Lemma bropw_zbb_beq_refl x : bropw_zbb_beq x x = true.
+apply bropw_zbb_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_bropw_zbb : EqDecision bropw_zbb := bropw_zbb_eq_dec.
+#[export]
+Instance Countable_bropw_zbb : Countable bropw_zbb.
+refine {|
+  encode x := encode (num_of_bropw_zbb x);
+  decode x := z ← decode x; mret (bropw_zbb_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite bropw_zbb_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_bropw_zbb : Inhabited bropw_zbb := { inhabitant := ROLW }.
+
+
+Inductive brop_zbkb := PACK | PACKH.
+Definition num_of_brop_zbkb (arg_ : brop_zbkb) : Z := match arg_ with | PACK => 0 | PACKH => 1 end.
+
+Definition brop_zbkb_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : brop_zbkb :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then PACK
+   else PACKH.
+
+Lemma brop_zbkb_num_of_roundtrip (x : brop_zbkb) : brop_zbkb_of_num (num_of_brop_zbkb x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_brop_zbkb_injective (x y : brop_zbkb) : num_of_brop_zbkb x = num_of_brop_zbkb y -> x = y.
+  intro.
+  rewrite <- (brop_zbkb_num_of_roundtrip x).
+  rewrite <- (brop_zbkb_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition brop_zbkb_eq_dec (x y : brop_zbkb) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_brop_zbkb x) (num_of_brop_zbkb y) with
+  | left e => left (num_of_brop_zbkb_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition brop_zbkb_beq (x y : brop_zbkb) : bool :=
+  Z.eqb (num_of_brop_zbkb x) (num_of_brop_zbkb y).
+Lemma brop_zbkb_beq_iff x y : brop_zbkb_beq x y = true <-> x = y.
+  unfold brop_zbkb_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_brop_zbkb_injective | congruence].
+Qed.
+Lemma brop_zbkb_beq_refl x : brop_zbkb_beq x x = true.
+apply brop_zbkb_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_brop_zbkb : EqDecision brop_zbkb := brop_zbkb_eq_dec.
+#[export]
+Instance Countable_brop_zbkb : Countable brop_zbkb.
+refine {|
+  encode x := encode (num_of_brop_zbkb x);
+  decode x := z ← decode x; mret (brop_zbkb_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite brop_zbkb_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_brop_zbkb : Inhabited brop_zbkb := { inhabitant := PACK }.
+
+
+Inductive biop_zbs := BCLRI | BEXTI | BINVI | BSETI.
+Definition num_of_biop_zbs (arg_ : biop_zbs) : Z :=
+   match arg_ with | BCLRI => 0 | BEXTI => 1 | BINVI => 2 | BSETI => 3 end.
+
+Definition biop_zbs_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : biop_zbs :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then BCLRI
+   else if Z.eqb (l__0) (1) then BEXTI
+   else if Z.eqb (l__0) (2) then BINVI
+   else BSETI.
+
+Lemma biop_zbs_num_of_roundtrip (x : biop_zbs) : biop_zbs_of_num (num_of_biop_zbs x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_biop_zbs_injective (x y : biop_zbs) : num_of_biop_zbs x = num_of_biop_zbs y -> x = y.
+  intro.
+  rewrite <- (biop_zbs_num_of_roundtrip x).
+  rewrite <- (biop_zbs_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition biop_zbs_eq_dec (x y : biop_zbs) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_biop_zbs x) (num_of_biop_zbs y) with
+  | left e => left (num_of_biop_zbs_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition biop_zbs_beq (x y : biop_zbs) : bool :=
+  Z.eqb (num_of_biop_zbs x) (num_of_biop_zbs y).
+Lemma biop_zbs_beq_iff x y : biop_zbs_beq x y = true <-> x = y.
+  unfold biop_zbs_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_biop_zbs_injective | congruence].
+Qed.
+Lemma biop_zbs_beq_refl x : biop_zbs_beq x x = true.
+apply biop_zbs_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_biop_zbs : EqDecision biop_zbs := biop_zbs_eq_dec.
+#[export]
+Instance Countable_biop_zbs : Countable biop_zbs.
+refine {|
+  encode x := encode (num_of_biop_zbs x);
+  decode x := z ← decode x; mret (biop_zbs_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite biop_zbs_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_biop_zbs : Inhabited biop_zbs := { inhabitant := BCLRI }.
+
+
+Inductive brop_zbs := BCLR | BEXT | BINV | BSET.
+Definition num_of_brop_zbs (arg_ : brop_zbs) : Z :=
+   match arg_ with | BCLR => 0 | BEXT => 1 | BINV => 2 | BSET => 3 end.
+
+Definition brop_zbs_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : brop_zbs :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then BCLR
+   else if Z.eqb (l__0) (1) then BEXT
+   else if Z.eqb (l__0) (2) then BINV
+   else BSET.
+
+Lemma brop_zbs_num_of_roundtrip (x : brop_zbs) : brop_zbs_of_num (num_of_brop_zbs x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_brop_zbs_injective (x y : brop_zbs) : num_of_brop_zbs x = num_of_brop_zbs y -> x = y.
+  intro.
+  rewrite <- (brop_zbs_num_of_roundtrip x).
+  rewrite <- (brop_zbs_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition brop_zbs_eq_dec (x y : brop_zbs) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_brop_zbs x) (num_of_brop_zbs y) with
+  | left e => left (num_of_brop_zbs_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition brop_zbs_beq (x y : brop_zbs) : bool :=
+  Z.eqb (num_of_brop_zbs x) (num_of_brop_zbs y).
+Lemma brop_zbs_beq_iff x y : brop_zbs_beq x y = true <-> x = y.
+  unfold brop_zbs_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_brop_zbs_injective | congruence].
+Qed.
+Lemma brop_zbs_beq_refl x : brop_zbs_beq x x = true.
+apply brop_zbs_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_brop_zbs : EqDecision brop_zbs := brop_zbs_eq_dec.
+#[export]
+Instance Countable_brop_zbs : Countable brop_zbs.
+refine {|
+  encode x := encode (num_of_brop_zbs x);
+  decode x := z ← decode x; mret (brop_zbs_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite brop_zbs_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_brop_zbs : Inhabited brop_zbs := { inhabitant := BCLR }.
+
+
+Inductive zicondop := CZERO_EQZ | CZERO_NEZ.
+Definition num_of_zicondop (arg_ : zicondop) : Z :=
+   match arg_ with | CZERO_EQZ => 0 | CZERO_NEZ => 1 end.
+
+Definition zicondop_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : zicondop :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then CZERO_EQZ
+   else CZERO_NEZ.
+
+Lemma zicondop_num_of_roundtrip (x : zicondop) : zicondop_of_num (num_of_zicondop x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_zicondop_injective (x y : zicondop) : num_of_zicondop x = num_of_zicondop y -> x = y.
+  intro.
+  rewrite <- (zicondop_num_of_roundtrip x).
+  rewrite <- (zicondop_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition zicondop_eq_dec (x y : zicondop) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_zicondop x) (num_of_zicondop y) with
+  | left e => left (num_of_zicondop_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition zicondop_beq (x y : zicondop) : bool :=
+  Z.eqb (num_of_zicondop x) (num_of_zicondop y).
+Lemma zicondop_beq_iff x y : zicondop_beq x y = true <-> x = y.
+  unfold zicondop_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_zicondop_injective | congruence].
+Qed.
+Lemma zicondop_beq_refl x : zicondop_beq x x = true.
+apply zicondop_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_zicondop : EqDecision zicondop := zicondop_eq_dec.
+#[export]
+Instance Countable_zicondop : Countable zicondop.
+refine {|
+  encode x := encode (num_of_zicondop x);
+  decode x := z ← decode x; mret (zicondop_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite zicondop_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_zicondop : Inhabited zicondop := { inhabitant := CZERO_EQZ }.
+
+
+Definition word_width : Type := Z.
+
+Inductive zilx_mode := ZILX_UNSCALED | ZILX_SCALED | ZILX_SCALED_UW.
+Definition num_of_zilx_mode (arg_ : zilx_mode) : Z :=
+   match arg_ with | ZILX_UNSCALED => 0 | ZILX_SCALED => 1 | ZILX_SCALED_UW => 2 end.
+
+Definition zilx_mode_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 2)*) : zilx_mode :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then ZILX_UNSCALED
+   else if Z.eqb (l__0) (1) then ZILX_SCALED
+   else ZILX_SCALED_UW.
+
+Lemma zilx_mode_num_of_roundtrip (x : zilx_mode) : zilx_mode_of_num (num_of_zilx_mode x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_zilx_mode_injective (x y : zilx_mode) : num_of_zilx_mode x = num_of_zilx_mode y -> x = y.
+  intro.
+  rewrite <- (zilx_mode_num_of_roundtrip x).
+  rewrite <- (zilx_mode_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition zilx_mode_eq_dec (x y : zilx_mode) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_zilx_mode x) (num_of_zilx_mode y) with
+  | left e => left (num_of_zilx_mode_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition zilx_mode_beq (x y : zilx_mode) : bool :=
+  Z.eqb (num_of_zilx_mode x) (num_of_zilx_mode y).
+Lemma zilx_mode_beq_iff x y : zilx_mode_beq x y = true <-> x = y.
+  unfold zilx_mode_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_zilx_mode_injective | congruence].
+Qed.
+Lemma zilx_mode_beq_refl x : zilx_mode_beq x x = true.
+apply zilx_mode_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_zilx_mode : EqDecision zilx_mode := zilx_mode_eq_dec.
+#[export]
+Instance Countable_zilx_mode : Countable zilx_mode.
+refine {|
+  encode x := encode (num_of_zilx_mode x);
+  decode x := z ← decode x; mret (zilx_mode_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite zilx_mode_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_zilx_mode : Inhabited zilx_mode := { inhabitant := ZILX_UNSCALED }.
+
+
 Inductive f_un_rm_ff_op_S := FSQRT_S.
 Definition num_of_f_un_rm_ff_op_S (arg_ : f_un_rm_ff_op_S) : Z :=
    match arg_ with | FSQRT_S => 0 end.
@@ -3973,15 +8677,81 @@ Definition half : Type := bits 16.
 
 Definition landing_pad_label : Type := bits 20.
 
+Definition nfields_range (q : Z) : bool := (q >? 0) && (q <=? 8).
+#[export] Hint Unfold nfields_range : sail.
+
+Definition nfields : Type := Z.
+
+Definition nfields_range_pow2 (q : Z) : bool := member_Z_list q [1; 2; 4; 8].
+#[export] Hint Unfold nfields_range_pow2 : sail.
+
+Definition nfields_pow2 : Type := Z.
+
+Definition shamt_zba : Type := bits 2.
+
 Definition word : Type := bits 32.
 
-Definition word_width : Type := Z.
-
 Definition word_width_wide : Type := Z.
+
+Inductive wrsop := WRS_STO | WRS_NTO.
+Definition num_of_wrsop (arg_ : wrsop) : Z := match arg_ with | WRS_STO => 0 | WRS_NTO => 1 end.
+
+Definition wrsop_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : wrsop :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then WRS_STO
+   else WRS_NTO.
+
+Lemma wrsop_num_of_roundtrip (x : wrsop) : wrsop_of_num (num_of_wrsop x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_wrsop_injective (x y : wrsop) : num_of_wrsop x = num_of_wrsop y -> x = y.
+  intro.
+  rewrite <- (wrsop_num_of_roundtrip x).
+  rewrite <- (wrsop_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition wrsop_eq_dec (x y : wrsop) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_wrsop x) (num_of_wrsop y) with
+  | left e => left (num_of_wrsop_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition wrsop_beq (x y : wrsop) : bool :=
+  Z.eqb (num_of_wrsop x) (num_of_wrsop y).
+Lemma wrsop_beq_iff x y : wrsop_beq x y = true <-> x = y.
+  unfold wrsop_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_wrsop_injective | congruence].
+Qed.
+Lemma wrsop_beq_refl x : wrsop_beq x x = true.
+apply wrsop_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_wrsop : EqDecision wrsop := wrsop_eq_dec.
+#[export]
+Instance Countable_wrsop : Countable wrsop.
+refine {|
+  encode x := encode (num_of_wrsop x);
+  decode x := z ← decode x; mret (wrsop_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite wrsop_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_wrsop : Inhabited wrsop := { inhabitant := WRS_STO }.
+
 
 Inductive instruction :=
 | ILLEGAL : word -> instruction
 | C_ILLEGAL : half -> instruction
+| ZICBOP : (cbop_zicbop * regidx * bits 12) -> instruction
+| NTL : ntl_type -> instruction
+| C_NTL : ntl_type -> instruction
+| PAUSE : unit -> instruction
 | LPAD : landing_pad_label -> instruction
 | UTYPE : (bits 20 * regidx * uop) -> instruction
 | JAL : (bits 21 * regidx) -> instruction
@@ -4006,6 +8776,79 @@ Inductive instruction :=
 | AMO : (amoop * bool * bool * regidx * regidx * word_width_wide * regidx) -> instruction
 | LOADRES : (bool * bool * regidx * word_width * regidx) -> instruction
 | STORECON : (bool * bool * regidx * regidx * word_width * regidx) -> instruction
+| MUL : (regidx * regidx * regidx * mul_op) -> instruction
+| DIV : (regidx * regidx * regidx * bool) -> instruction
+| REM : (regidx * regidx * regidx * bool) -> instruction
+| MULW : (regidx * regidx * regidx) -> instruction
+| DIVW : (regidx * regidx * regidx * bool) -> instruction
+| REMW : (regidx * regidx * regidx * bool) -> instruction
+| SLLIUW : (bits 6 * regidx * regidx) -> instruction
+| ZBA_RTYPEUW : (regidx * regidx * regidx * shamt_zba) -> instruction
+| ZBA_RTYPE : (regidx * regidx * regidx * shamt_zba) -> instruction
+| RORIW : (bits 5 * regidx * regidx) -> instruction
+| RORI : (bits 6 * regidx * regidx) -> instruction
+| ZBB_RTYPEW : (regidx * regidx * regidx * bropw_zbb) -> instruction
+| ZBB_RTYPE : (regidx * regidx * regidx * brop_zbb) -> instruction
+| ZBB_EXTOP : (regidx * regidx * extop_zbb) -> instruction
+| REV8 : (regidx * regidx) -> instruction
+| ORCB : (regidx * regidx) -> instruction
+| CPOP : (regidx * regidx) -> instruction
+| CPOPW : (regidx * regidx) -> instruction
+| CLZ : (regidx * regidx) -> instruction
+| CLZW : (regidx * regidx) -> instruction
+| CTZ : (regidx * regidx) -> instruction
+| CTZW : (regidx * regidx) -> instruction
+| CLMUL : (regidx * regidx * regidx) -> instruction
+| CLMULH : (regidx * regidx * regidx) -> instruction
+| CLMULR : (regidx * regidx * regidx) -> instruction
+| ZBS_IOP : (bits 6 * regidx * regidx * biop_zbs) -> instruction
+| ZBS_RTYPE : (regidx * regidx * regidx * brop_zbs) -> instruction
+| C_NOP : bits 6 -> instruction
+| C_ADDI4SPN : (cregidx * bits 8) -> instruction
+| C_LW : (bits 5 * cregidx * cregidx) -> instruction
+| C_LD : (bits 5 * cregidx * cregidx) -> instruction
+| C_SW : (bits 5 * cregidx * cregidx) -> instruction
+| C_SD : (bits 5 * cregidx * cregidx) -> instruction
+| C_ADDI : (bits 6 * regidx) -> instruction
+| C_JAL : bits 11 -> instruction
+| C_ADDIW : (bits 6 * regidx) -> instruction
+| C_LI : (bits 6 * regidx) -> instruction
+| C_ADDI16SP : bits 6 -> instruction
+| C_LUI : (bits 6 * regidx) -> instruction
+| C_SRLI : (bits 6 * cregidx) -> instruction
+| C_SRAI : (bits 6 * cregidx) -> instruction
+| C_ANDI : (bits 6 * cregidx) -> instruction
+| C_SUB : (cregidx * cregidx) -> instruction
+| C_XOR : (cregidx * cregidx) -> instruction
+| C_OR : (cregidx * cregidx) -> instruction
+| C_AND : (cregidx * cregidx) -> instruction
+| C_SUBW : (cregidx * cregidx) -> instruction
+| C_ADDW : (cregidx * cregidx) -> instruction
+| C_J : bits 11 -> instruction
+| C_BEQZ : (bits 8 * cregidx) -> instruction
+| C_BNEZ : (bits 8 * cregidx) -> instruction
+| C_SLLI : (bits 6 * regidx) -> instruction
+| C_LWSP : (bits 6 * regidx) -> instruction
+| C_LDSP : (bits 6 * regidx) -> instruction
+| C_SWSP : (bits 6 * regidx) -> instruction
+| C_SDSP : (bits 6 * regidx) -> instruction
+| C_JR : regidx -> instruction
+| C_JALR : regidx -> instruction
+| C_MV : (regidx * regidx) -> instruction
+| C_EBREAK : unit -> instruction
+| C_ADD : (regidx * regidx) -> instruction
+| C_LBU : (bits 2 * cregidx * cregidx) -> instruction
+| C_LHU : (bits 2 * cregidx * cregidx) -> instruction
+| C_LH : (bits 2 * cregidx * cregidx) -> instruction
+| C_SB : (bits 2 * cregidx * cregidx) -> instruction
+| C_SH : (bits 2 * cregidx * cregidx) -> instruction
+| C_ZEXT_B : cregidx -> instruction
+| C_SEXT_B : cregidx -> instruction
+| C_ZEXT_H : cregidx -> instruction
+| C_SEXT_H : cregidx -> instruction
+| C_ZEXT_W : cregidx -> instruction
+| C_NOT : cregidx -> instruction
+| C_MUL : (cregidx * cregidx) -> instruction
 | HLVTYPE : (word_width * hlvop * bool * regidx * regidx) -> instruction
 | HSV : (word_width * regidx * regidx) -> instruction
 | HFENCE_VVMA : (regidx * regidx) -> instruction
@@ -4071,204 +8914,931 @@ Inductive instruction :=
 | FLEQ_D : (fregidx * fregidx * regidx) -> instruction
 | FLTQ_D : (fregidx * fregidx * regidx) -> instruction
 | FCVTMOD_W_D : (fregidx * regidx) -> instruction
+| VSETVLI : (bits 3 * bits 1 * bits 1 * bits 3 * bits 3 * regidx * regidx) -> instruction
+| VSETVL : (regidx * regidx * regidx) -> instruction
+| VSETIVLI : (bits 3 * bits 1 * bits 1 * bits 3 * bits 3 * bits 5 * regidx) -> instruction
+| VVTYPE : (vvfunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| NVSTYPE : (nvsfunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| NVTYPE : (nvfunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| MASKTYPEV : (vregidx * vregidx * vregidx) -> instruction
+| MOVETYPEV : (vregidx * vregidx) -> instruction
+| VXTYPE : (vxfunct6 * bits 1 * vregidx * regidx * vregidx) -> instruction
+| NXSTYPE : (nxsfunct6 * bits 1 * vregidx * regidx * vregidx) -> instruction
+| NXTYPE : (nxfunct6 * bits 1 * vregidx * regidx * vregidx) -> instruction
+| VXSG : (vxsgfunct6 * bits 1 * vregidx * regidx * vregidx) -> instruction
+| MASKTYPEX : (vregidx * regidx * vregidx) -> instruction
+| MOVETYPEX : (regidx * vregidx) -> instruction
+| VITYPE : (vifunct6 * bits 1 * vregidx * bits 5 * vregidx) -> instruction
+| NISTYPE : (nisfunct6 * bits 1 * vregidx * bits 5 * vregidx) -> instruction
+| NITYPE : (nifunct6 * bits 1 * vregidx * bits 5 * vregidx) -> instruction
+| VISG : (visgfunct6 * bits 1 * vregidx * bits 5 * vregidx) -> instruction
+| MASKTYPEI : (vregidx * bits 5 * vregidx) -> instruction
+| MOVETYPEI : (vregidx * bits 5) -> instruction
+| VMVRTYPE : (vregidx * Z * vregidx) -> instruction
+| MVVTYPE : (mvvfunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| MVVMATYPE : (mvvmafunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| WVVTYPE : (wvvfunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| WVTYPE : (wvfunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| WMVVTYPE : (wmvvfunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| VEXTTYPE : (vextfunct6 * bits 1 * vregidx * vregidx) -> instruction
+| VMVXS : (vregidx * regidx) -> instruction
+| MVVCOMPRESS : (vregidx * vregidx * vregidx) -> instruction
+| MVXTYPE : (mvxfunct6 * bits 1 * vregidx * regidx * vregidx) -> instruction
+| MVXMATYPE : (mvxmafunct6 * bits 1 * vregidx * regidx * vregidx) -> instruction
+| WVXTYPE : (wvxfunct6 * bits 1 * vregidx * regidx * vregidx) -> instruction
+| WXTYPE : (wxfunct6 * bits 1 * vregidx * regidx * vregidx) -> instruction
+| WMVXTYPE : (wmvxfunct6 * bits 1 * vregidx * regidx * vregidx) -> instruction
+| VMVSX : (regidx * vregidx) -> instruction
+| FVVTYPE : (fvvfunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| FVVMATYPE : (fvvmafunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| FWVVTYPE : (fwvvfunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| FWVVMATYPE : (fwvvmafunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| FWVTYPE : (fwvfunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| VFUNARY0 : (bits 1 * vregidx * vfunary0 * vregidx) -> instruction
+| VFWUNARY0 : (bits 1 * vregidx * vfwunary0 * vregidx) -> instruction
+| VFNUNARY0 : (bits 1 * vregidx * vfnunary0 * vregidx) -> instruction
+| VFUNARY1 : (bits 1 * vregidx * vfunary1 * vregidx) -> instruction
+| VFMVFS : (vregidx * fregidx) -> instruction
+| FVFTYPE : (fvffunct6 * bits 1 * vregidx * fregidx * vregidx) -> instruction
+| FVFMATYPE : (fvfmafunct6 * bits 1 * vregidx * fregidx * vregidx) -> instruction
+| FWVFTYPE : (fwvffunct6 * bits 1 * vregidx * fregidx * vregidx) -> instruction
+| FWVFMATYPE : (fwvfmafunct6 * bits 1 * fregidx * vregidx * vregidx) -> instruction
+| FWFTYPE : (fwffunct6 * bits 1 * vregidx * fregidx * vregidx) -> instruction
+| VFMERGE : (vregidx * fregidx * vregidx) -> instruction
+| VFMV : (fregidx * vregidx) -> instruction
+| VFMVSF : (fregidx * vregidx) -> instruction
+| VLSEGTYPE : (nfields * bits 1 * regidx * vlewidth * vregidx) -> instruction
+| VLSEGFFTYPE : (nfields * bits 1 * regidx * vlewidth * vregidx) -> instruction
+| VSSEGTYPE : (nfields * bits 1 * regidx * vlewidth * vregidx) -> instruction
+| VLSSEGTYPE : (nfields * bits 1 * regidx * regidx * vlewidth * vregidx) -> instruction
+| VSSSEGTYPE : (nfields * bits 1 * regidx * regidx * vlewidth * vregidx) -> instruction
+| VLXSEGTYPE : (nfields * bits 1 * vregidx * regidx * vlewidth * vregidx * indexed_mop) -> instruction
+| VSXSEGTYPE : (nfields * bits 1 * vregidx * regidx * vlewidth * vregidx * indexed_mop) -> instruction
+| VLRETYPE : (nfields_pow2 * regidx * vlewidth * vregidx) -> instruction
+| VSRETYPE : (nfields_pow2 * regidx * vregidx) -> instruction
+| VMTYPE : (regidx * vregidx * vmlsop) -> instruction
+| MMTYPE : (mmfunct6 * vregidx * vregidx * vregidx) -> instruction
+| VCPOP_M : (bits 1 * vregidx * regidx) -> instruction
+| VFIRST_M : (bits 1 * vregidx * regidx) -> instruction
+| VMSBF_M : (bits 1 * vregidx * vregidx) -> instruction
+| VMSIF_M : (bits 1 * vregidx * vregidx) -> instruction
+| VMSOF_M : (bits 1 * vregidx * vregidx) -> instruction
+| VIOTA_M : (bits 1 * vregidx * vregidx) -> instruction
+| VID_V : (bits 1 * vregidx) -> instruction
+| VVMTYPE : (vvmfunct6 * vregidx * vregidx * vregidx) -> instruction
+| VVMCTYPE : (vvmcfunct6 * vregidx * vregidx * vregidx) -> instruction
+| VVMSTYPE : (vvmsfunct6 * vregidx * vregidx * vregidx) -> instruction
+| VVCMPTYPE : (vvcmpfunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| VXMTYPE : (vxmfunct6 * vregidx * regidx * vregidx) -> instruction
+| VXMCTYPE : (vxmcfunct6 * vregidx * regidx * vregidx) -> instruction
+| VXMSTYPE : (vxmsfunct6 * vregidx * regidx * vregidx) -> instruction
+| VXCMPTYPE : (vxcmpfunct6 * bits 1 * vregidx * regidx * vregidx) -> instruction
+| VIMTYPE : (vimfunct6 * vregidx * bits 5 * vregidx) -> instruction
+| VIMCTYPE : (vimcfunct6 * vregidx * bits 5 * vregidx) -> instruction
+| VIMSTYPE : (vimsfunct6 * vregidx * bits 5 * vregidx) -> instruction
+| VICMPTYPE : (vicmpfunct6 * bits 1 * vregidx * bits 5 * vregidx) -> instruction
+| FVVMTYPE : (fvvmfunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| FVFMTYPE : (fvfmfunct6 * bits 1 * vregidx * fregidx * vregidx) -> instruction
+| RIVVTYPE : (rivvfunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| RMVVTYPE : (rmvvfunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| RFVVTYPE : (rfvvfunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| RFWVVTYPE : (rfwvvfunct6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| SHA256SIG0 : (regidx * regidx) -> instruction
+| SHA256SIG1 : (regidx * regidx) -> instruction
+| SHA256SUM0 : (regidx * regidx) -> instruction
+| SHA256SUM1 : (regidx * regidx) -> instruction
+| AES32ESMI : (bits 2 * regidx * regidx * regidx) -> instruction
+| AES32ESI : (bits 2 * regidx * regidx * regidx) -> instruction
+| AES32DSMI : (bits 2 * regidx * regidx * regidx) -> instruction
+| AES32DSI : (bits 2 * regidx * regidx * regidx) -> instruction
+| SHA512SIG0L : (regidx * regidx * regidx) -> instruction
+| SHA512SIG0H : (regidx * regidx * regidx) -> instruction
+| SHA512SIG1L : (regidx * regidx * regidx) -> instruction
+| SHA512SIG1H : (regidx * regidx * regidx) -> instruction
+| SHA512SUM0R : (regidx * regidx * regidx) -> instruction
+| SHA512SUM1R : (regidx * regidx * regidx) -> instruction
+| AES64KS1I : (bits 4 * regidx * regidx) -> instruction
+| AES64KS2 : (regidx * regidx * regidx) -> instruction
+| AES64IM : (regidx * regidx) -> instruction
+| AES64ESM : (regidx * regidx * regidx) -> instruction
+| AES64ES : (regidx * regidx * regidx) -> instruction
+| AES64DSM : (regidx * regidx * regidx) -> instruction
+| AES64DS : (regidx * regidx * regidx) -> instruction
+| SHA512SIG0 : (regidx * regidx) -> instruction
+| SHA512SIG1 : (regidx * regidx) -> instruction
+| SHA512SUM0 : (regidx * regidx) -> instruction
+| SHA512SUM1 : (regidx * regidx) -> instruction
+| SM3P0 : (regidx * regidx) -> instruction
+| SM3P1 : (regidx * regidx) -> instruction
+| SM4ED : (bits 2 * regidx * regidx * regidx) -> instruction
+| SM4KS : (bits 2 * regidx * regidx * regidx) -> instruction
+| ZBKB_RTYPE : (regidx * regidx * regidx * brop_zbkb) -> instruction
+| ZBKB_PACKW : (regidx * regidx * regidx) -> instruction
+| ZIP : (regidx * regidx) -> instruction
+| UNZIP : (regidx * regidx) -> instruction
+| BREV8 : (regidx * regidx) -> instruction
+| XPERM8 : (regidx * regidx * regidx) -> instruction
+| XPERM4 : (regidx * regidx * regidx) -> instruction
+| VANDN_VV : (bits 1 * vregidx * vregidx * vregidx) -> instruction
+| VANDN_VX : (bits 1 * vregidx * regidx * vregidx) -> instruction
+| VBREV_V : (bits 1 * vregidx * vregidx) -> instruction
+| VBREV8_V : (bits 1 * vregidx * vregidx) -> instruction
+| VREV8_V : (bits 1 * vregidx * vregidx) -> instruction
+| VCLZ_V : (bits 1 * vregidx * vregidx) -> instruction
+| VCTZ_V : (bits 1 * vregidx * vregidx) -> instruction
+| VCPOP_V : (bits 1 * vregidx * vregidx) -> instruction
+| VROL_VV : (bits 1 * vregidx * vregidx * vregidx) -> instruction
+| VROL_VX : (bits 1 * vregidx * regidx * vregidx) -> instruction
+| VROR_VV : (bits 1 * vregidx * vregidx * vregidx) -> instruction
+| VROR_VX : (bits 1 * vregidx * regidx * vregidx) -> instruction
+| VROR_VI : (bits 1 * vregidx * bits 6 * vregidx) -> instruction
+| VWSLL_VV : (bits 1 * vregidx * vregidx * vregidx) -> instruction
+| VWSLL_VX : (bits 1 * vregidx * regidx * vregidx) -> instruction
+| VWSLL_VI : (bits 1 * vregidx * bits 5 * vregidx) -> instruction
+| VCLMUL_VV : (bits 1 * vregidx * vregidx * vregidx) -> instruction
+| VCLMUL_VX : (bits 1 * vregidx * regidx * vregidx) -> instruction
+| VCLMULH_VV : (bits 1 * vregidx * vregidx * vregidx) -> instruction
+| VCLMULH_VX : (bits 1 * vregidx * regidx * vregidx) -> instruction
+| VGHSH_VV : (vregidx * vregidx * vregidx) -> instruction
+| VGMUL_VV : (vregidx * vregidx) -> instruction
+| VAESDF : (zvk_vaesdf_funct6 * vregidx * vregidx) -> instruction
+| VAESDM : (zvk_vaesdm_funct6 * vregidx * vregidx) -> instruction
+| VAESEF : (zvk_vaesef_funct6 * vregidx * vregidx) -> instruction
+| VAESEM : (zvk_vaesem_funct6 * vregidx * vregidx) -> instruction
+| VAESKF1_VI : (vregidx * bits 5 * vregidx) -> instruction
+| VAESKF2_VI : (vregidx * bits 5 * vregidx) -> instruction
+| VAESZ_VS : (vregidx * vregidx) -> instruction
+| VSM4K_VI : (vregidx * bits 5 * vregidx) -> instruction
+| ZVKSM4RTYPE : (zvk_vsm4r_funct6 * vregidx * vregidx) -> instruction
+| VSHA2MS_VV : (vregidx * vregidx * vregidx) -> instruction
+| ZVKSHA2TYPE : (zvk_vsha2_funct6 * vregidx * vregidx * vregidx) -> instruction
+| VSM3ME_VV : (vregidx * vregidx * vregidx) -> instruction
+| VSM3C_VI : (vregidx * bits 5 * vregidx) -> instruction
+| ZVABD_VV : (zvabd_vabd_func6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| ZVABD_VX : (zvabd_vabd_func6 * bits 1 * vregidx * regidx * vregidx) -> instruction
+| ZVWABDA_VV : (zvabd_vwabda_func6 * bits 1 * vregidx * vregidx * vregidx) -> instruction
+| ZVWABDA_VX : (zvabd_vwabda_func6 * bits 1 * vregidx * regidx * vregidx) -> instruction
+| CSRReg : (csreg * regidx * regidx * csrop) -> instruction
+| CSRImm : (csreg * bits 5 * regidx * csrop) -> instruction
+| SINVAL_VMA : (regidx * regidx) -> instruction
+| SFENCE_W_INVAL : unit -> instruction
+| SFENCE_INVAL_IR : unit -> instruction
+| HINVAL_VVMA : (regidx * regidx) -> instruction
+| HINVAL_GVMA : (regidx * regidx) -> instruction
+| WRS : wrsop -> instruction
+| SSPUSH : regidx -> instruction
+| C_SSPUSH : unit -> instruction
+| SSPOPCHK : regidx -> instruction
+| C_SSPOPCHK : unit -> instruction
+| SSRDP : regidx -> instruction
+| SSAMOSWAP : (bool * bool * regidx * regidx * word_width * regidx) -> instruction
+| ZICOND_RTYPE : (regidx * regidx * regidx * zicondop) -> instruction
 | ZICBOM : (cbop_zicbom * regidx) -> instruction
-| ZICBOZ : regidx -> instruction.
+| BITYPE : (bits 13 * bits 5 * regidx * biop) -> instruction
+| ZICBOZ : regidx -> instruction
+| FENCEI : (bits 12 * regidx * regidx) -> instruction
+| ZILX_LOAD : (zilx_mode * regidx * regidx * bool * word_width * regidx) -> instruction
+| FCVT_BF16_S : (fregidx * rounding_mode * fregidx) -> instruction
+| FCVT_S_BF16 : (fregidx * rounding_mode * fregidx) -> instruction
+| VFNCVTBF16_F_F_W : (bits 1 * vregidx * vregidx) -> instruction
+| VFWCVTBF16_F_F_V : (bits 1 * vregidx * vregidx) -> instruction
+| VFWMACCBF16_VV : (bits 1 * vregidx * vregidx * vregidx) -> instruction
+| VFWMACCBF16_VF : (bits 1 * vregidx * fregidx * vregidx) -> instruction
+| ZIMOP_MOP_R : (bits 5 * regidx * regidx) -> instruction
+| ZIMOP_MOP_RR : (bits 3 * regidx * regidx * regidx) -> instruction
+| ZCMOP : bits 3 -> instruction.
 Arguments instruction : clear implicits.
 
 Definition sail_instruction_encode (x : instruction) := match x with
   | ILLEGAL x' => encode (0, encode x')
   | C_ILLEGAL x' => encode (1, encode x')
-  | LPAD x' => encode (2, encode x')
-  | UTYPE x' => encode (3, encode x')
-  | JAL x' => encode (4, encode x')
-  | JALR x' => encode (5, encode x')
-  | BTYPE x' => encode (6, encode x')
-  | ITYPE x' => encode (7, encode x')
-  | SHIFTIOP x' => encode (8, encode x')
-  | RTYPE x' => encode (9, encode x')
-  | LOAD x' => encode (10, encode x')
-  | STORE x' => encode (11, encode x')
-  | ADDIW x' => encode (12, encode x')
-  | RTYPEW x' => encode (13, encode x')
-  | SHIFTIWOP x' => encode (14, encode x')
-  | FENCE_TSO x' => encode (15, encode x')
-  | FENCE x' => encode (16, encode x')
-  | ECALL x' => encode (17, encode x')
-  | MRET x' => encode (18, encode x')
-  | SRET x' => encode (19, encode x')
-  | EBREAK x' => encode (20, encode x')
-  | WFI x' => encode (21, encode x')
-  | SFENCE_VMA x' => encode (22, encode x')
-  | AMO x' => encode (23, encode x')
-  | LOADRES x' => encode (24, encode x')
-  | STORECON x' => encode (25, encode x')
-  | HLVTYPE x' => encode (26, encode x')
-  | HSV x' => encode (27, encode x')
-  | HFENCE_VVMA x' => encode (28, encode x')
-  | HFENCE_GVMA x' => encode (29, encode x')
-  | LOAD_FP x' => encode (30, encode x')
-  | STORE_FP x' => encode (31, encode x')
-  | F_MADD_TYPE_S x' => encode (32, encode x')
-  | F_BIN_RM_TYPE_S x' => encode (33, encode x')
-  | F_UN_RM_FF_TYPE_S x' => encode (34, encode x')
-  | F_UN_RM_FX_TYPE_S x' => encode (35, encode x')
-  | F_UN_RM_XF_TYPE_S x' => encode (36, encode x')
-  | F_BIN_TYPE_F_S x' => encode (37, encode x')
-  | F_BIN_TYPE_X_S x' => encode (38, encode x')
-  | F_UN_TYPE_F_S x' => encode (39, encode x')
-  | F_UN_TYPE_X_S x' => encode (40, encode x')
-  | C_FLWSP x' => encode (41, encode x')
-  | C_FSWSP x' => encode (42, encode x')
-  | C_FLW x' => encode (43, encode x')
-  | C_FSW x' => encode (44, encode x')
-  | F_MADD_TYPE_D x' => encode (45, encode x')
-  | F_BIN_RM_TYPE_D x' => encode (46, encode x')
-  | F_UN_RM_FF_TYPE_D x' => encode (47, encode x')
-  | F_UN_RM_XF_TYPE_D x' => encode (48, encode x')
-  | F_UN_RM_FX_TYPE_D x' => encode (49, encode x')
-  | F_BIN_F_TYPE_D x' => encode (50, encode x')
-  | F_BIN_X_TYPE_D x' => encode (51, encode x')
-  | F_UN_X_TYPE_D x' => encode (52, encode x')
-  | F_UN_F_TYPE_D x' => encode (53, encode x')
-  | C_FLDSP x' => encode (54, encode x')
-  | C_FSDSP x' => encode (55, encode x')
-  | C_FLD x' => encode (56, encode x')
-  | C_FSD x' => encode (57, encode x')
-  | F_BIN_RM_TYPE_H x' => encode (58, encode x')
-  | F_MADD_TYPE_H x' => encode (59, encode x')
-  | F_BIN_F_TYPE_H x' => encode (60, encode x')
-  | F_BIN_X_TYPE_H x' => encode (61, encode x')
-  | F_UN_RM_FF_TYPE_H x' => encode (62, encode x')
-  | F_UN_RM_FX_TYPE_H x' => encode (63, encode x')
-  | F_UN_RM_XF_TYPE_H x' => encode (64, encode x')
-  | F_UN_F_TYPE_H x' => encode (65, encode x')
-  | F_UN_X_TYPE_H x' => encode (66, encode x')
-  | FLI_H x' => encode (67, encode x')
-  | FLI_S x' => encode (68, encode x')
-  | FLI_D x' => encode (69, encode x')
-  | FMINM_H x' => encode (70, encode x')
-  | FMAXM_H x' => encode (71, encode x')
-  | FMINM_S x' => encode (72, encode x')
-  | FMAXM_S x' => encode (73, encode x')
-  | FMINM_D x' => encode (74, encode x')
-  | FMAXM_D x' => encode (75, encode x')
-  | FROUND_H x' => encode (76, encode x')
-  | FROUNDNX_H x' => encode (77, encode x')
-  | FROUND_S x' => encode (78, encode x')
-  | FROUNDNX_S x' => encode (79, encode x')
-  | FROUND_D x' => encode (80, encode x')
-  | FROUNDNX_D x' => encode (81, encode x')
-  | FMVH_X_D x' => encode (82, encode x')
-  | FMVP_D_X x' => encode (83, encode x')
-  | FLEQ_H x' => encode (84, encode x')
-  | FLTQ_H x' => encode (85, encode x')
-  | FLEQ_S x' => encode (86, encode x')
-  | FLTQ_S x' => encode (87, encode x')
-  | FLEQ_D x' => encode (88, encode x')
-  | FLTQ_D x' => encode (89, encode x')
-  | FCVTMOD_W_D x' => encode (90, encode x')
-  | ZICBOM x' => encode (91, encode x')
-  | ZICBOZ x' => encode (92, encode x') end.
+  | ZICBOP x' => encode (2, encode x')
+  | NTL x' => encode (3, encode x')
+  | C_NTL x' => encode (4, encode x')
+  | PAUSE x' => encode (5, encode x')
+  | LPAD x' => encode (6, encode x')
+  | UTYPE x' => encode (7, encode x')
+  | JAL x' => encode (8, encode x')
+  | JALR x' => encode (9, encode x')
+  | BTYPE x' => encode (10, encode x')
+  | ITYPE x' => encode (11, encode x')
+  | SHIFTIOP x' => encode (12, encode x')
+  | RTYPE x' => encode (13, encode x')
+  | LOAD x' => encode (14, encode x')
+  | STORE x' => encode (15, encode x')
+  | ADDIW x' => encode (16, encode x')
+  | RTYPEW x' => encode (17, encode x')
+  | SHIFTIWOP x' => encode (18, encode x')
+  | FENCE_TSO x' => encode (19, encode x')
+  | FENCE x' => encode (20, encode x')
+  | ECALL x' => encode (21, encode x')
+  | MRET x' => encode (22, encode x')
+  | SRET x' => encode (23, encode x')
+  | EBREAK x' => encode (24, encode x')
+  | WFI x' => encode (25, encode x')
+  | SFENCE_VMA x' => encode (26, encode x')
+  | AMO x' => encode (27, encode x')
+  | LOADRES x' => encode (28, encode x')
+  | STORECON x' => encode (29, encode x')
+  | MUL x' => encode (30, encode x')
+  | DIV x' => encode (31, encode x')
+  | REM x' => encode (32, encode x')
+  | MULW x' => encode (33, encode x')
+  | DIVW x' => encode (34, encode x')
+  | REMW x' => encode (35, encode x')
+  | SLLIUW x' => encode (36, encode x')
+  | ZBA_RTYPEUW x' => encode (37, encode x')
+  | ZBA_RTYPE x' => encode (38, encode x')
+  | RORIW x' => encode (39, encode x')
+  | RORI x' => encode (40, encode x')
+  | ZBB_RTYPEW x' => encode (41, encode x')
+  | ZBB_RTYPE x' => encode (42, encode x')
+  | ZBB_EXTOP x' => encode (43, encode x')
+  | REV8 x' => encode (44, encode x')
+  | ORCB x' => encode (45, encode x')
+  | CPOP x' => encode (46, encode x')
+  | CPOPW x' => encode (47, encode x')
+  | CLZ x' => encode (48, encode x')
+  | CLZW x' => encode (49, encode x')
+  | CTZ x' => encode (50, encode x')
+  | CTZW x' => encode (51, encode x')
+  | CLMUL x' => encode (52, encode x')
+  | CLMULH x' => encode (53, encode x')
+  | CLMULR x' => encode (54, encode x')
+  | ZBS_IOP x' => encode (55, encode x')
+  | ZBS_RTYPE x' => encode (56, encode x')
+  | C_NOP x' => encode (57, encode x')
+  | C_ADDI4SPN x' => encode (58, encode x')
+  | C_LW x' => encode (59, encode x')
+  | C_LD x' => encode (60, encode x')
+  | C_SW x' => encode (61, encode x')
+  | C_SD x' => encode (62, encode x')
+  | C_ADDI x' => encode (63, encode x')
+  | C_JAL x' => encode (64, encode x')
+  | C_ADDIW x' => encode (65, encode x')
+  | C_LI x' => encode (66, encode x')
+  | C_ADDI16SP x' => encode (67, encode x')
+  | C_LUI x' => encode (68, encode x')
+  | C_SRLI x' => encode (69, encode x')
+  | C_SRAI x' => encode (70, encode x')
+  | C_ANDI x' => encode (71, encode x')
+  | C_SUB x' => encode (72, encode x')
+  | C_XOR x' => encode (73, encode x')
+  | C_OR x' => encode (74, encode x')
+  | C_AND x' => encode (75, encode x')
+  | C_SUBW x' => encode (76, encode x')
+  | C_ADDW x' => encode (77, encode x')
+  | C_J x' => encode (78, encode x')
+  | C_BEQZ x' => encode (79, encode x')
+  | C_BNEZ x' => encode (80, encode x')
+  | C_SLLI x' => encode (81, encode x')
+  | C_LWSP x' => encode (82, encode x')
+  | C_LDSP x' => encode (83, encode x')
+  | C_SWSP x' => encode (84, encode x')
+  | C_SDSP x' => encode (85, encode x')
+  | C_JR x' => encode (86, encode x')
+  | C_JALR x' => encode (87, encode x')
+  | C_MV x' => encode (88, encode x')
+  | C_EBREAK x' => encode (89, encode x')
+  | C_ADD x' => encode (90, encode x')
+  | C_LBU x' => encode (91, encode x')
+  | C_LHU x' => encode (92, encode x')
+  | C_LH x' => encode (93, encode x')
+  | C_SB x' => encode (94, encode x')
+  | C_SH x' => encode (95, encode x')
+  | C_ZEXT_B x' => encode (96, encode x')
+  | C_SEXT_B x' => encode (97, encode x')
+  | C_ZEXT_H x' => encode (98, encode x')
+  | C_SEXT_H x' => encode (99, encode x')
+  | C_ZEXT_W x' => encode (100, encode x')
+  | C_NOT x' => encode (101, encode x')
+  | C_MUL x' => encode (102, encode x')
+  | HLVTYPE x' => encode (103, encode x')
+  | HSV x' => encode (104, encode x')
+  | HFENCE_VVMA x' => encode (105, encode x')
+  | HFENCE_GVMA x' => encode (106, encode x')
+  | LOAD_FP x' => encode (107, encode x')
+  | STORE_FP x' => encode (108, encode x')
+  | F_MADD_TYPE_S x' => encode (109, encode x')
+  | F_BIN_RM_TYPE_S x' => encode (110, encode x')
+  | F_UN_RM_FF_TYPE_S x' => encode (111, encode x')
+  | F_UN_RM_FX_TYPE_S x' => encode (112, encode x')
+  | F_UN_RM_XF_TYPE_S x' => encode (113, encode x')
+  | F_BIN_TYPE_F_S x' => encode (114, encode x')
+  | F_BIN_TYPE_X_S x' => encode (115, encode x')
+  | F_UN_TYPE_F_S x' => encode (116, encode x')
+  | F_UN_TYPE_X_S x' => encode (117, encode x')
+  | C_FLWSP x' => encode (118, encode x')
+  | C_FSWSP x' => encode (119, encode x')
+  | C_FLW x' => encode (120, encode x')
+  | C_FSW x' => encode (121, encode x')
+  | F_MADD_TYPE_D x' => encode (122, encode x')
+  | F_BIN_RM_TYPE_D x' => encode (123, encode x')
+  | F_UN_RM_FF_TYPE_D x' => encode (124, encode x')
+  | F_UN_RM_XF_TYPE_D x' => encode (125, encode x')
+  | F_UN_RM_FX_TYPE_D x' => encode (126, encode x')
+  | F_BIN_F_TYPE_D x' => encode (127, encode x')
+  | F_BIN_X_TYPE_D x' => encode (128, encode x')
+  | F_UN_X_TYPE_D x' => encode (129, encode x')
+  | F_UN_F_TYPE_D x' => encode (130, encode x')
+  | C_FLDSP x' => encode (131, encode x')
+  | C_FSDSP x' => encode (132, encode x')
+  | C_FLD x' => encode (133, encode x')
+  | C_FSD x' => encode (134, encode x')
+  | F_BIN_RM_TYPE_H x' => encode (135, encode x')
+  | F_MADD_TYPE_H x' => encode (136, encode x')
+  | F_BIN_F_TYPE_H x' => encode (137, encode x')
+  | F_BIN_X_TYPE_H x' => encode (138, encode x')
+  | F_UN_RM_FF_TYPE_H x' => encode (139, encode x')
+  | F_UN_RM_FX_TYPE_H x' => encode (140, encode x')
+  | F_UN_RM_XF_TYPE_H x' => encode (141, encode x')
+  | F_UN_F_TYPE_H x' => encode (142, encode x')
+  | F_UN_X_TYPE_H x' => encode (143, encode x')
+  | FLI_H x' => encode (144, encode x')
+  | FLI_S x' => encode (145, encode x')
+  | FLI_D x' => encode (146, encode x')
+  | FMINM_H x' => encode (147, encode x')
+  | FMAXM_H x' => encode (148, encode x')
+  | FMINM_S x' => encode (149, encode x')
+  | FMAXM_S x' => encode (150, encode x')
+  | FMINM_D x' => encode (151, encode x')
+  | FMAXM_D x' => encode (152, encode x')
+  | FROUND_H x' => encode (153, encode x')
+  | FROUNDNX_H x' => encode (154, encode x')
+  | FROUND_S x' => encode (155, encode x')
+  | FROUNDNX_S x' => encode (156, encode x')
+  | FROUND_D x' => encode (157, encode x')
+  | FROUNDNX_D x' => encode (158, encode x')
+  | FMVH_X_D x' => encode (159, encode x')
+  | FMVP_D_X x' => encode (160, encode x')
+  | FLEQ_H x' => encode (161, encode x')
+  | FLTQ_H x' => encode (162, encode x')
+  | FLEQ_S x' => encode (163, encode x')
+  | FLTQ_S x' => encode (164, encode x')
+  | FLEQ_D x' => encode (165, encode x')
+  | FLTQ_D x' => encode (166, encode x')
+  | FCVTMOD_W_D x' => encode (167, encode x')
+  | VSETVLI x' => encode (168, encode x')
+  | VSETVL x' => encode (169, encode x')
+  | VSETIVLI x' => encode (170, encode x')
+  | VVTYPE x' => encode (171, encode x')
+  | NVSTYPE x' => encode (172, encode x')
+  | NVTYPE x' => encode (173, encode x')
+  | MASKTYPEV x' => encode (174, encode x')
+  | MOVETYPEV x' => encode (175, encode x')
+  | VXTYPE x' => encode (176, encode x')
+  | NXSTYPE x' => encode (177, encode x')
+  | NXTYPE x' => encode (178, encode x')
+  | VXSG x' => encode (179, encode x')
+  | MASKTYPEX x' => encode (180, encode x')
+  | MOVETYPEX x' => encode (181, encode x')
+  | VITYPE x' => encode (182, encode x')
+  | NISTYPE x' => encode (183, encode x')
+  | NITYPE x' => encode (184, encode x')
+  | VISG x' => encode (185, encode x')
+  | MASKTYPEI x' => encode (186, encode x')
+  | MOVETYPEI x' => encode (187, encode x')
+  | VMVRTYPE x' => encode (188, encode x')
+  | MVVTYPE x' => encode (189, encode x')
+  | MVVMATYPE x' => encode (190, encode x')
+  | WVVTYPE x' => encode (191, encode x')
+  | WVTYPE x' => encode (192, encode x')
+  | WMVVTYPE x' => encode (193, encode x')
+  | VEXTTYPE x' => encode (194, encode x')
+  | VMVXS x' => encode (195, encode x')
+  | MVVCOMPRESS x' => encode (196, encode x')
+  | MVXTYPE x' => encode (197, encode x')
+  | MVXMATYPE x' => encode (198, encode x')
+  | WVXTYPE x' => encode (199, encode x')
+  | WXTYPE x' => encode (200, encode x')
+  | WMVXTYPE x' => encode (201, encode x')
+  | VMVSX x' => encode (202, encode x')
+  | FVVTYPE x' => encode (203, encode x')
+  | FVVMATYPE x' => encode (204, encode x')
+  | FWVVTYPE x' => encode (205, encode x')
+  | FWVVMATYPE x' => encode (206, encode x')
+  | FWVTYPE x' => encode (207, encode x')
+  | VFUNARY0 x' => encode (208, encode x')
+  | VFWUNARY0 x' => encode (209, encode x')
+  | VFNUNARY0 x' => encode (210, encode x')
+  | VFUNARY1 x' => encode (211, encode x')
+  | VFMVFS x' => encode (212, encode x')
+  | FVFTYPE x' => encode (213, encode x')
+  | FVFMATYPE x' => encode (214, encode x')
+  | FWVFTYPE x' => encode (215, encode x')
+  | FWVFMATYPE x' => encode (216, encode x')
+  | FWFTYPE x' => encode (217, encode x')
+  | VFMERGE x' => encode (218, encode x')
+  | VFMV x' => encode (219, encode x')
+  | VFMVSF x' => encode (220, encode x')
+  | VLSEGTYPE x' => encode (221, encode x')
+  | VLSEGFFTYPE x' => encode (222, encode x')
+  | VSSEGTYPE x' => encode (223, encode x')
+  | VLSSEGTYPE x' => encode (224, encode x')
+  | VSSSEGTYPE x' => encode (225, encode x')
+  | VLXSEGTYPE x' => encode (226, encode x')
+  | VSXSEGTYPE x' => encode (227, encode x')
+  | VLRETYPE x' => encode (228, encode x')
+  | VSRETYPE x' => encode (229, encode x')
+  | VMTYPE x' => encode (230, encode x')
+  | MMTYPE x' => encode (231, encode x')
+  | VCPOP_M x' => encode (232, encode x')
+  | VFIRST_M x' => encode (233, encode x')
+  | VMSBF_M x' => encode (234, encode x')
+  | VMSIF_M x' => encode (235, encode x')
+  | VMSOF_M x' => encode (236, encode x')
+  | VIOTA_M x' => encode (237, encode x')
+  | VID_V x' => encode (238, encode x')
+  | VVMTYPE x' => encode (239, encode x')
+  | VVMCTYPE x' => encode (240, encode x')
+  | VVMSTYPE x' => encode (241, encode x')
+  | VVCMPTYPE x' => encode (242, encode x')
+  | VXMTYPE x' => encode (243, encode x')
+  | VXMCTYPE x' => encode (244, encode x')
+  | VXMSTYPE x' => encode (245, encode x')
+  | VXCMPTYPE x' => encode (246, encode x')
+  | VIMTYPE x' => encode (247, encode x')
+  | VIMCTYPE x' => encode (248, encode x')
+  | VIMSTYPE x' => encode (249, encode x')
+  | VICMPTYPE x' => encode (250, encode x')
+  | FVVMTYPE x' => encode (251, encode x')
+  | FVFMTYPE x' => encode (252, encode x')
+  | RIVVTYPE x' => encode (253, encode x')
+  | RMVVTYPE x' => encode (254, encode x')
+  | RFVVTYPE x' => encode (255, encode x')
+  | RFWVVTYPE x' => encode (256, encode x')
+  | SHA256SIG0 x' => encode (257, encode x')
+  | SHA256SIG1 x' => encode (258, encode x')
+  | SHA256SUM0 x' => encode (259, encode x')
+  | SHA256SUM1 x' => encode (260, encode x')
+  | AES32ESMI x' => encode (261, encode x')
+  | AES32ESI x' => encode (262, encode x')
+  | AES32DSMI x' => encode (263, encode x')
+  | AES32DSI x' => encode (264, encode x')
+  | SHA512SIG0L x' => encode (265, encode x')
+  | SHA512SIG0H x' => encode (266, encode x')
+  | SHA512SIG1L x' => encode (267, encode x')
+  | SHA512SIG1H x' => encode (268, encode x')
+  | SHA512SUM0R x' => encode (269, encode x')
+  | SHA512SUM1R x' => encode (270, encode x')
+  | AES64KS1I x' => encode (271, encode x')
+  | AES64KS2 x' => encode (272, encode x')
+  | AES64IM x' => encode (273, encode x')
+  | AES64ESM x' => encode (274, encode x')
+  | AES64ES x' => encode (275, encode x')
+  | AES64DSM x' => encode (276, encode x')
+  | AES64DS x' => encode (277, encode x')
+  | SHA512SIG0 x' => encode (278, encode x')
+  | SHA512SIG1 x' => encode (279, encode x')
+  | SHA512SUM0 x' => encode (280, encode x')
+  | SHA512SUM1 x' => encode (281, encode x')
+  | SM3P0 x' => encode (282, encode x')
+  | SM3P1 x' => encode (283, encode x')
+  | SM4ED x' => encode (284, encode x')
+  | SM4KS x' => encode (285, encode x')
+  | ZBKB_RTYPE x' => encode (286, encode x')
+  | ZBKB_PACKW x' => encode (287, encode x')
+  | ZIP x' => encode (288, encode x')
+  | UNZIP x' => encode (289, encode x')
+  | BREV8 x' => encode (290, encode x')
+  | XPERM8 x' => encode (291, encode x')
+  | XPERM4 x' => encode (292, encode x')
+  | VANDN_VV x' => encode (293, encode x')
+  | VANDN_VX x' => encode (294, encode x')
+  | VBREV_V x' => encode (295, encode x')
+  | VBREV8_V x' => encode (296, encode x')
+  | VREV8_V x' => encode (297, encode x')
+  | VCLZ_V x' => encode (298, encode x')
+  | VCTZ_V x' => encode (299, encode x')
+  | VCPOP_V x' => encode (300, encode x')
+  | VROL_VV x' => encode (301, encode x')
+  | VROL_VX x' => encode (302, encode x')
+  | VROR_VV x' => encode (303, encode x')
+  | VROR_VX x' => encode (304, encode x')
+  | VROR_VI x' => encode (305, encode x')
+  | VWSLL_VV x' => encode (306, encode x')
+  | VWSLL_VX x' => encode (307, encode x')
+  | VWSLL_VI x' => encode (308, encode x')
+  | VCLMUL_VV x' => encode (309, encode x')
+  | VCLMUL_VX x' => encode (310, encode x')
+  | VCLMULH_VV x' => encode (311, encode x')
+  | VCLMULH_VX x' => encode (312, encode x')
+  | VGHSH_VV x' => encode (313, encode x')
+  | VGMUL_VV x' => encode (314, encode x')
+  | VAESDF x' => encode (315, encode x')
+  | VAESDM x' => encode (316, encode x')
+  | VAESEF x' => encode (317, encode x')
+  | VAESEM x' => encode (318, encode x')
+  | VAESKF1_VI x' => encode (319, encode x')
+  | VAESKF2_VI x' => encode (320, encode x')
+  | VAESZ_VS x' => encode (321, encode x')
+  | VSM4K_VI x' => encode (322, encode x')
+  | ZVKSM4RTYPE x' => encode (323, encode x')
+  | VSHA2MS_VV x' => encode (324, encode x')
+  | ZVKSHA2TYPE x' => encode (325, encode x')
+  | VSM3ME_VV x' => encode (326, encode x')
+  | VSM3C_VI x' => encode (327, encode x')
+  | ZVABD_VV x' => encode (328, encode x')
+  | ZVABD_VX x' => encode (329, encode x')
+  | ZVWABDA_VV x' => encode (330, encode x')
+  | ZVWABDA_VX x' => encode (331, encode x')
+  | CSRReg x' => encode (332, encode x')
+  | CSRImm x' => encode (333, encode x')
+  | SINVAL_VMA x' => encode (334, encode x')
+  | SFENCE_W_INVAL x' => encode (335, encode x')
+  | SFENCE_INVAL_IR x' => encode (336, encode x')
+  | HINVAL_VVMA x' => encode (337, encode x')
+  | HINVAL_GVMA x' => encode (338, encode x')
+  | WRS x' => encode (339, encode x')
+  | SSPUSH x' => encode (340, encode x')
+  | C_SSPUSH x' => encode (341, encode x')
+  | SSPOPCHK x' => encode (342, encode x')
+  | C_SSPOPCHK x' => encode (343, encode x')
+  | SSRDP x' => encode (344, encode x')
+  | SSAMOSWAP x' => encode (345, encode x')
+  | ZICOND_RTYPE x' => encode (346, encode x')
+  | ZICBOM x' => encode (347, encode x')
+  | BITYPE x' => encode (348, encode x')
+  | ZICBOZ x' => encode (349, encode x')
+  | FENCEI x' => encode (350, encode x')
+  | ZILX_LOAD x' => encode (351, encode x')
+  | FCVT_BF16_S x' => encode (352, encode x')
+  | FCVT_S_BF16 x' => encode (353, encode x')
+  | VFNCVTBF16_F_F_W x' => encode (354, encode x')
+  | VFWCVTBF16_F_F_V x' => encode (355, encode x')
+  | VFWMACCBF16_VV x' => encode (356, encode x')
+  | VFWMACCBF16_VF x' => encode (357, encode x')
+  | ZIMOP_MOP_R x' => encode (358, encode x')
+  | ZIMOP_MOP_RR x' => encode (359, encode x')
+  | ZCMOP x' => encode (360, encode x') end.
 Definition sail_instruction_decode x : option instruction := match decode x with
   | Some (0, x') => ILLEGAL <$> decode x'
   | Some (1, x') => C_ILLEGAL <$> decode x'
-  | Some (2, x') => LPAD <$> decode x'
-  | Some (3, x') => UTYPE <$> decode x'
-  | Some (4, x') => JAL <$> decode x'
-  | Some (5, x') => JALR <$> decode x'
-  | Some (6, x') => BTYPE <$> decode x'
-  | Some (7, x') => ITYPE <$> decode x'
-  | Some (8, x') => SHIFTIOP <$> decode x'
-  | Some (9, x') => RTYPE <$> decode x'
-  | Some (10, x') => LOAD <$> decode x'
-  | Some (11, x') => STORE <$> decode x'
-  | Some (12, x') => ADDIW <$> decode x'
-  | Some (13, x') => RTYPEW <$> decode x'
-  | Some (14, x') => SHIFTIWOP <$> decode x'
-  | Some (15, x') => FENCE_TSO <$> decode x'
-  | Some (16, x') => FENCE <$> decode x'
-  | Some (17, x') => ECALL <$> decode x'
-  | Some (18, x') => MRET <$> decode x'
-  | Some (19, x') => SRET <$> decode x'
-  | Some (20, x') => EBREAK <$> decode x'
-  | Some (21, x') => WFI <$> decode x'
-  | Some (22, x') => SFENCE_VMA <$> decode x'
-  | Some (23, x') => AMO <$> decode x'
-  | Some (24, x') => LOADRES <$> decode x'
-  | Some (25, x') => STORECON <$> decode x'
-  | Some (26, x') => HLVTYPE <$> decode x'
-  | Some (27, x') => HSV <$> decode x'
-  | Some (28, x') => HFENCE_VVMA <$> decode x'
-  | Some (29, x') => HFENCE_GVMA <$> decode x'
-  | Some (30, x') => LOAD_FP <$> decode x'
-  | Some (31, x') => STORE_FP <$> decode x'
-  | Some (32, x') => F_MADD_TYPE_S <$> decode x'
-  | Some (33, x') => F_BIN_RM_TYPE_S <$> decode x'
-  | Some (34, x') => F_UN_RM_FF_TYPE_S <$> decode x'
-  | Some (35, x') => F_UN_RM_FX_TYPE_S <$> decode x'
-  | Some (36, x') => F_UN_RM_XF_TYPE_S <$> decode x'
-  | Some (37, x') => F_BIN_TYPE_F_S <$> decode x'
-  | Some (38, x') => F_BIN_TYPE_X_S <$> decode x'
-  | Some (39, x') => F_UN_TYPE_F_S <$> decode x'
-  | Some (40, x') => F_UN_TYPE_X_S <$> decode x'
-  | Some (41, x') => C_FLWSP <$> decode x'
-  | Some (42, x') => C_FSWSP <$> decode x'
-  | Some (43, x') => C_FLW <$> decode x'
-  | Some (44, x') => C_FSW <$> decode x'
-  | Some (45, x') => F_MADD_TYPE_D <$> decode x'
-  | Some (46, x') => F_BIN_RM_TYPE_D <$> decode x'
-  | Some (47, x') => F_UN_RM_FF_TYPE_D <$> decode x'
-  | Some (48, x') => F_UN_RM_XF_TYPE_D <$> decode x'
-  | Some (49, x') => F_UN_RM_FX_TYPE_D <$> decode x'
-  | Some (50, x') => F_BIN_F_TYPE_D <$> decode x'
-  | Some (51, x') => F_BIN_X_TYPE_D <$> decode x'
-  | Some (52, x') => F_UN_X_TYPE_D <$> decode x'
-  | Some (53, x') => F_UN_F_TYPE_D <$> decode x'
-  | Some (54, x') => C_FLDSP <$> decode x'
-  | Some (55, x') => C_FSDSP <$> decode x'
-  | Some (56, x') => C_FLD <$> decode x'
-  | Some (57, x') => C_FSD <$> decode x'
-  | Some (58, x') => F_BIN_RM_TYPE_H <$> decode x'
-  | Some (59, x') => F_MADD_TYPE_H <$> decode x'
-  | Some (60, x') => F_BIN_F_TYPE_H <$> decode x'
-  | Some (61, x') => F_BIN_X_TYPE_H <$> decode x'
-  | Some (62, x') => F_UN_RM_FF_TYPE_H <$> decode x'
-  | Some (63, x') => F_UN_RM_FX_TYPE_H <$> decode x'
-  | Some (64, x') => F_UN_RM_XF_TYPE_H <$> decode x'
-  | Some (65, x') => F_UN_F_TYPE_H <$> decode x'
-  | Some (66, x') => F_UN_X_TYPE_H <$> decode x'
-  | Some (67, x') => FLI_H <$> decode x'
-  | Some (68, x') => FLI_S <$> decode x'
-  | Some (69, x') => FLI_D <$> decode x'
-  | Some (70, x') => FMINM_H <$> decode x'
-  | Some (71, x') => FMAXM_H <$> decode x'
-  | Some (72, x') => FMINM_S <$> decode x'
-  | Some (73, x') => FMAXM_S <$> decode x'
-  | Some (74, x') => FMINM_D <$> decode x'
-  | Some (75, x') => FMAXM_D <$> decode x'
-  | Some (76, x') => FROUND_H <$> decode x'
-  | Some (77, x') => FROUNDNX_H <$> decode x'
-  | Some (78, x') => FROUND_S <$> decode x'
-  | Some (79, x') => FROUNDNX_S <$> decode x'
-  | Some (80, x') => FROUND_D <$> decode x'
-  | Some (81, x') => FROUNDNX_D <$> decode x'
-  | Some (82, x') => FMVH_X_D <$> decode x'
-  | Some (83, x') => FMVP_D_X <$> decode x'
-  | Some (84, x') => FLEQ_H <$> decode x'
-  | Some (85, x') => FLTQ_H <$> decode x'
-  | Some (86, x') => FLEQ_S <$> decode x'
-  | Some (87, x') => FLTQ_S <$> decode x'
-  | Some (88, x') => FLEQ_D <$> decode x'
-  | Some (89, x') => FLTQ_D <$> decode x'
-  | Some (90, x') => FCVTMOD_W_D <$> decode x'
-  | Some (91, x') => ZICBOM <$> decode x'
-  | Some (92, x') => ZICBOZ <$> decode x'
+  | Some (2, x') => ZICBOP <$> decode x'
+  | Some (3, x') => NTL <$> decode x'
+  | Some (4, x') => C_NTL <$> decode x'
+  | Some (5, x') => PAUSE <$> decode x'
+  | Some (6, x') => LPAD <$> decode x'
+  | Some (7, x') => UTYPE <$> decode x'
+  | Some (8, x') => JAL <$> decode x'
+  | Some (9, x') => JALR <$> decode x'
+  | Some (10, x') => BTYPE <$> decode x'
+  | Some (11, x') => ITYPE <$> decode x'
+  | Some (12, x') => SHIFTIOP <$> decode x'
+  | Some (13, x') => RTYPE <$> decode x'
+  | Some (14, x') => LOAD <$> decode x'
+  | Some (15, x') => STORE <$> decode x'
+  | Some (16, x') => ADDIW <$> decode x'
+  | Some (17, x') => RTYPEW <$> decode x'
+  | Some (18, x') => SHIFTIWOP <$> decode x'
+  | Some (19, x') => FENCE_TSO <$> decode x'
+  | Some (20, x') => FENCE <$> decode x'
+  | Some (21, x') => ECALL <$> decode x'
+  | Some (22, x') => MRET <$> decode x'
+  | Some (23, x') => SRET <$> decode x'
+  | Some (24, x') => EBREAK <$> decode x'
+  | Some (25, x') => WFI <$> decode x'
+  | Some (26, x') => SFENCE_VMA <$> decode x'
+  | Some (27, x') => AMO <$> decode x'
+  | Some (28, x') => LOADRES <$> decode x'
+  | Some (29, x') => STORECON <$> decode x'
+  | Some (30, x') => MUL <$> decode x'
+  | Some (31, x') => DIV <$> decode x'
+  | Some (32, x') => REM <$> decode x'
+  | Some (33, x') => MULW <$> decode x'
+  | Some (34, x') => DIVW <$> decode x'
+  | Some (35, x') => REMW <$> decode x'
+  | Some (36, x') => SLLIUW <$> decode x'
+  | Some (37, x') => ZBA_RTYPEUW <$> decode x'
+  | Some (38, x') => ZBA_RTYPE <$> decode x'
+  | Some (39, x') => RORIW <$> decode x'
+  | Some (40, x') => RORI <$> decode x'
+  | Some (41, x') => ZBB_RTYPEW <$> decode x'
+  | Some (42, x') => ZBB_RTYPE <$> decode x'
+  | Some (43, x') => ZBB_EXTOP <$> decode x'
+  | Some (44, x') => REV8 <$> decode x'
+  | Some (45, x') => ORCB <$> decode x'
+  | Some (46, x') => CPOP <$> decode x'
+  | Some (47, x') => CPOPW <$> decode x'
+  | Some (48, x') => CLZ <$> decode x'
+  | Some (49, x') => CLZW <$> decode x'
+  | Some (50, x') => CTZ <$> decode x'
+  | Some (51, x') => CTZW <$> decode x'
+  | Some (52, x') => CLMUL <$> decode x'
+  | Some (53, x') => CLMULH <$> decode x'
+  | Some (54, x') => CLMULR <$> decode x'
+  | Some (55, x') => ZBS_IOP <$> decode x'
+  | Some (56, x') => ZBS_RTYPE <$> decode x'
+  | Some (57, x') => C_NOP <$> decode x'
+  | Some (58, x') => C_ADDI4SPN <$> decode x'
+  | Some (59, x') => C_LW <$> decode x'
+  | Some (60, x') => C_LD <$> decode x'
+  | Some (61, x') => C_SW <$> decode x'
+  | Some (62, x') => C_SD <$> decode x'
+  | Some (63, x') => C_ADDI <$> decode x'
+  | Some (64, x') => C_JAL <$> decode x'
+  | Some (65, x') => C_ADDIW <$> decode x'
+  | Some (66, x') => C_LI <$> decode x'
+  | Some (67, x') => C_ADDI16SP <$> decode x'
+  | Some (68, x') => C_LUI <$> decode x'
+  | Some (69, x') => C_SRLI <$> decode x'
+  | Some (70, x') => C_SRAI <$> decode x'
+  | Some (71, x') => C_ANDI <$> decode x'
+  | Some (72, x') => C_SUB <$> decode x'
+  | Some (73, x') => C_XOR <$> decode x'
+  | Some (74, x') => C_OR <$> decode x'
+  | Some (75, x') => C_AND <$> decode x'
+  | Some (76, x') => C_SUBW <$> decode x'
+  | Some (77, x') => C_ADDW <$> decode x'
+  | Some (78, x') => C_J <$> decode x'
+  | Some (79, x') => C_BEQZ <$> decode x'
+  | Some (80, x') => C_BNEZ <$> decode x'
+  | Some (81, x') => C_SLLI <$> decode x'
+  | Some (82, x') => C_LWSP <$> decode x'
+  | Some (83, x') => C_LDSP <$> decode x'
+  | Some (84, x') => C_SWSP <$> decode x'
+  | Some (85, x') => C_SDSP <$> decode x'
+  | Some (86, x') => C_JR <$> decode x'
+  | Some (87, x') => C_JALR <$> decode x'
+  | Some (88, x') => C_MV <$> decode x'
+  | Some (89, x') => C_EBREAK <$> decode x'
+  | Some (90, x') => C_ADD <$> decode x'
+  | Some (91, x') => C_LBU <$> decode x'
+  | Some (92, x') => C_LHU <$> decode x'
+  | Some (93, x') => C_LH <$> decode x'
+  | Some (94, x') => C_SB <$> decode x'
+  | Some (95, x') => C_SH <$> decode x'
+  | Some (96, x') => C_ZEXT_B <$> decode x'
+  | Some (97, x') => C_SEXT_B <$> decode x'
+  | Some (98, x') => C_ZEXT_H <$> decode x'
+  | Some (99, x') => C_SEXT_H <$> decode x'
+  | Some (100, x') => C_ZEXT_W <$> decode x'
+  | Some (101, x') => C_NOT <$> decode x'
+  | Some (102, x') => C_MUL <$> decode x'
+  | Some (103, x') => HLVTYPE <$> decode x'
+  | Some (104, x') => HSV <$> decode x'
+  | Some (105, x') => HFENCE_VVMA <$> decode x'
+  | Some (106, x') => HFENCE_GVMA <$> decode x'
+  | Some (107, x') => LOAD_FP <$> decode x'
+  | Some (108, x') => STORE_FP <$> decode x'
+  | Some (109, x') => F_MADD_TYPE_S <$> decode x'
+  | Some (110, x') => F_BIN_RM_TYPE_S <$> decode x'
+  | Some (111, x') => F_UN_RM_FF_TYPE_S <$> decode x'
+  | Some (112, x') => F_UN_RM_FX_TYPE_S <$> decode x'
+  | Some (113, x') => F_UN_RM_XF_TYPE_S <$> decode x'
+  | Some (114, x') => F_BIN_TYPE_F_S <$> decode x'
+  | Some (115, x') => F_BIN_TYPE_X_S <$> decode x'
+  | Some (116, x') => F_UN_TYPE_F_S <$> decode x'
+  | Some (117, x') => F_UN_TYPE_X_S <$> decode x'
+  | Some (118, x') => C_FLWSP <$> decode x'
+  | Some (119, x') => C_FSWSP <$> decode x'
+  | Some (120, x') => C_FLW <$> decode x'
+  | Some (121, x') => C_FSW <$> decode x'
+  | Some (122, x') => F_MADD_TYPE_D <$> decode x'
+  | Some (123, x') => F_BIN_RM_TYPE_D <$> decode x'
+  | Some (124, x') => F_UN_RM_FF_TYPE_D <$> decode x'
+  | Some (125, x') => F_UN_RM_XF_TYPE_D <$> decode x'
+  | Some (126, x') => F_UN_RM_FX_TYPE_D <$> decode x'
+  | Some (127, x') => F_BIN_F_TYPE_D <$> decode x'
+  | Some (128, x') => F_BIN_X_TYPE_D <$> decode x'
+  | Some (129, x') => F_UN_X_TYPE_D <$> decode x'
+  | Some (130, x') => F_UN_F_TYPE_D <$> decode x'
+  | Some (131, x') => C_FLDSP <$> decode x'
+  | Some (132, x') => C_FSDSP <$> decode x'
+  | Some (133, x') => C_FLD <$> decode x'
+  | Some (134, x') => C_FSD <$> decode x'
+  | Some (135, x') => F_BIN_RM_TYPE_H <$> decode x'
+  | Some (136, x') => F_MADD_TYPE_H <$> decode x'
+  | Some (137, x') => F_BIN_F_TYPE_H <$> decode x'
+  | Some (138, x') => F_BIN_X_TYPE_H <$> decode x'
+  | Some (139, x') => F_UN_RM_FF_TYPE_H <$> decode x'
+  | Some (140, x') => F_UN_RM_FX_TYPE_H <$> decode x'
+  | Some (141, x') => F_UN_RM_XF_TYPE_H <$> decode x'
+  | Some (142, x') => F_UN_F_TYPE_H <$> decode x'
+  | Some (143, x') => F_UN_X_TYPE_H <$> decode x'
+  | Some (144, x') => FLI_H <$> decode x'
+  | Some (145, x') => FLI_S <$> decode x'
+  | Some (146, x') => FLI_D <$> decode x'
+  | Some (147, x') => FMINM_H <$> decode x'
+  | Some (148, x') => FMAXM_H <$> decode x'
+  | Some (149, x') => FMINM_S <$> decode x'
+  | Some (150, x') => FMAXM_S <$> decode x'
+  | Some (151, x') => FMINM_D <$> decode x'
+  | Some (152, x') => FMAXM_D <$> decode x'
+  | Some (153, x') => FROUND_H <$> decode x'
+  | Some (154, x') => FROUNDNX_H <$> decode x'
+  | Some (155, x') => FROUND_S <$> decode x'
+  | Some (156, x') => FROUNDNX_S <$> decode x'
+  | Some (157, x') => FROUND_D <$> decode x'
+  | Some (158, x') => FROUNDNX_D <$> decode x'
+  | Some (159, x') => FMVH_X_D <$> decode x'
+  | Some (160, x') => FMVP_D_X <$> decode x'
+  | Some (161, x') => FLEQ_H <$> decode x'
+  | Some (162, x') => FLTQ_H <$> decode x'
+  | Some (163, x') => FLEQ_S <$> decode x'
+  | Some (164, x') => FLTQ_S <$> decode x'
+  | Some (165, x') => FLEQ_D <$> decode x'
+  | Some (166, x') => FLTQ_D <$> decode x'
+  | Some (167, x') => FCVTMOD_W_D <$> decode x'
+  | Some (168, x') => VSETVLI <$> decode x'
+  | Some (169, x') => VSETVL <$> decode x'
+  | Some (170, x') => VSETIVLI <$> decode x'
+  | Some (171, x') => VVTYPE <$> decode x'
+  | Some (172, x') => NVSTYPE <$> decode x'
+  | Some (173, x') => NVTYPE <$> decode x'
+  | Some (174, x') => MASKTYPEV <$> decode x'
+  | Some (175, x') => MOVETYPEV <$> decode x'
+  | Some (176, x') => VXTYPE <$> decode x'
+  | Some (177, x') => NXSTYPE <$> decode x'
+  | Some (178, x') => NXTYPE <$> decode x'
+  | Some (179, x') => VXSG <$> decode x'
+  | Some (180, x') => MASKTYPEX <$> decode x'
+  | Some (181, x') => MOVETYPEX <$> decode x'
+  | Some (182, x') => VITYPE <$> decode x'
+  | Some (183, x') => NISTYPE <$> decode x'
+  | Some (184, x') => NITYPE <$> decode x'
+  | Some (185, x') => VISG <$> decode x'
+  | Some (186, x') => MASKTYPEI <$> decode x'
+  | Some (187, x') => MOVETYPEI <$> decode x'
+  | Some (188, x') => VMVRTYPE <$> decode x'
+  | Some (189, x') => MVVTYPE <$> decode x'
+  | Some (190, x') => MVVMATYPE <$> decode x'
+  | Some (191, x') => WVVTYPE <$> decode x'
+  | Some (192, x') => WVTYPE <$> decode x'
+  | Some (193, x') => WMVVTYPE <$> decode x'
+  | Some (194, x') => VEXTTYPE <$> decode x'
+  | Some (195, x') => VMVXS <$> decode x'
+  | Some (196, x') => MVVCOMPRESS <$> decode x'
+  | Some (197, x') => MVXTYPE <$> decode x'
+  | Some (198, x') => MVXMATYPE <$> decode x'
+  | Some (199, x') => WVXTYPE <$> decode x'
+  | Some (200, x') => WXTYPE <$> decode x'
+  | Some (201, x') => WMVXTYPE <$> decode x'
+  | Some (202, x') => VMVSX <$> decode x'
+  | Some (203, x') => FVVTYPE <$> decode x'
+  | Some (204, x') => FVVMATYPE <$> decode x'
+  | Some (205, x') => FWVVTYPE <$> decode x'
+  | Some (206, x') => FWVVMATYPE <$> decode x'
+  | Some (207, x') => FWVTYPE <$> decode x'
+  | Some (208, x') => VFUNARY0 <$> decode x'
+  | Some (209, x') => VFWUNARY0 <$> decode x'
+  | Some (210, x') => VFNUNARY0 <$> decode x'
+  | Some (211, x') => VFUNARY1 <$> decode x'
+  | Some (212, x') => VFMVFS <$> decode x'
+  | Some (213, x') => FVFTYPE <$> decode x'
+  | Some (214, x') => FVFMATYPE <$> decode x'
+  | Some (215, x') => FWVFTYPE <$> decode x'
+  | Some (216, x') => FWVFMATYPE <$> decode x'
+  | Some (217, x') => FWFTYPE <$> decode x'
+  | Some (218, x') => VFMERGE <$> decode x'
+  | Some (219, x') => VFMV <$> decode x'
+  | Some (220, x') => VFMVSF <$> decode x'
+  | Some (221, x') => VLSEGTYPE <$> decode x'
+  | Some (222, x') => VLSEGFFTYPE <$> decode x'
+  | Some (223, x') => VSSEGTYPE <$> decode x'
+  | Some (224, x') => VLSSEGTYPE <$> decode x'
+  | Some (225, x') => VSSSEGTYPE <$> decode x'
+  | Some (226, x') => VLXSEGTYPE <$> decode x'
+  | Some (227, x') => VSXSEGTYPE <$> decode x'
+  | Some (228, x') => VLRETYPE <$> decode x'
+  | Some (229, x') => VSRETYPE <$> decode x'
+  | Some (230, x') => VMTYPE <$> decode x'
+  | Some (231, x') => MMTYPE <$> decode x'
+  | Some (232, x') => VCPOP_M <$> decode x'
+  | Some (233, x') => VFIRST_M <$> decode x'
+  | Some (234, x') => VMSBF_M <$> decode x'
+  | Some (235, x') => VMSIF_M <$> decode x'
+  | Some (236, x') => VMSOF_M <$> decode x'
+  | Some (237, x') => VIOTA_M <$> decode x'
+  | Some (238, x') => VID_V <$> decode x'
+  | Some (239, x') => VVMTYPE <$> decode x'
+  | Some (240, x') => VVMCTYPE <$> decode x'
+  | Some (241, x') => VVMSTYPE <$> decode x'
+  | Some (242, x') => VVCMPTYPE <$> decode x'
+  | Some (243, x') => VXMTYPE <$> decode x'
+  | Some (244, x') => VXMCTYPE <$> decode x'
+  | Some (245, x') => VXMSTYPE <$> decode x'
+  | Some (246, x') => VXCMPTYPE <$> decode x'
+  | Some (247, x') => VIMTYPE <$> decode x'
+  | Some (248, x') => VIMCTYPE <$> decode x'
+  | Some (249, x') => VIMSTYPE <$> decode x'
+  | Some (250, x') => VICMPTYPE <$> decode x'
+  | Some (251, x') => FVVMTYPE <$> decode x'
+  | Some (252, x') => FVFMTYPE <$> decode x'
+  | Some (253, x') => RIVVTYPE <$> decode x'
+  | Some (254, x') => RMVVTYPE <$> decode x'
+  | Some (255, x') => RFVVTYPE <$> decode x'
+  | Some (256, x') => RFWVVTYPE <$> decode x'
+  | Some (257, x') => SHA256SIG0 <$> decode x'
+  | Some (258, x') => SHA256SIG1 <$> decode x'
+  | Some (259, x') => SHA256SUM0 <$> decode x'
+  | Some (260, x') => SHA256SUM1 <$> decode x'
+  | Some (261, x') => AES32ESMI <$> decode x'
+  | Some (262, x') => AES32ESI <$> decode x'
+  | Some (263, x') => AES32DSMI <$> decode x'
+  | Some (264, x') => AES32DSI <$> decode x'
+  | Some (265, x') => SHA512SIG0L <$> decode x'
+  | Some (266, x') => SHA512SIG0H <$> decode x'
+  | Some (267, x') => SHA512SIG1L <$> decode x'
+  | Some (268, x') => SHA512SIG1H <$> decode x'
+  | Some (269, x') => SHA512SUM0R <$> decode x'
+  | Some (270, x') => SHA512SUM1R <$> decode x'
+  | Some (271, x') => AES64KS1I <$> decode x'
+  | Some (272, x') => AES64KS2 <$> decode x'
+  | Some (273, x') => AES64IM <$> decode x'
+  | Some (274, x') => AES64ESM <$> decode x'
+  | Some (275, x') => AES64ES <$> decode x'
+  | Some (276, x') => AES64DSM <$> decode x'
+  | Some (277, x') => AES64DS <$> decode x'
+  | Some (278, x') => SHA512SIG0 <$> decode x'
+  | Some (279, x') => SHA512SIG1 <$> decode x'
+  | Some (280, x') => SHA512SUM0 <$> decode x'
+  | Some (281, x') => SHA512SUM1 <$> decode x'
+  | Some (282, x') => SM3P0 <$> decode x'
+  | Some (283, x') => SM3P1 <$> decode x'
+  | Some (284, x') => SM4ED <$> decode x'
+  | Some (285, x') => SM4KS <$> decode x'
+  | Some (286, x') => ZBKB_RTYPE <$> decode x'
+  | Some (287, x') => ZBKB_PACKW <$> decode x'
+  | Some (288, x') => ZIP <$> decode x'
+  | Some (289, x') => UNZIP <$> decode x'
+  | Some (290, x') => BREV8 <$> decode x'
+  | Some (291, x') => XPERM8 <$> decode x'
+  | Some (292, x') => XPERM4 <$> decode x'
+  | Some (293, x') => VANDN_VV <$> decode x'
+  | Some (294, x') => VANDN_VX <$> decode x'
+  | Some (295, x') => VBREV_V <$> decode x'
+  | Some (296, x') => VBREV8_V <$> decode x'
+  | Some (297, x') => VREV8_V <$> decode x'
+  | Some (298, x') => VCLZ_V <$> decode x'
+  | Some (299, x') => VCTZ_V <$> decode x'
+  | Some (300, x') => VCPOP_V <$> decode x'
+  | Some (301, x') => VROL_VV <$> decode x'
+  | Some (302, x') => VROL_VX <$> decode x'
+  | Some (303, x') => VROR_VV <$> decode x'
+  | Some (304, x') => VROR_VX <$> decode x'
+  | Some (305, x') => VROR_VI <$> decode x'
+  | Some (306, x') => VWSLL_VV <$> decode x'
+  | Some (307, x') => VWSLL_VX <$> decode x'
+  | Some (308, x') => VWSLL_VI <$> decode x'
+  | Some (309, x') => VCLMUL_VV <$> decode x'
+  | Some (310, x') => VCLMUL_VX <$> decode x'
+  | Some (311, x') => VCLMULH_VV <$> decode x'
+  | Some (312, x') => VCLMULH_VX <$> decode x'
+  | Some (313, x') => VGHSH_VV <$> decode x'
+  | Some (314, x') => VGMUL_VV <$> decode x'
+  | Some (315, x') => VAESDF <$> decode x'
+  | Some (316, x') => VAESDM <$> decode x'
+  | Some (317, x') => VAESEF <$> decode x'
+  | Some (318, x') => VAESEM <$> decode x'
+  | Some (319, x') => VAESKF1_VI <$> decode x'
+  | Some (320, x') => VAESKF2_VI <$> decode x'
+  | Some (321, x') => VAESZ_VS <$> decode x'
+  | Some (322, x') => VSM4K_VI <$> decode x'
+  | Some (323, x') => ZVKSM4RTYPE <$> decode x'
+  | Some (324, x') => VSHA2MS_VV <$> decode x'
+  | Some (325, x') => ZVKSHA2TYPE <$> decode x'
+  | Some (326, x') => VSM3ME_VV <$> decode x'
+  | Some (327, x') => VSM3C_VI <$> decode x'
+  | Some (328, x') => ZVABD_VV <$> decode x'
+  | Some (329, x') => ZVABD_VX <$> decode x'
+  | Some (330, x') => ZVWABDA_VV <$> decode x'
+  | Some (331, x') => ZVWABDA_VX <$> decode x'
+  | Some (332, x') => CSRReg <$> decode x'
+  | Some (333, x') => CSRImm <$> decode x'
+  | Some (334, x') => SINVAL_VMA <$> decode x'
+  | Some (335, x') => SFENCE_W_INVAL <$> decode x'
+  | Some (336, x') => SFENCE_INVAL_IR <$> decode x'
+  | Some (337, x') => HINVAL_VVMA <$> decode x'
+  | Some (338, x') => HINVAL_GVMA <$> decode x'
+  | Some (339, x') => WRS <$> decode x'
+  | Some (340, x') => SSPUSH <$> decode x'
+  | Some (341, x') => C_SSPUSH <$> decode x'
+  | Some (342, x') => SSPOPCHK <$> decode x'
+  | Some (343, x') => C_SSPOPCHK <$> decode x'
+  | Some (344, x') => SSRDP <$> decode x'
+  | Some (345, x') => SSAMOSWAP <$> decode x'
+  | Some (346, x') => ZICOND_RTYPE <$> decode x'
+  | Some (347, x') => ZICBOM <$> decode x'
+  | Some (348, x') => BITYPE <$> decode x'
+  | Some (349, x') => ZICBOZ <$> decode x'
+  | Some (350, x') => FENCEI <$> decode x'
+  | Some (351, x') => ZILX_LOAD <$> decode x'
+  | Some (352, x') => FCVT_BF16_S <$> decode x'
+  | Some (353, x') => FCVT_S_BF16 <$> decode x'
+  | Some (354, x') => VFNCVTBF16_F_F_W <$> decode x'
+  | Some (355, x') => VFWCVTBF16_F_F_V <$> decode x'
+  | Some (356, x') => VFWMACCBF16_VV <$> decode x'
+  | Some (357, x') => VFWMACCBF16_VF <$> decode x'
+  | Some (358, x') => ZIMOP_MOP_R <$> decode x'
+  | Some (359, x') => ZIMOP_MOP_RR <$> decode x'
+  | Some (360, x') => ZCMOP <$> decode x'
   | _ => None end.
 Lemma sail_instruction_decode_encode : forall (x : instruction), sail_instruction_decode
   (sail_instruction_encode x)  = Some x.
 Proof.
   unfold sail_instruction_decode, sail_instruction_encode;
-  intros [x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x]; rewrite !decode_encode; reflexivity.
+  intros [x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x]; rewrite !decode_encode; reflexivity.
 Qed.
 
 #[export]
@@ -4740,7 +10310,69 @@ Instance dummy_AmocasOddRegisterReservedBehavior : Inhabited AmocasOddRegisterRe
 }.
 
 
+Definition Vtype : Type := mword 64.
+
 Definition Hstatus : Type := mword 64.
+
+Definition sew_bitsize : Type := Z.
+
+Inductive OOBVstartReservedBehavior := Vstart_Illegal | Vstart_Ignore.
+Definition num_of_OOBVstartReservedBehavior (arg_ : OOBVstartReservedBehavior) : Z :=
+   match arg_ with | Vstart_Illegal => 0 | Vstart_Ignore => 1 end.
+
+Definition OOBVstartReservedBehavior_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*)
+: OOBVstartReservedBehavior :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then Vstart_Illegal
+   else Vstart_Ignore.
+
+Lemma OOBVstartReservedBehavior_num_of_roundtrip (x : OOBVstartReservedBehavior) : OOBVstartReservedBehavior_of_num (num_of_OOBVstartReservedBehavior x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_OOBVstartReservedBehavior_injective (x y : OOBVstartReservedBehavior) : num_of_OOBVstartReservedBehavior x = num_of_OOBVstartReservedBehavior y -> x = y.
+  intro.
+  rewrite <- (OOBVstartReservedBehavior_num_of_roundtrip x).
+  rewrite <- (OOBVstartReservedBehavior_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition OOBVstartReservedBehavior_eq_dec (x y : OOBVstartReservedBehavior) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_OOBVstartReservedBehavior x) (num_of_OOBVstartReservedBehavior y) with
+  | left e => left (num_of_OOBVstartReservedBehavior_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition OOBVstartReservedBehavior_beq (x y : OOBVstartReservedBehavior) : bool :=
+  Z.eqb (num_of_OOBVstartReservedBehavior x) (num_of_OOBVstartReservedBehavior y).
+Lemma OOBVstartReservedBehavior_beq_iff x y : OOBVstartReservedBehavior_beq x y = true <-> x = y.
+  unfold OOBVstartReservedBehavior_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_OOBVstartReservedBehavior_injective | congruence].
+Qed.
+Lemma OOBVstartReservedBehavior_beq_refl x : OOBVstartReservedBehavior_beq x x = true.
+apply OOBVstartReservedBehavior_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_OOBVstartReservedBehavior : EqDecision OOBVstartReservedBehavior :=
+  OOBVstartReservedBehavior_eq_dec.
+#[export]
+Instance Countable_OOBVstartReservedBehavior : Countable OOBVstartReservedBehavior.
+refine {|
+  encode x := encode (num_of_OOBVstartReservedBehavior x);
+  decode x := z ← decode x; mret (OOBVstartReservedBehavior_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite OOBVstartReservedBehavior_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_OOBVstartReservedBehavior : Inhabited OOBVstartReservedBehavior := {
+  inhabitant :=
+    Vstart_Illegal
+}.
+
 
 Inductive InterruptType :=
   | I_Reserved_0
@@ -6026,64 +11658,6 @@ Defined.
 Instance dummy_IllegalVtypeReservedBehavior : Inhabited IllegalVtypeReservedBehavior := {
   inhabitant :=
     IllegalVtype_SetVill
-}.
-
-
-Inductive OOBVstartReservedBehavior := Vstart_Illegal | Vstart_Ignore.
-Definition num_of_OOBVstartReservedBehavior (arg_ : OOBVstartReservedBehavior) : Z :=
-   match arg_ with | Vstart_Illegal => 0 | Vstart_Ignore => 1 end.
-
-Definition OOBVstartReservedBehavior_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*)
-: OOBVstartReservedBehavior :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then Vstart_Illegal
-   else Vstart_Ignore.
-
-Lemma OOBVstartReservedBehavior_num_of_roundtrip (x : OOBVstartReservedBehavior) : OOBVstartReservedBehavior_of_num (num_of_OOBVstartReservedBehavior x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_OOBVstartReservedBehavior_injective (x y : OOBVstartReservedBehavior) : num_of_OOBVstartReservedBehavior x = num_of_OOBVstartReservedBehavior y -> x = y.
-  intro.
-  rewrite <- (OOBVstartReservedBehavior_num_of_roundtrip x).
-  rewrite <- (OOBVstartReservedBehavior_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition OOBVstartReservedBehavior_eq_dec (x y : OOBVstartReservedBehavior) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_OOBVstartReservedBehavior x) (num_of_OOBVstartReservedBehavior y) with
-  | left e => left (num_of_OOBVstartReservedBehavior_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition OOBVstartReservedBehavior_beq (x y : OOBVstartReservedBehavior) : bool :=
-  Z.eqb (num_of_OOBVstartReservedBehavior x) (num_of_OOBVstartReservedBehavior y).
-Lemma OOBVstartReservedBehavior_beq_iff x y : OOBVstartReservedBehavior_beq x y = true <-> x = y.
-  unfold OOBVstartReservedBehavior_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_OOBVstartReservedBehavior_injective | congruence].
-Qed.
-Lemma OOBVstartReservedBehavior_beq_refl x : OOBVstartReservedBehavior_beq x x = true.
-apply OOBVstartReservedBehavior_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_OOBVstartReservedBehavior : EqDecision OOBVstartReservedBehavior :=
-  OOBVstartReservedBehavior_eq_dec.
-#[export]
-Instance Countable_OOBVstartReservedBehavior : Countable OOBVstartReservedBehavior.
-refine {|
-  encode x := encode (num_of_OOBVstartReservedBehavior x);
-  decode x := z ← decode x; mret (OOBVstartReservedBehavior_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite OOBVstartReservedBehavior_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_OOBVstartReservedBehavior : Inhabited OOBVstartReservedBehavior := {
-  inhabitant :=
-    Vstart_Illegal
 }.
 
 
@@ -7480,2446 +13054,6 @@ Definition Fcsr : Type := mword 32.
 
 Definition vlenbits : Type := bits (2 ^ 8).
 
-Inductive vvfunct6 :=
-  | VV_VADD
-  | VV_VSUB
-  | VV_VMINU
-  | VV_VMIN
-  | VV_VMAXU
-  | VV_VMAX
-  | VV_VAND
-  | VV_VOR
-  | VV_VXOR
-  | VV_VRGATHER
-  | VV_VRGATHEREI16
-  | VV_VSADDU
-  | VV_VSADD
-  | VV_VSSUBU
-  | VV_VSSUB
-  | VV_VSLL
-  | VV_VSMUL
-  | VV_VSRL
-  | VV_VSRA
-  | VV_VSSRL
-  | VV_VSSRA.
-Definition num_of_vvfunct6 (arg_ : vvfunct6) : Z :=
-   match arg_ with
-   | VV_VADD => 0
-   | VV_VSUB => 1
-   | VV_VMINU => 2
-   | VV_VMIN => 3
-   | VV_VMAXU => 4
-   | VV_VMAX => 5
-   | VV_VAND => 6
-   | VV_VOR => 7
-   | VV_VXOR => 8
-   | VV_VRGATHER => 9
-   | VV_VRGATHEREI16 => 10
-   | VV_VSADDU => 11
-   | VV_VSADD => 12
-   | VV_VSSUBU => 13
-   | VV_VSSUB => 14
-   | VV_VSLL => 15
-   | VV_VSMUL => 16
-   | VV_VSRL => 17
-   | VV_VSRA => 18
-   | VV_VSSRL => 19
-   | VV_VSSRA => 20
-   end.
-
-Definition vvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 20)*) : vvfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VV_VADD
-   else if Z.eqb (l__0) (1) then VV_VSUB
-   else if Z.eqb (l__0) (2) then VV_VMINU
-   else if Z.eqb (l__0) (3) then VV_VMIN
-   else if Z.eqb (l__0) (4) then VV_VMAXU
-   else if Z.eqb (l__0) (5) then VV_VMAX
-   else if Z.eqb (l__0) (6) then VV_VAND
-   else if Z.eqb (l__0) (7) then VV_VOR
-   else if Z.eqb (l__0) (8) then VV_VXOR
-   else if Z.eqb (l__0) (9) then VV_VRGATHER
-   else if Z.eqb (l__0) (10) then VV_VRGATHEREI16
-   else if Z.eqb (l__0) (11) then VV_VSADDU
-   else if Z.eqb (l__0) (12) then VV_VSADD
-   else if Z.eqb (l__0) (13) then VV_VSSUBU
-   else if Z.eqb (l__0) (14) then VV_VSSUB
-   else if Z.eqb (l__0) (15) then VV_VSLL
-   else if Z.eqb (l__0) (16) then VV_VSMUL
-   else if Z.eqb (l__0) (17) then VV_VSRL
-   else if Z.eqb (l__0) (18) then VV_VSRA
-   else if Z.eqb (l__0) (19) then VV_VSSRL
-   else VV_VSSRA.
-
-Lemma vvfunct6_num_of_roundtrip (x : vvfunct6) : vvfunct6_of_num (num_of_vvfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vvfunct6_injective (x y : vvfunct6) : num_of_vvfunct6 x = num_of_vvfunct6 y -> x = y.
-  intro.
-  rewrite <- (vvfunct6_num_of_roundtrip x).
-  rewrite <- (vvfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vvfunct6_eq_dec (x y : vvfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vvfunct6 x) (num_of_vvfunct6 y) with
-  | left e => left (num_of_vvfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vvfunct6_beq (x y : vvfunct6) : bool :=
-  Z.eqb (num_of_vvfunct6 x) (num_of_vvfunct6 y).
-Lemma vvfunct6_beq_iff x y : vvfunct6_beq x y = true <-> x = y.
-  unfold vvfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vvfunct6_injective | congruence].
-Qed.
-Lemma vvfunct6_beq_refl x : vvfunct6_beq x x = true.
-apply vvfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vvfunct6 : EqDecision vvfunct6 := vvfunct6_eq_dec.
-#[export]
-Instance Countable_vvfunct6 : Countable vvfunct6.
-refine {|
-  encode x := encode (num_of_vvfunct6 x);
-  decode x := z ← decode x; mret (vvfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vvfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vvfunct6 : Inhabited vvfunct6 := { inhabitant := VV_VADD }.
-
-
-Inductive vvcmpfunct6 :=
-  | VVCMP_VMSEQ | VVCMP_VMSNE | VVCMP_VMSLTU | VVCMP_VMSLT | VVCMP_VMSLEU | VVCMP_VMSLE.
-Definition num_of_vvcmpfunct6 (arg_ : vvcmpfunct6) : Z :=
-   match arg_ with
-   | VVCMP_VMSEQ => 0
-   | VVCMP_VMSNE => 1
-   | VVCMP_VMSLTU => 2
-   | VVCMP_VMSLT => 3
-   | VVCMP_VMSLEU => 4
-   | VVCMP_VMSLE => 5
-   end.
-
-Definition vvcmpfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 5)*) : vvcmpfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VVCMP_VMSEQ
-   else if Z.eqb (l__0) (1) then VVCMP_VMSNE
-   else if Z.eqb (l__0) (2) then VVCMP_VMSLTU
-   else if Z.eqb (l__0) (3) then VVCMP_VMSLT
-   else if Z.eqb (l__0) (4) then VVCMP_VMSLEU
-   else VVCMP_VMSLE.
-
-Lemma vvcmpfunct6_num_of_roundtrip (x : vvcmpfunct6) : vvcmpfunct6_of_num (num_of_vvcmpfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vvcmpfunct6_injective (x y : vvcmpfunct6) : num_of_vvcmpfunct6 x = num_of_vvcmpfunct6 y -> x = y.
-  intro.
-  rewrite <- (vvcmpfunct6_num_of_roundtrip x).
-  rewrite <- (vvcmpfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vvcmpfunct6_eq_dec (x y : vvcmpfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vvcmpfunct6 x) (num_of_vvcmpfunct6 y) with
-  | left e => left (num_of_vvcmpfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vvcmpfunct6_beq (x y : vvcmpfunct6) : bool :=
-  Z.eqb (num_of_vvcmpfunct6 x) (num_of_vvcmpfunct6 y).
-Lemma vvcmpfunct6_beq_iff x y : vvcmpfunct6_beq x y = true <-> x = y.
-  unfold vvcmpfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vvcmpfunct6_injective | congruence].
-Qed.
-Lemma vvcmpfunct6_beq_refl x : vvcmpfunct6_beq x x = true.
-apply vvcmpfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vvcmpfunct6 : EqDecision vvcmpfunct6 := vvcmpfunct6_eq_dec.
-#[export]
-Instance Countable_vvcmpfunct6 : Countable vvcmpfunct6.
-refine {|
-  encode x := encode (num_of_vvcmpfunct6 x);
-  decode x := z ← decode x; mret (vvcmpfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vvcmpfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vvcmpfunct6 : Inhabited vvcmpfunct6 := { inhabitant := VVCMP_VMSEQ }.
-
-
-Inductive vvmfunct6 := VVM_VMADC | VVM_VMSBC.
-Definition num_of_vvmfunct6 (arg_ : vvmfunct6) : Z :=
-   match arg_ with | VVM_VMADC => 0 | VVM_VMSBC => 1 end.
-
-Definition vvmfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : vvmfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VVM_VMADC
-   else VVM_VMSBC.
-
-Lemma vvmfunct6_num_of_roundtrip (x : vvmfunct6) : vvmfunct6_of_num (num_of_vvmfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vvmfunct6_injective (x y : vvmfunct6) : num_of_vvmfunct6 x = num_of_vvmfunct6 y -> x = y.
-  intro.
-  rewrite <- (vvmfunct6_num_of_roundtrip x).
-  rewrite <- (vvmfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vvmfunct6_eq_dec (x y : vvmfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vvmfunct6 x) (num_of_vvmfunct6 y) with
-  | left e => left (num_of_vvmfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vvmfunct6_beq (x y : vvmfunct6) : bool :=
-  Z.eqb (num_of_vvmfunct6 x) (num_of_vvmfunct6 y).
-Lemma vvmfunct6_beq_iff x y : vvmfunct6_beq x y = true <-> x = y.
-  unfold vvmfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vvmfunct6_injective | congruence].
-Qed.
-Lemma vvmfunct6_beq_refl x : vvmfunct6_beq x x = true.
-apply vvmfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vvmfunct6 : EqDecision vvmfunct6 := vvmfunct6_eq_dec.
-#[export]
-Instance Countable_vvmfunct6 : Countable vvmfunct6.
-refine {|
-  encode x := encode (num_of_vvmfunct6 x);
-  decode x := z ← decode x; mret (vvmfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vvmfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vvmfunct6 : Inhabited vvmfunct6 := { inhabitant := VVM_VMADC }.
-
-
-Inductive vvmcfunct6 := VVMC_VMADC | VVMC_VMSBC.
-Definition num_of_vvmcfunct6 (arg_ : vvmcfunct6) : Z :=
-   match arg_ with | VVMC_VMADC => 0 | VVMC_VMSBC => 1 end.
-
-Definition vvmcfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : vvmcfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VVMC_VMADC
-   else VVMC_VMSBC.
-
-Lemma vvmcfunct6_num_of_roundtrip (x : vvmcfunct6) : vvmcfunct6_of_num (num_of_vvmcfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vvmcfunct6_injective (x y : vvmcfunct6) : num_of_vvmcfunct6 x = num_of_vvmcfunct6 y -> x = y.
-  intro.
-  rewrite <- (vvmcfunct6_num_of_roundtrip x).
-  rewrite <- (vvmcfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vvmcfunct6_eq_dec (x y : vvmcfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vvmcfunct6 x) (num_of_vvmcfunct6 y) with
-  | left e => left (num_of_vvmcfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vvmcfunct6_beq (x y : vvmcfunct6) : bool :=
-  Z.eqb (num_of_vvmcfunct6 x) (num_of_vvmcfunct6 y).
-Lemma vvmcfunct6_beq_iff x y : vvmcfunct6_beq x y = true <-> x = y.
-  unfold vvmcfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vvmcfunct6_injective | congruence].
-Qed.
-Lemma vvmcfunct6_beq_refl x : vvmcfunct6_beq x x = true.
-apply vvmcfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vvmcfunct6 : EqDecision vvmcfunct6 := vvmcfunct6_eq_dec.
-#[export]
-Instance Countable_vvmcfunct6 : Countable vvmcfunct6.
-refine {|
-  encode x := encode (num_of_vvmcfunct6 x);
-  decode x := z ← decode x; mret (vvmcfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vvmcfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vvmcfunct6 : Inhabited vvmcfunct6 := { inhabitant := VVMC_VMADC }.
-
-
-Inductive vvmsfunct6 := VVMS_VADC | VVMS_VSBC.
-Definition num_of_vvmsfunct6 (arg_ : vvmsfunct6) : Z :=
-   match arg_ with | VVMS_VADC => 0 | VVMS_VSBC => 1 end.
-
-Definition vvmsfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : vvmsfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VVMS_VADC
-   else VVMS_VSBC.
-
-Lemma vvmsfunct6_num_of_roundtrip (x : vvmsfunct6) : vvmsfunct6_of_num (num_of_vvmsfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vvmsfunct6_injective (x y : vvmsfunct6) : num_of_vvmsfunct6 x = num_of_vvmsfunct6 y -> x = y.
-  intro.
-  rewrite <- (vvmsfunct6_num_of_roundtrip x).
-  rewrite <- (vvmsfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vvmsfunct6_eq_dec (x y : vvmsfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vvmsfunct6 x) (num_of_vvmsfunct6 y) with
-  | left e => left (num_of_vvmsfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vvmsfunct6_beq (x y : vvmsfunct6) : bool :=
-  Z.eqb (num_of_vvmsfunct6 x) (num_of_vvmsfunct6 y).
-Lemma vvmsfunct6_beq_iff x y : vvmsfunct6_beq x y = true <-> x = y.
-  unfold vvmsfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vvmsfunct6_injective | congruence].
-Qed.
-Lemma vvmsfunct6_beq_refl x : vvmsfunct6_beq x x = true.
-apply vvmsfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vvmsfunct6 : EqDecision vvmsfunct6 := vvmsfunct6_eq_dec.
-#[export]
-Instance Countable_vvmsfunct6 : Countable vvmsfunct6.
-refine {|
-  encode x := encode (num_of_vvmsfunct6 x);
-  decode x := z ← decode x; mret (vvmsfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vvmsfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vvmsfunct6 : Inhabited vvmsfunct6 := { inhabitant := VVMS_VADC }.
-
-
-Inductive vxmfunct6 := VXM_VMADC | VXM_VMSBC.
-Definition num_of_vxmfunct6 (arg_ : vxmfunct6) : Z :=
-   match arg_ with | VXM_VMADC => 0 | VXM_VMSBC => 1 end.
-
-Definition vxmfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : vxmfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VXM_VMADC
-   else VXM_VMSBC.
-
-Lemma vxmfunct6_num_of_roundtrip (x : vxmfunct6) : vxmfunct6_of_num (num_of_vxmfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vxmfunct6_injective (x y : vxmfunct6) : num_of_vxmfunct6 x = num_of_vxmfunct6 y -> x = y.
-  intro.
-  rewrite <- (vxmfunct6_num_of_roundtrip x).
-  rewrite <- (vxmfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vxmfunct6_eq_dec (x y : vxmfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vxmfunct6 x) (num_of_vxmfunct6 y) with
-  | left e => left (num_of_vxmfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vxmfunct6_beq (x y : vxmfunct6) : bool :=
-  Z.eqb (num_of_vxmfunct6 x) (num_of_vxmfunct6 y).
-Lemma vxmfunct6_beq_iff x y : vxmfunct6_beq x y = true <-> x = y.
-  unfold vxmfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vxmfunct6_injective | congruence].
-Qed.
-Lemma vxmfunct6_beq_refl x : vxmfunct6_beq x x = true.
-apply vxmfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vxmfunct6 : EqDecision vxmfunct6 := vxmfunct6_eq_dec.
-#[export]
-Instance Countable_vxmfunct6 : Countable vxmfunct6.
-refine {|
-  encode x := encode (num_of_vxmfunct6 x);
-  decode x := z ← decode x; mret (vxmfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vxmfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vxmfunct6 : Inhabited vxmfunct6 := { inhabitant := VXM_VMADC }.
-
-
-Inductive vxmcfunct6 := VXMC_VMADC | VXMC_VMSBC.
-Definition num_of_vxmcfunct6 (arg_ : vxmcfunct6) : Z :=
-   match arg_ with | VXMC_VMADC => 0 | VXMC_VMSBC => 1 end.
-
-Definition vxmcfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : vxmcfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VXMC_VMADC
-   else VXMC_VMSBC.
-
-Lemma vxmcfunct6_num_of_roundtrip (x : vxmcfunct6) : vxmcfunct6_of_num (num_of_vxmcfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vxmcfunct6_injective (x y : vxmcfunct6) : num_of_vxmcfunct6 x = num_of_vxmcfunct6 y -> x = y.
-  intro.
-  rewrite <- (vxmcfunct6_num_of_roundtrip x).
-  rewrite <- (vxmcfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vxmcfunct6_eq_dec (x y : vxmcfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vxmcfunct6 x) (num_of_vxmcfunct6 y) with
-  | left e => left (num_of_vxmcfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vxmcfunct6_beq (x y : vxmcfunct6) : bool :=
-  Z.eqb (num_of_vxmcfunct6 x) (num_of_vxmcfunct6 y).
-Lemma vxmcfunct6_beq_iff x y : vxmcfunct6_beq x y = true <-> x = y.
-  unfold vxmcfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vxmcfunct6_injective | congruence].
-Qed.
-Lemma vxmcfunct6_beq_refl x : vxmcfunct6_beq x x = true.
-apply vxmcfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vxmcfunct6 : EqDecision vxmcfunct6 := vxmcfunct6_eq_dec.
-#[export]
-Instance Countable_vxmcfunct6 : Countable vxmcfunct6.
-refine {|
-  encode x := encode (num_of_vxmcfunct6 x);
-  decode x := z ← decode x; mret (vxmcfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vxmcfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vxmcfunct6 : Inhabited vxmcfunct6 := { inhabitant := VXMC_VMADC }.
-
-
-Inductive vxmsfunct6 := VXMS_VADC | VXMS_VSBC.
-Definition num_of_vxmsfunct6 (arg_ : vxmsfunct6) : Z :=
-   match arg_ with | VXMS_VADC => 0 | VXMS_VSBC => 1 end.
-
-Definition vxmsfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : vxmsfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VXMS_VADC
-   else VXMS_VSBC.
-
-Lemma vxmsfunct6_num_of_roundtrip (x : vxmsfunct6) : vxmsfunct6_of_num (num_of_vxmsfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vxmsfunct6_injective (x y : vxmsfunct6) : num_of_vxmsfunct6 x = num_of_vxmsfunct6 y -> x = y.
-  intro.
-  rewrite <- (vxmsfunct6_num_of_roundtrip x).
-  rewrite <- (vxmsfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vxmsfunct6_eq_dec (x y : vxmsfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vxmsfunct6 x) (num_of_vxmsfunct6 y) with
-  | left e => left (num_of_vxmsfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vxmsfunct6_beq (x y : vxmsfunct6) : bool :=
-  Z.eqb (num_of_vxmsfunct6 x) (num_of_vxmsfunct6 y).
-Lemma vxmsfunct6_beq_iff x y : vxmsfunct6_beq x y = true <-> x = y.
-  unfold vxmsfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vxmsfunct6_injective | congruence].
-Qed.
-Lemma vxmsfunct6_beq_refl x : vxmsfunct6_beq x x = true.
-apply vxmsfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vxmsfunct6 : EqDecision vxmsfunct6 := vxmsfunct6_eq_dec.
-#[export]
-Instance Countable_vxmsfunct6 : Countable vxmsfunct6.
-refine {|
-  encode x := encode (num_of_vxmsfunct6 x);
-  decode x := z ← decode x; mret (vxmsfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vxmsfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vxmsfunct6 : Inhabited vxmsfunct6 := { inhabitant := VXMS_VADC }.
-
-
-Inductive vimfunct6 := VIM_VMADC.
-Definition num_of_vimfunct6 (arg_ : vimfunct6) : Z := match arg_ with | VIM_VMADC => 0 end.
-
-Definition vimfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 0)*) : vimfunct6 :=
-   match arg_ with | _ => VIM_VMADC end.
-
-Lemma vimfunct6_num_of_roundtrip (x : vimfunct6) : vimfunct6_of_num (num_of_vimfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vimfunct6_injective (x y : vimfunct6) : num_of_vimfunct6 x = num_of_vimfunct6 y -> x = y.
-  intro.
-  rewrite <- (vimfunct6_num_of_roundtrip x).
-  rewrite <- (vimfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vimfunct6_eq_dec (x y : vimfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vimfunct6 x) (num_of_vimfunct6 y) with
-  | left e => left (num_of_vimfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vimfunct6_beq (x y : vimfunct6) : bool :=
-  Z.eqb (num_of_vimfunct6 x) (num_of_vimfunct6 y).
-Lemma vimfunct6_beq_iff x y : vimfunct6_beq x y = true <-> x = y.
-  unfold vimfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vimfunct6_injective | congruence].
-Qed.
-Lemma vimfunct6_beq_refl x : vimfunct6_beq x x = true.
-apply vimfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vimfunct6 : EqDecision vimfunct6 := vimfunct6_eq_dec.
-#[export]
-Instance Countable_vimfunct6 : Countable vimfunct6.
-refine {|
-  encode x := encode (num_of_vimfunct6 x);
-  decode x := z ← decode x; mret (vimfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vimfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vimfunct6 : Inhabited vimfunct6 := { inhabitant := VIM_VMADC }.
-
-
-Inductive vimcfunct6 := VIMC_VMADC.
-Definition num_of_vimcfunct6 (arg_ : vimcfunct6) : Z := match arg_ with | VIMC_VMADC => 0 end.
-
-Definition vimcfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 0)*) : vimcfunct6 :=
-   match arg_ with | _ => VIMC_VMADC end.
-
-Lemma vimcfunct6_num_of_roundtrip (x : vimcfunct6) : vimcfunct6_of_num (num_of_vimcfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vimcfunct6_injective (x y : vimcfunct6) : num_of_vimcfunct6 x = num_of_vimcfunct6 y -> x = y.
-  intro.
-  rewrite <- (vimcfunct6_num_of_roundtrip x).
-  rewrite <- (vimcfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vimcfunct6_eq_dec (x y : vimcfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vimcfunct6 x) (num_of_vimcfunct6 y) with
-  | left e => left (num_of_vimcfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vimcfunct6_beq (x y : vimcfunct6) : bool :=
-  Z.eqb (num_of_vimcfunct6 x) (num_of_vimcfunct6 y).
-Lemma vimcfunct6_beq_iff x y : vimcfunct6_beq x y = true <-> x = y.
-  unfold vimcfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vimcfunct6_injective | congruence].
-Qed.
-Lemma vimcfunct6_beq_refl x : vimcfunct6_beq x x = true.
-apply vimcfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vimcfunct6 : EqDecision vimcfunct6 := vimcfunct6_eq_dec.
-#[export]
-Instance Countable_vimcfunct6 : Countable vimcfunct6.
-refine {|
-  encode x := encode (num_of_vimcfunct6 x);
-  decode x := z ← decode x; mret (vimcfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vimcfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vimcfunct6 : Inhabited vimcfunct6 := { inhabitant := VIMC_VMADC }.
-
-
-Inductive vimsfunct6 := VIMS_VADC.
-Definition num_of_vimsfunct6 (arg_ : vimsfunct6) : Z := match arg_ with | VIMS_VADC => 0 end.
-
-Definition vimsfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 0)*) : vimsfunct6 :=
-   match arg_ with | _ => VIMS_VADC end.
-
-Lemma vimsfunct6_num_of_roundtrip (x : vimsfunct6) : vimsfunct6_of_num (num_of_vimsfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vimsfunct6_injective (x y : vimsfunct6) : num_of_vimsfunct6 x = num_of_vimsfunct6 y -> x = y.
-  intro.
-  rewrite <- (vimsfunct6_num_of_roundtrip x).
-  rewrite <- (vimsfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vimsfunct6_eq_dec (x y : vimsfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vimsfunct6 x) (num_of_vimsfunct6 y) with
-  | left e => left (num_of_vimsfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vimsfunct6_beq (x y : vimsfunct6) : bool :=
-  Z.eqb (num_of_vimsfunct6 x) (num_of_vimsfunct6 y).
-Lemma vimsfunct6_beq_iff x y : vimsfunct6_beq x y = true <-> x = y.
-  unfold vimsfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vimsfunct6_injective | congruence].
-Qed.
-Lemma vimsfunct6_beq_refl x : vimsfunct6_beq x x = true.
-apply vimsfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vimsfunct6 : EqDecision vimsfunct6 := vimsfunct6_eq_dec.
-#[export]
-Instance Countable_vimsfunct6 : Countable vimsfunct6.
-refine {|
-  encode x := encode (num_of_vimsfunct6 x);
-  decode x := z ← decode x; mret (vimsfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vimsfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vimsfunct6 : Inhabited vimsfunct6 := { inhabitant := VIMS_VADC }.
-
-
-Inductive vxcmpfunct6 :=
-  | VXCMP_VMSEQ
-  | VXCMP_VMSNE
-  | VXCMP_VMSLTU
-  | VXCMP_VMSLT
-  | VXCMP_VMSLEU
-  | VXCMP_VMSLE
-  | VXCMP_VMSGTU
-  | VXCMP_VMSGT.
-Definition num_of_vxcmpfunct6 (arg_ : vxcmpfunct6) : Z :=
-   match arg_ with
-   | VXCMP_VMSEQ => 0
-   | VXCMP_VMSNE => 1
-   | VXCMP_VMSLTU => 2
-   | VXCMP_VMSLT => 3
-   | VXCMP_VMSLEU => 4
-   | VXCMP_VMSLE => 5
-   | VXCMP_VMSGTU => 6
-   | VXCMP_VMSGT => 7
-   end.
-
-Definition vxcmpfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 7)*) : vxcmpfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VXCMP_VMSEQ
-   else if Z.eqb (l__0) (1) then VXCMP_VMSNE
-   else if Z.eqb (l__0) (2) then VXCMP_VMSLTU
-   else if Z.eqb (l__0) (3) then VXCMP_VMSLT
-   else if Z.eqb (l__0) (4) then VXCMP_VMSLEU
-   else if Z.eqb (l__0) (5) then VXCMP_VMSLE
-   else if Z.eqb (l__0) (6) then VXCMP_VMSGTU
-   else VXCMP_VMSGT.
-
-Lemma vxcmpfunct6_num_of_roundtrip (x : vxcmpfunct6) : vxcmpfunct6_of_num (num_of_vxcmpfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vxcmpfunct6_injective (x y : vxcmpfunct6) : num_of_vxcmpfunct6 x = num_of_vxcmpfunct6 y -> x = y.
-  intro.
-  rewrite <- (vxcmpfunct6_num_of_roundtrip x).
-  rewrite <- (vxcmpfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vxcmpfunct6_eq_dec (x y : vxcmpfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vxcmpfunct6 x) (num_of_vxcmpfunct6 y) with
-  | left e => left (num_of_vxcmpfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vxcmpfunct6_beq (x y : vxcmpfunct6) : bool :=
-  Z.eqb (num_of_vxcmpfunct6 x) (num_of_vxcmpfunct6 y).
-Lemma vxcmpfunct6_beq_iff x y : vxcmpfunct6_beq x y = true <-> x = y.
-  unfold vxcmpfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vxcmpfunct6_injective | congruence].
-Qed.
-Lemma vxcmpfunct6_beq_refl x : vxcmpfunct6_beq x x = true.
-apply vxcmpfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vxcmpfunct6 : EqDecision vxcmpfunct6 := vxcmpfunct6_eq_dec.
-#[export]
-Instance Countable_vxcmpfunct6 : Countable vxcmpfunct6.
-refine {|
-  encode x := encode (num_of_vxcmpfunct6 x);
-  decode x := z ← decode x; mret (vxcmpfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vxcmpfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vxcmpfunct6 : Inhabited vxcmpfunct6 := { inhabitant := VXCMP_VMSEQ }.
-
-
-Inductive vicmpfunct6 :=
-  | VICMP_VMSEQ | VICMP_VMSNE | VICMP_VMSLEU | VICMP_VMSLE | VICMP_VMSGTU | VICMP_VMSGT.
-Definition num_of_vicmpfunct6 (arg_ : vicmpfunct6) : Z :=
-   match arg_ with
-   | VICMP_VMSEQ => 0
-   | VICMP_VMSNE => 1
-   | VICMP_VMSLEU => 2
-   | VICMP_VMSLE => 3
-   | VICMP_VMSGTU => 4
-   | VICMP_VMSGT => 5
-   end.
-
-Definition vicmpfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 5)*) : vicmpfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VICMP_VMSEQ
-   else if Z.eqb (l__0) (1) then VICMP_VMSNE
-   else if Z.eqb (l__0) (2) then VICMP_VMSLEU
-   else if Z.eqb (l__0) (3) then VICMP_VMSLE
-   else if Z.eqb (l__0) (4) then VICMP_VMSGTU
-   else VICMP_VMSGT.
-
-Lemma vicmpfunct6_num_of_roundtrip (x : vicmpfunct6) : vicmpfunct6_of_num (num_of_vicmpfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vicmpfunct6_injective (x y : vicmpfunct6) : num_of_vicmpfunct6 x = num_of_vicmpfunct6 y -> x = y.
-  intro.
-  rewrite <- (vicmpfunct6_num_of_roundtrip x).
-  rewrite <- (vicmpfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vicmpfunct6_eq_dec (x y : vicmpfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vicmpfunct6 x) (num_of_vicmpfunct6 y) with
-  | left e => left (num_of_vicmpfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vicmpfunct6_beq (x y : vicmpfunct6) : bool :=
-  Z.eqb (num_of_vicmpfunct6 x) (num_of_vicmpfunct6 y).
-Lemma vicmpfunct6_beq_iff x y : vicmpfunct6_beq x y = true <-> x = y.
-  unfold vicmpfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vicmpfunct6_injective | congruence].
-Qed.
-Lemma vicmpfunct6_beq_refl x : vicmpfunct6_beq x x = true.
-apply vicmpfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vicmpfunct6 : EqDecision vicmpfunct6 := vicmpfunct6_eq_dec.
-#[export]
-Instance Countable_vicmpfunct6 : Countable vicmpfunct6.
-refine {|
-  encode x := encode (num_of_vicmpfunct6 x);
-  decode x := z ← decode x; mret (vicmpfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vicmpfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vicmpfunct6 : Inhabited vicmpfunct6 := { inhabitant := VICMP_VMSEQ }.
-
-
-Inductive nvfunct6 := NV_VNCLIPU | NV_VNCLIP.
-Definition num_of_nvfunct6 (arg_ : nvfunct6) : Z :=
-   match arg_ with | NV_VNCLIPU => 0 | NV_VNCLIP => 1 end.
-
-Definition nvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : nvfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then NV_VNCLIPU
-   else NV_VNCLIP.
-
-Lemma nvfunct6_num_of_roundtrip (x : nvfunct6) : nvfunct6_of_num (num_of_nvfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_nvfunct6_injective (x y : nvfunct6) : num_of_nvfunct6 x = num_of_nvfunct6 y -> x = y.
-  intro.
-  rewrite <- (nvfunct6_num_of_roundtrip x).
-  rewrite <- (nvfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition nvfunct6_eq_dec (x y : nvfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_nvfunct6 x) (num_of_nvfunct6 y) with
-  | left e => left (num_of_nvfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition nvfunct6_beq (x y : nvfunct6) : bool :=
-  Z.eqb (num_of_nvfunct6 x) (num_of_nvfunct6 y).
-Lemma nvfunct6_beq_iff x y : nvfunct6_beq x y = true <-> x = y.
-  unfold nvfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_nvfunct6_injective | congruence].
-Qed.
-Lemma nvfunct6_beq_refl x : nvfunct6_beq x x = true.
-apply nvfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_nvfunct6 : EqDecision nvfunct6 := nvfunct6_eq_dec.
-#[export]
-Instance Countable_nvfunct6 : Countable nvfunct6.
-refine {|
-  encode x := encode (num_of_nvfunct6 x);
-  decode x := z ← decode x; mret (nvfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite nvfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_nvfunct6 : Inhabited nvfunct6 := { inhabitant := NV_VNCLIPU }.
-
-
-Inductive nvsfunct6 := NVS_VNSRL | NVS_VNSRA.
-Definition num_of_nvsfunct6 (arg_ : nvsfunct6) : Z :=
-   match arg_ with | NVS_VNSRL => 0 | NVS_VNSRA => 1 end.
-
-Definition nvsfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : nvsfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then NVS_VNSRL
-   else NVS_VNSRA.
-
-Lemma nvsfunct6_num_of_roundtrip (x : nvsfunct6) : nvsfunct6_of_num (num_of_nvsfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_nvsfunct6_injective (x y : nvsfunct6) : num_of_nvsfunct6 x = num_of_nvsfunct6 y -> x = y.
-  intro.
-  rewrite <- (nvsfunct6_num_of_roundtrip x).
-  rewrite <- (nvsfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition nvsfunct6_eq_dec (x y : nvsfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_nvsfunct6 x) (num_of_nvsfunct6 y) with
-  | left e => left (num_of_nvsfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition nvsfunct6_beq (x y : nvsfunct6) : bool :=
-  Z.eqb (num_of_nvsfunct6 x) (num_of_nvsfunct6 y).
-Lemma nvsfunct6_beq_iff x y : nvsfunct6_beq x y = true <-> x = y.
-  unfold nvsfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_nvsfunct6_injective | congruence].
-Qed.
-Lemma nvsfunct6_beq_refl x : nvsfunct6_beq x x = true.
-apply nvsfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_nvsfunct6 : EqDecision nvsfunct6 := nvsfunct6_eq_dec.
-#[export]
-Instance Countable_nvsfunct6 : Countable nvsfunct6.
-refine {|
-  encode x := encode (num_of_nvsfunct6 x);
-  decode x := z ← decode x; mret (nvsfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite nvsfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_nvsfunct6 : Inhabited nvsfunct6 := { inhabitant := NVS_VNSRL }.
-
-
-Inductive nxfunct6 := NX_VNCLIPU | NX_VNCLIP.
-Definition num_of_nxfunct6 (arg_ : nxfunct6) : Z :=
-   match arg_ with | NX_VNCLIPU => 0 | NX_VNCLIP => 1 end.
-
-Definition nxfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : nxfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then NX_VNCLIPU
-   else NX_VNCLIP.
-
-Lemma nxfunct6_num_of_roundtrip (x : nxfunct6) : nxfunct6_of_num (num_of_nxfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_nxfunct6_injective (x y : nxfunct6) : num_of_nxfunct6 x = num_of_nxfunct6 y -> x = y.
-  intro.
-  rewrite <- (nxfunct6_num_of_roundtrip x).
-  rewrite <- (nxfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition nxfunct6_eq_dec (x y : nxfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_nxfunct6 x) (num_of_nxfunct6 y) with
-  | left e => left (num_of_nxfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition nxfunct6_beq (x y : nxfunct6) : bool :=
-  Z.eqb (num_of_nxfunct6 x) (num_of_nxfunct6 y).
-Lemma nxfunct6_beq_iff x y : nxfunct6_beq x y = true <-> x = y.
-  unfold nxfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_nxfunct6_injective | congruence].
-Qed.
-Lemma nxfunct6_beq_refl x : nxfunct6_beq x x = true.
-apply nxfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_nxfunct6 : EqDecision nxfunct6 := nxfunct6_eq_dec.
-#[export]
-Instance Countable_nxfunct6 : Countable nxfunct6.
-refine {|
-  encode x := encode (num_of_nxfunct6 x);
-  decode x := z ← decode x; mret (nxfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite nxfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_nxfunct6 : Inhabited nxfunct6 := { inhabitant := NX_VNCLIPU }.
-
-
-Inductive nxsfunct6 := NXS_VNSRL | NXS_VNSRA.
-Definition num_of_nxsfunct6 (arg_ : nxsfunct6) : Z :=
-   match arg_ with | NXS_VNSRL => 0 | NXS_VNSRA => 1 end.
-
-Definition nxsfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : nxsfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then NXS_VNSRL
-   else NXS_VNSRA.
-
-Lemma nxsfunct6_num_of_roundtrip (x : nxsfunct6) : nxsfunct6_of_num (num_of_nxsfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_nxsfunct6_injective (x y : nxsfunct6) : num_of_nxsfunct6 x = num_of_nxsfunct6 y -> x = y.
-  intro.
-  rewrite <- (nxsfunct6_num_of_roundtrip x).
-  rewrite <- (nxsfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition nxsfunct6_eq_dec (x y : nxsfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_nxsfunct6 x) (num_of_nxsfunct6 y) with
-  | left e => left (num_of_nxsfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition nxsfunct6_beq (x y : nxsfunct6) : bool :=
-  Z.eqb (num_of_nxsfunct6 x) (num_of_nxsfunct6 y).
-Lemma nxsfunct6_beq_iff x y : nxsfunct6_beq x y = true <-> x = y.
-  unfold nxsfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_nxsfunct6_injective | congruence].
-Qed.
-Lemma nxsfunct6_beq_refl x : nxsfunct6_beq x x = true.
-apply nxsfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_nxsfunct6 : EqDecision nxsfunct6 := nxsfunct6_eq_dec.
-#[export]
-Instance Countable_nxsfunct6 : Countable nxsfunct6.
-refine {|
-  encode x := encode (num_of_nxsfunct6 x);
-  decode x := z ← decode x; mret (nxsfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite nxsfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_nxsfunct6 : Inhabited nxsfunct6 := { inhabitant := NXS_VNSRL }.
-
-
-Inductive mmfunct6 :=
-  | MM_VMAND | MM_VMNAND | MM_VMANDN | MM_VMXOR | MM_VMOR | MM_VMNOR | MM_VMORN | MM_VMXNOR.
-Definition num_of_mmfunct6 (arg_ : mmfunct6) : Z :=
-   match arg_ with
-   | MM_VMAND => 0
-   | MM_VMNAND => 1
-   | MM_VMANDN => 2
-   | MM_VMXOR => 3
-   | MM_VMOR => 4
-   | MM_VMNOR => 5
-   | MM_VMORN => 6
-   | MM_VMXNOR => 7
-   end.
-
-Definition mmfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 7)*) : mmfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then MM_VMAND
-   else if Z.eqb (l__0) (1) then MM_VMNAND
-   else if Z.eqb (l__0) (2) then MM_VMANDN
-   else if Z.eqb (l__0) (3) then MM_VMXOR
-   else if Z.eqb (l__0) (4) then MM_VMOR
-   else if Z.eqb (l__0) (5) then MM_VMNOR
-   else if Z.eqb (l__0) (6) then MM_VMORN
-   else MM_VMXNOR.
-
-Lemma mmfunct6_num_of_roundtrip (x : mmfunct6) : mmfunct6_of_num (num_of_mmfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_mmfunct6_injective (x y : mmfunct6) : num_of_mmfunct6 x = num_of_mmfunct6 y -> x = y.
-  intro.
-  rewrite <- (mmfunct6_num_of_roundtrip x).
-  rewrite <- (mmfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition mmfunct6_eq_dec (x y : mmfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_mmfunct6 x) (num_of_mmfunct6 y) with
-  | left e => left (num_of_mmfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition mmfunct6_beq (x y : mmfunct6) : bool :=
-  Z.eqb (num_of_mmfunct6 x) (num_of_mmfunct6 y).
-Lemma mmfunct6_beq_iff x y : mmfunct6_beq x y = true <-> x = y.
-  unfold mmfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_mmfunct6_injective | congruence].
-Qed.
-Lemma mmfunct6_beq_refl x : mmfunct6_beq x x = true.
-apply mmfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_mmfunct6 : EqDecision mmfunct6 := mmfunct6_eq_dec.
-#[export]
-Instance Countable_mmfunct6 : Countable mmfunct6.
-refine {|
-  encode x := encode (num_of_mmfunct6 x);
-  decode x := z ← decode x; mret (mmfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite mmfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_mmfunct6 : Inhabited mmfunct6 := { inhabitant := MM_VMAND }.
-
-
-Inductive nifunct6 := NI_VNCLIPU | NI_VNCLIP.
-Definition num_of_nifunct6 (arg_ : nifunct6) : Z :=
-   match arg_ with | NI_VNCLIPU => 0 | NI_VNCLIP => 1 end.
-
-Definition nifunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : nifunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then NI_VNCLIPU
-   else NI_VNCLIP.
-
-Lemma nifunct6_num_of_roundtrip (x : nifunct6) : nifunct6_of_num (num_of_nifunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_nifunct6_injective (x y : nifunct6) : num_of_nifunct6 x = num_of_nifunct6 y -> x = y.
-  intro.
-  rewrite <- (nifunct6_num_of_roundtrip x).
-  rewrite <- (nifunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition nifunct6_eq_dec (x y : nifunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_nifunct6 x) (num_of_nifunct6 y) with
-  | left e => left (num_of_nifunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition nifunct6_beq (x y : nifunct6) : bool :=
-  Z.eqb (num_of_nifunct6 x) (num_of_nifunct6 y).
-Lemma nifunct6_beq_iff x y : nifunct6_beq x y = true <-> x = y.
-  unfold nifunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_nifunct6_injective | congruence].
-Qed.
-Lemma nifunct6_beq_refl x : nifunct6_beq x x = true.
-apply nifunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_nifunct6 : EqDecision nifunct6 := nifunct6_eq_dec.
-#[export]
-Instance Countable_nifunct6 : Countable nifunct6.
-refine {|
-  encode x := encode (num_of_nifunct6 x);
-  decode x := z ← decode x; mret (nifunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite nifunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_nifunct6 : Inhabited nifunct6 := { inhabitant := NI_VNCLIPU }.
-
-
-Inductive nisfunct6 := NIS_VNSRL | NIS_VNSRA.
-Definition num_of_nisfunct6 (arg_ : nisfunct6) : Z :=
-   match arg_ with | NIS_VNSRL => 0 | NIS_VNSRA => 1 end.
-
-Definition nisfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : nisfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then NIS_VNSRL
-   else NIS_VNSRA.
-
-Lemma nisfunct6_num_of_roundtrip (x : nisfunct6) : nisfunct6_of_num (num_of_nisfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_nisfunct6_injective (x y : nisfunct6) : num_of_nisfunct6 x = num_of_nisfunct6 y -> x = y.
-  intro.
-  rewrite <- (nisfunct6_num_of_roundtrip x).
-  rewrite <- (nisfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition nisfunct6_eq_dec (x y : nisfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_nisfunct6 x) (num_of_nisfunct6 y) with
-  | left e => left (num_of_nisfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition nisfunct6_beq (x y : nisfunct6) : bool :=
-  Z.eqb (num_of_nisfunct6 x) (num_of_nisfunct6 y).
-Lemma nisfunct6_beq_iff x y : nisfunct6_beq x y = true <-> x = y.
-  unfold nisfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_nisfunct6_injective | congruence].
-Qed.
-Lemma nisfunct6_beq_refl x : nisfunct6_beq x x = true.
-apply nisfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_nisfunct6 : EqDecision nisfunct6 := nisfunct6_eq_dec.
-#[export]
-Instance Countable_nisfunct6 : Countable nisfunct6.
-refine {|
-  encode x := encode (num_of_nisfunct6 x);
-  decode x := z ← decode x; mret (nisfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite nisfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_nisfunct6 : Inhabited nisfunct6 := { inhabitant := NIS_VNSRL }.
-
-
-Inductive wvvfunct6 :=
-  | WVV_VADD | WVV_VSUB | WVV_VADDU | WVV_VSUBU | WVV_VWMUL | WVV_VWMULU | WVV_VWMULSU.
-Definition num_of_wvvfunct6 (arg_ : wvvfunct6) : Z :=
-   match arg_ with
-   | WVV_VADD => 0
-   | WVV_VSUB => 1
-   | WVV_VADDU => 2
-   | WVV_VSUBU => 3
-   | WVV_VWMUL => 4
-   | WVV_VWMULU => 5
-   | WVV_VWMULSU => 6
-   end.
-
-Definition wvvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 6)*) : wvvfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then WVV_VADD
-   else if Z.eqb (l__0) (1) then WVV_VSUB
-   else if Z.eqb (l__0) (2) then WVV_VADDU
-   else if Z.eqb (l__0) (3) then WVV_VSUBU
-   else if Z.eqb (l__0) (4) then WVV_VWMUL
-   else if Z.eqb (l__0) (5) then WVV_VWMULU
-   else WVV_VWMULSU.
-
-Lemma wvvfunct6_num_of_roundtrip (x : wvvfunct6) : wvvfunct6_of_num (num_of_wvvfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_wvvfunct6_injective (x y : wvvfunct6) : num_of_wvvfunct6 x = num_of_wvvfunct6 y -> x = y.
-  intro.
-  rewrite <- (wvvfunct6_num_of_roundtrip x).
-  rewrite <- (wvvfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition wvvfunct6_eq_dec (x y : wvvfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_wvvfunct6 x) (num_of_wvvfunct6 y) with
-  | left e => left (num_of_wvvfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition wvvfunct6_beq (x y : wvvfunct6) : bool :=
-  Z.eqb (num_of_wvvfunct6 x) (num_of_wvvfunct6 y).
-Lemma wvvfunct6_beq_iff x y : wvvfunct6_beq x y = true <-> x = y.
-  unfold wvvfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_wvvfunct6_injective | congruence].
-Qed.
-Lemma wvvfunct6_beq_refl x : wvvfunct6_beq x x = true.
-apply wvvfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_wvvfunct6 : EqDecision wvvfunct6 := wvvfunct6_eq_dec.
-#[export]
-Instance Countable_wvvfunct6 : Countable wvvfunct6.
-refine {|
-  encode x := encode (num_of_wvvfunct6 x);
-  decode x := z ← decode x; mret (wvvfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite wvvfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_wvvfunct6 : Inhabited wvvfunct6 := { inhabitant := WVV_VADD }.
-
-
-Inductive wvfunct6 := WV_VADD | WV_VSUB | WV_VADDU | WV_VSUBU.
-Definition num_of_wvfunct6 (arg_ : wvfunct6) : Z :=
-   match arg_ with | WV_VADD => 0 | WV_VSUB => 1 | WV_VADDU => 2 | WV_VSUBU => 3 end.
-
-Definition wvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : wvfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then WV_VADD
-   else if Z.eqb (l__0) (1) then WV_VSUB
-   else if Z.eqb (l__0) (2) then WV_VADDU
-   else WV_VSUBU.
-
-Lemma wvfunct6_num_of_roundtrip (x : wvfunct6) : wvfunct6_of_num (num_of_wvfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_wvfunct6_injective (x y : wvfunct6) : num_of_wvfunct6 x = num_of_wvfunct6 y -> x = y.
-  intro.
-  rewrite <- (wvfunct6_num_of_roundtrip x).
-  rewrite <- (wvfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition wvfunct6_eq_dec (x y : wvfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_wvfunct6 x) (num_of_wvfunct6 y) with
-  | left e => left (num_of_wvfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition wvfunct6_beq (x y : wvfunct6) : bool :=
-  Z.eqb (num_of_wvfunct6 x) (num_of_wvfunct6 y).
-Lemma wvfunct6_beq_iff x y : wvfunct6_beq x y = true <-> x = y.
-  unfold wvfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_wvfunct6_injective | congruence].
-Qed.
-Lemma wvfunct6_beq_refl x : wvfunct6_beq x x = true.
-apply wvfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_wvfunct6 : EqDecision wvfunct6 := wvfunct6_eq_dec.
-#[export]
-Instance Countable_wvfunct6 : Countable wvfunct6.
-refine {|
-  encode x := encode (num_of_wvfunct6 x);
-  decode x := z ← decode x; mret (wvfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite wvfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_wvfunct6 : Inhabited wvfunct6 := { inhabitant := WV_VADD }.
-
-
-Inductive wvxfunct6 :=
-  | WVX_VADD | WVX_VSUB | WVX_VADDU | WVX_VSUBU | WVX_VWMUL | WVX_VWMULU | WVX_VWMULSU.
-Definition num_of_wvxfunct6 (arg_ : wvxfunct6) : Z :=
-   match arg_ with
-   | WVX_VADD => 0
-   | WVX_VSUB => 1
-   | WVX_VADDU => 2
-   | WVX_VSUBU => 3
-   | WVX_VWMUL => 4
-   | WVX_VWMULU => 5
-   | WVX_VWMULSU => 6
-   end.
-
-Definition wvxfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 6)*) : wvxfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then WVX_VADD
-   else if Z.eqb (l__0) (1) then WVX_VSUB
-   else if Z.eqb (l__0) (2) then WVX_VADDU
-   else if Z.eqb (l__0) (3) then WVX_VSUBU
-   else if Z.eqb (l__0) (4) then WVX_VWMUL
-   else if Z.eqb (l__0) (5) then WVX_VWMULU
-   else WVX_VWMULSU.
-
-Lemma wvxfunct6_num_of_roundtrip (x : wvxfunct6) : wvxfunct6_of_num (num_of_wvxfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_wvxfunct6_injective (x y : wvxfunct6) : num_of_wvxfunct6 x = num_of_wvxfunct6 y -> x = y.
-  intro.
-  rewrite <- (wvxfunct6_num_of_roundtrip x).
-  rewrite <- (wvxfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition wvxfunct6_eq_dec (x y : wvxfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_wvxfunct6 x) (num_of_wvxfunct6 y) with
-  | left e => left (num_of_wvxfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition wvxfunct6_beq (x y : wvxfunct6) : bool :=
-  Z.eqb (num_of_wvxfunct6 x) (num_of_wvxfunct6 y).
-Lemma wvxfunct6_beq_iff x y : wvxfunct6_beq x y = true <-> x = y.
-  unfold wvxfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_wvxfunct6_injective | congruence].
-Qed.
-Lemma wvxfunct6_beq_refl x : wvxfunct6_beq x x = true.
-apply wvxfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_wvxfunct6 : EqDecision wvxfunct6 := wvxfunct6_eq_dec.
-#[export]
-Instance Countable_wvxfunct6 : Countable wvxfunct6.
-refine {|
-  encode x := encode (num_of_wvxfunct6 x);
-  decode x := z ← decode x; mret (wvxfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite wvxfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_wvxfunct6 : Inhabited wvxfunct6 := { inhabitant := WVX_VADD }.
-
-
-Inductive wxfunct6 := WX_VADD | WX_VSUB | WX_VADDU | WX_VSUBU.
-Definition num_of_wxfunct6 (arg_ : wxfunct6) : Z :=
-   match arg_ with | WX_VADD => 0 | WX_VSUB => 1 | WX_VADDU => 2 | WX_VSUBU => 3 end.
-
-Definition wxfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : wxfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then WX_VADD
-   else if Z.eqb (l__0) (1) then WX_VSUB
-   else if Z.eqb (l__0) (2) then WX_VADDU
-   else WX_VSUBU.
-
-Lemma wxfunct6_num_of_roundtrip (x : wxfunct6) : wxfunct6_of_num (num_of_wxfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_wxfunct6_injective (x y : wxfunct6) : num_of_wxfunct6 x = num_of_wxfunct6 y -> x = y.
-  intro.
-  rewrite <- (wxfunct6_num_of_roundtrip x).
-  rewrite <- (wxfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition wxfunct6_eq_dec (x y : wxfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_wxfunct6 x) (num_of_wxfunct6 y) with
-  | left e => left (num_of_wxfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition wxfunct6_beq (x y : wxfunct6) : bool :=
-  Z.eqb (num_of_wxfunct6 x) (num_of_wxfunct6 y).
-Lemma wxfunct6_beq_iff x y : wxfunct6_beq x y = true <-> x = y.
-  unfold wxfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_wxfunct6_injective | congruence].
-Qed.
-Lemma wxfunct6_beq_refl x : wxfunct6_beq x x = true.
-apply wxfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_wxfunct6 : EqDecision wxfunct6 := wxfunct6_eq_dec.
-#[export]
-Instance Countable_wxfunct6 : Countable wxfunct6.
-refine {|
-  encode x := encode (num_of_wxfunct6 x);
-  decode x := z ← decode x; mret (wxfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite wxfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_wxfunct6 : Inhabited wxfunct6 := { inhabitant := WX_VADD }.
-
-
-Inductive vextfunct6 := VEXT2_ZVF2 | VEXT2_SVF2 | VEXT4_ZVF4 | VEXT4_SVF4 | VEXT8_ZVF8 | VEXT8_SVF8.
-Definition num_of_vextfunct6 (arg_ : vextfunct6) : Z :=
-   match arg_ with
-   | VEXT2_ZVF2 => 0
-   | VEXT2_SVF2 => 1
-   | VEXT4_ZVF4 => 2
-   | VEXT4_SVF4 => 3
-   | VEXT8_ZVF8 => 4
-   | VEXT8_SVF8 => 5
-   end.
-
-Definition vextfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 5)*) : vextfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VEXT2_ZVF2
-   else if Z.eqb (l__0) (1) then VEXT2_SVF2
-   else if Z.eqb (l__0) (2) then VEXT4_ZVF4
-   else if Z.eqb (l__0) (3) then VEXT4_SVF4
-   else if Z.eqb (l__0) (4) then VEXT8_ZVF8
-   else VEXT8_SVF8.
-
-Lemma vextfunct6_num_of_roundtrip (x : vextfunct6) : vextfunct6_of_num (num_of_vextfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vextfunct6_injective (x y : vextfunct6) : num_of_vextfunct6 x = num_of_vextfunct6 y -> x = y.
-  intro.
-  rewrite <- (vextfunct6_num_of_roundtrip x).
-  rewrite <- (vextfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vextfunct6_eq_dec (x y : vextfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vextfunct6 x) (num_of_vextfunct6 y) with
-  | left e => left (num_of_vextfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vextfunct6_beq (x y : vextfunct6) : bool :=
-  Z.eqb (num_of_vextfunct6 x) (num_of_vextfunct6 y).
-Lemma vextfunct6_beq_iff x y : vextfunct6_beq x y = true <-> x = y.
-  unfold vextfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vextfunct6_injective | congruence].
-Qed.
-Lemma vextfunct6_beq_refl x : vextfunct6_beq x x = true.
-apply vextfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vextfunct6 : EqDecision vextfunct6 := vextfunct6_eq_dec.
-#[export]
-Instance Countable_vextfunct6 : Countable vextfunct6.
-refine {|
-  encode x := encode (num_of_vextfunct6 x);
-  decode x := z ← decode x; mret (vextfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vextfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vextfunct6 : Inhabited vextfunct6 := { inhabitant := VEXT2_ZVF2 }.
-
-
-Inductive vxfunct6 :=
-  | VX_VADD
-  | VX_VSUB
-  | VX_VRSUB
-  | VX_VMINU
-  | VX_VMIN
-  | VX_VMAXU
-  | VX_VMAX
-  | VX_VAND
-  | VX_VOR
-  | VX_VXOR
-  | VX_VSADDU
-  | VX_VSADD
-  | VX_VSSUBU
-  | VX_VSSUB
-  | VX_VSLL
-  | VX_VSMUL
-  | VX_VSRL
-  | VX_VSRA
-  | VX_VSSRL
-  | VX_VSSRA.
-Definition num_of_vxfunct6 (arg_ : vxfunct6) : Z :=
-   match arg_ with
-   | VX_VADD => 0
-   | VX_VSUB => 1
-   | VX_VRSUB => 2
-   | VX_VMINU => 3
-   | VX_VMIN => 4
-   | VX_VMAXU => 5
-   | VX_VMAX => 6
-   | VX_VAND => 7
-   | VX_VOR => 8
-   | VX_VXOR => 9
-   | VX_VSADDU => 10
-   | VX_VSADD => 11
-   | VX_VSSUBU => 12
-   | VX_VSSUB => 13
-   | VX_VSLL => 14
-   | VX_VSMUL => 15
-   | VX_VSRL => 16
-   | VX_VSRA => 17
-   | VX_VSSRL => 18
-   | VX_VSSRA => 19
-   end.
-
-Definition vxfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 19)*) : vxfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VX_VADD
-   else if Z.eqb (l__0) (1) then VX_VSUB
-   else if Z.eqb (l__0) (2) then VX_VRSUB
-   else if Z.eqb (l__0) (3) then VX_VMINU
-   else if Z.eqb (l__0) (4) then VX_VMIN
-   else if Z.eqb (l__0) (5) then VX_VMAXU
-   else if Z.eqb (l__0) (6) then VX_VMAX
-   else if Z.eqb (l__0) (7) then VX_VAND
-   else if Z.eqb (l__0) (8) then VX_VOR
-   else if Z.eqb (l__0) (9) then VX_VXOR
-   else if Z.eqb (l__0) (10) then VX_VSADDU
-   else if Z.eqb (l__0) (11) then VX_VSADD
-   else if Z.eqb (l__0) (12) then VX_VSSUBU
-   else if Z.eqb (l__0) (13) then VX_VSSUB
-   else if Z.eqb (l__0) (14) then VX_VSLL
-   else if Z.eqb (l__0) (15) then VX_VSMUL
-   else if Z.eqb (l__0) (16) then VX_VSRL
-   else if Z.eqb (l__0) (17) then VX_VSRA
-   else if Z.eqb (l__0) (18) then VX_VSSRL
-   else VX_VSSRA.
-
-Lemma vxfunct6_num_of_roundtrip (x : vxfunct6) : vxfunct6_of_num (num_of_vxfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vxfunct6_injective (x y : vxfunct6) : num_of_vxfunct6 x = num_of_vxfunct6 y -> x = y.
-  intro.
-  rewrite <- (vxfunct6_num_of_roundtrip x).
-  rewrite <- (vxfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vxfunct6_eq_dec (x y : vxfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vxfunct6 x) (num_of_vxfunct6 y) with
-  | left e => left (num_of_vxfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vxfunct6_beq (x y : vxfunct6) : bool :=
-  Z.eqb (num_of_vxfunct6 x) (num_of_vxfunct6 y).
-Lemma vxfunct6_beq_iff x y : vxfunct6_beq x y = true <-> x = y.
-  unfold vxfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vxfunct6_injective | congruence].
-Qed.
-Lemma vxfunct6_beq_refl x : vxfunct6_beq x x = true.
-apply vxfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vxfunct6 : EqDecision vxfunct6 := vxfunct6_eq_dec.
-#[export]
-Instance Countable_vxfunct6 : Countable vxfunct6.
-refine {|
-  encode x := encode (num_of_vxfunct6 x);
-  decode x := z ← decode x; mret (vxfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vxfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vxfunct6 : Inhabited vxfunct6 := { inhabitant := VX_VADD }.
-
-
-Inductive vifunct6 :=
-  | VI_VADD
-  | VI_VRSUB
-  | VI_VAND
-  | VI_VOR
-  | VI_VXOR
-  | VI_VSADDU
-  | VI_VSADD
-  | VI_VSLL
-  | VI_VSRL
-  | VI_VSRA
-  | VI_VSSRL
-  | VI_VSSRA.
-Definition num_of_vifunct6 (arg_ : vifunct6) : Z :=
-   match arg_ with
-   | VI_VADD => 0
-   | VI_VRSUB => 1
-   | VI_VAND => 2
-   | VI_VOR => 3
-   | VI_VXOR => 4
-   | VI_VSADDU => 5
-   | VI_VSADD => 6
-   | VI_VSLL => 7
-   | VI_VSRL => 8
-   | VI_VSRA => 9
-   | VI_VSSRL => 10
-   | VI_VSSRA => 11
-   end.
-
-Definition vifunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 11)*) : vifunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VI_VADD
-   else if Z.eqb (l__0) (1) then VI_VRSUB
-   else if Z.eqb (l__0) (2) then VI_VAND
-   else if Z.eqb (l__0) (3) then VI_VOR
-   else if Z.eqb (l__0) (4) then VI_VXOR
-   else if Z.eqb (l__0) (5) then VI_VSADDU
-   else if Z.eqb (l__0) (6) then VI_VSADD
-   else if Z.eqb (l__0) (7) then VI_VSLL
-   else if Z.eqb (l__0) (8) then VI_VSRL
-   else if Z.eqb (l__0) (9) then VI_VSRA
-   else if Z.eqb (l__0) (10) then VI_VSSRL
-   else VI_VSSRA.
-
-Lemma vifunct6_num_of_roundtrip (x : vifunct6) : vifunct6_of_num (num_of_vifunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vifunct6_injective (x y : vifunct6) : num_of_vifunct6 x = num_of_vifunct6 y -> x = y.
-  intro.
-  rewrite <- (vifunct6_num_of_roundtrip x).
-  rewrite <- (vifunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vifunct6_eq_dec (x y : vifunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vifunct6 x) (num_of_vifunct6 y) with
-  | left e => left (num_of_vifunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vifunct6_beq (x y : vifunct6) : bool :=
-  Z.eqb (num_of_vifunct6 x) (num_of_vifunct6 y).
-Lemma vifunct6_beq_iff x y : vifunct6_beq x y = true <-> x = y.
-  unfold vifunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vifunct6_injective | congruence].
-Qed.
-Lemma vifunct6_beq_refl x : vifunct6_beq x x = true.
-apply vifunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vifunct6 : EqDecision vifunct6 := vifunct6_eq_dec.
-#[export]
-Instance Countable_vifunct6 : Countable vifunct6.
-refine {|
-  encode x := encode (num_of_vifunct6 x);
-  decode x := z ← decode x; mret (vifunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vifunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vifunct6 : Inhabited vifunct6 := { inhabitant := VI_VADD }.
-
-
-Inductive vxsgfunct6 := VX_VSLIDEUP | VX_VSLIDEDOWN | VX_VRGATHER.
-Definition num_of_vxsgfunct6 (arg_ : vxsgfunct6) : Z :=
-   match arg_ with | VX_VSLIDEUP => 0 | VX_VSLIDEDOWN => 1 | VX_VRGATHER => 2 end.
-
-Definition vxsgfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 2)*) : vxsgfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VX_VSLIDEUP
-   else if Z.eqb (l__0) (1) then VX_VSLIDEDOWN
-   else VX_VRGATHER.
-
-Lemma vxsgfunct6_num_of_roundtrip (x : vxsgfunct6) : vxsgfunct6_of_num (num_of_vxsgfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vxsgfunct6_injective (x y : vxsgfunct6) : num_of_vxsgfunct6 x = num_of_vxsgfunct6 y -> x = y.
-  intro.
-  rewrite <- (vxsgfunct6_num_of_roundtrip x).
-  rewrite <- (vxsgfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vxsgfunct6_eq_dec (x y : vxsgfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vxsgfunct6 x) (num_of_vxsgfunct6 y) with
-  | left e => left (num_of_vxsgfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vxsgfunct6_beq (x y : vxsgfunct6) : bool :=
-  Z.eqb (num_of_vxsgfunct6 x) (num_of_vxsgfunct6 y).
-Lemma vxsgfunct6_beq_iff x y : vxsgfunct6_beq x y = true <-> x = y.
-  unfold vxsgfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vxsgfunct6_injective | congruence].
-Qed.
-Lemma vxsgfunct6_beq_refl x : vxsgfunct6_beq x x = true.
-apply vxsgfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vxsgfunct6 : EqDecision vxsgfunct6 := vxsgfunct6_eq_dec.
-#[export]
-Instance Countable_vxsgfunct6 : Countable vxsgfunct6.
-refine {|
-  encode x := encode (num_of_vxsgfunct6 x);
-  decode x := z ← decode x; mret (vxsgfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vxsgfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vxsgfunct6 : Inhabited vxsgfunct6 := { inhabitant := VX_VSLIDEUP }.
-
-
-Inductive visgfunct6 := VI_VSLIDEUP | VI_VSLIDEDOWN | VI_VRGATHER.
-Definition num_of_visgfunct6 (arg_ : visgfunct6) : Z :=
-   match arg_ with | VI_VSLIDEUP => 0 | VI_VSLIDEDOWN => 1 | VI_VRGATHER => 2 end.
-
-Definition visgfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 2)*) : visgfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VI_VSLIDEUP
-   else if Z.eqb (l__0) (1) then VI_VSLIDEDOWN
-   else VI_VRGATHER.
-
-Lemma visgfunct6_num_of_roundtrip (x : visgfunct6) : visgfunct6_of_num (num_of_visgfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_visgfunct6_injective (x y : visgfunct6) : num_of_visgfunct6 x = num_of_visgfunct6 y -> x = y.
-  intro.
-  rewrite <- (visgfunct6_num_of_roundtrip x).
-  rewrite <- (visgfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition visgfunct6_eq_dec (x y : visgfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_visgfunct6 x) (num_of_visgfunct6 y) with
-  | left e => left (num_of_visgfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition visgfunct6_beq (x y : visgfunct6) : bool :=
-  Z.eqb (num_of_visgfunct6 x) (num_of_visgfunct6 y).
-Lemma visgfunct6_beq_iff x y : visgfunct6_beq x y = true <-> x = y.
-  unfold visgfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_visgfunct6_injective | congruence].
-Qed.
-Lemma visgfunct6_beq_refl x : visgfunct6_beq x x = true.
-apply visgfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_visgfunct6 : EqDecision visgfunct6 := visgfunct6_eq_dec.
-#[export]
-Instance Countable_visgfunct6 : Countable visgfunct6.
-refine {|
-  encode x := encode (num_of_visgfunct6 x);
-  decode x := z ← decode x; mret (visgfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite visgfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_visgfunct6 : Inhabited visgfunct6 := { inhabitant := VI_VSLIDEUP }.
-
-
-Inductive mvvfunct6 :=
-  | MVV_VAADDU
-  | MVV_VAADD
-  | MVV_VASUBU
-  | MVV_VASUB
-  | MVV_VMUL
-  | MVV_VMULH
-  | MVV_VMULHU
-  | MVV_VMULHSU
-  | MVV_VDIVU
-  | MVV_VDIV
-  | MVV_VREMU
-  | MVV_VREM.
-Definition num_of_mvvfunct6 (arg_ : mvvfunct6) : Z :=
-   match arg_ with
-   | MVV_VAADDU => 0
-   | MVV_VAADD => 1
-   | MVV_VASUBU => 2
-   | MVV_VASUB => 3
-   | MVV_VMUL => 4
-   | MVV_VMULH => 5
-   | MVV_VMULHU => 6
-   | MVV_VMULHSU => 7
-   | MVV_VDIVU => 8
-   | MVV_VDIV => 9
-   | MVV_VREMU => 10
-   | MVV_VREM => 11
-   end.
-
-Definition mvvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 11)*) : mvvfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then MVV_VAADDU
-   else if Z.eqb (l__0) (1) then MVV_VAADD
-   else if Z.eqb (l__0) (2) then MVV_VASUBU
-   else if Z.eqb (l__0) (3) then MVV_VASUB
-   else if Z.eqb (l__0) (4) then MVV_VMUL
-   else if Z.eqb (l__0) (5) then MVV_VMULH
-   else if Z.eqb (l__0) (6) then MVV_VMULHU
-   else if Z.eqb (l__0) (7) then MVV_VMULHSU
-   else if Z.eqb (l__0) (8) then MVV_VDIVU
-   else if Z.eqb (l__0) (9) then MVV_VDIV
-   else if Z.eqb (l__0) (10) then MVV_VREMU
-   else MVV_VREM.
-
-Lemma mvvfunct6_num_of_roundtrip (x : mvvfunct6) : mvvfunct6_of_num (num_of_mvvfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_mvvfunct6_injective (x y : mvvfunct6) : num_of_mvvfunct6 x = num_of_mvvfunct6 y -> x = y.
-  intro.
-  rewrite <- (mvvfunct6_num_of_roundtrip x).
-  rewrite <- (mvvfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition mvvfunct6_eq_dec (x y : mvvfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_mvvfunct6 x) (num_of_mvvfunct6 y) with
-  | left e => left (num_of_mvvfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition mvvfunct6_beq (x y : mvvfunct6) : bool :=
-  Z.eqb (num_of_mvvfunct6 x) (num_of_mvvfunct6 y).
-Lemma mvvfunct6_beq_iff x y : mvvfunct6_beq x y = true <-> x = y.
-  unfold mvvfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_mvvfunct6_injective | congruence].
-Qed.
-Lemma mvvfunct6_beq_refl x : mvvfunct6_beq x x = true.
-apply mvvfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_mvvfunct6 : EqDecision mvvfunct6 := mvvfunct6_eq_dec.
-#[export]
-Instance Countable_mvvfunct6 : Countable mvvfunct6.
-refine {|
-  encode x := encode (num_of_mvvfunct6 x);
-  decode x := z ← decode x; mret (mvvfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite mvvfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_mvvfunct6 : Inhabited mvvfunct6 := { inhabitant := MVV_VAADDU }.
-
-
-Inductive mvvmafunct6 := MVV_VMACC | MVV_VNMSAC | MVV_VMADD | MVV_VNMSUB.
-Definition num_of_mvvmafunct6 (arg_ : mvvmafunct6) : Z :=
-   match arg_ with | MVV_VMACC => 0 | MVV_VNMSAC => 1 | MVV_VMADD => 2 | MVV_VNMSUB => 3 end.
-
-Definition mvvmafunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : mvvmafunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then MVV_VMACC
-   else if Z.eqb (l__0) (1) then MVV_VNMSAC
-   else if Z.eqb (l__0) (2) then MVV_VMADD
-   else MVV_VNMSUB.
-
-Lemma mvvmafunct6_num_of_roundtrip (x : mvvmafunct6) : mvvmafunct6_of_num (num_of_mvvmafunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_mvvmafunct6_injective (x y : mvvmafunct6) : num_of_mvvmafunct6 x = num_of_mvvmafunct6 y -> x = y.
-  intro.
-  rewrite <- (mvvmafunct6_num_of_roundtrip x).
-  rewrite <- (mvvmafunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition mvvmafunct6_eq_dec (x y : mvvmafunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_mvvmafunct6 x) (num_of_mvvmafunct6 y) with
-  | left e => left (num_of_mvvmafunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition mvvmafunct6_beq (x y : mvvmafunct6) : bool :=
-  Z.eqb (num_of_mvvmafunct6 x) (num_of_mvvmafunct6 y).
-Lemma mvvmafunct6_beq_iff x y : mvvmafunct6_beq x y = true <-> x = y.
-  unfold mvvmafunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_mvvmafunct6_injective | congruence].
-Qed.
-Lemma mvvmafunct6_beq_refl x : mvvmafunct6_beq x x = true.
-apply mvvmafunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_mvvmafunct6 : EqDecision mvvmafunct6 := mvvmafunct6_eq_dec.
-#[export]
-Instance Countable_mvvmafunct6 : Countable mvvmafunct6.
-refine {|
-  encode x := encode (num_of_mvvmafunct6 x);
-  decode x := z ← decode x; mret (mvvmafunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite mvvmafunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_mvvmafunct6 : Inhabited mvvmafunct6 := { inhabitant := MVV_VMACC }.
-
-
-Inductive rmvvfunct6 :=
-  | MVV_VREDSUM
-  | MVV_VREDAND
-  | MVV_VREDOR
-  | MVV_VREDXOR
-  | MVV_VREDMINU
-  | MVV_VREDMIN
-  | MVV_VREDMAXU
-  | MVV_VREDMAX.
-Definition num_of_rmvvfunct6 (arg_ : rmvvfunct6) : Z :=
-   match arg_ with
-   | MVV_VREDSUM => 0
-   | MVV_VREDAND => 1
-   | MVV_VREDOR => 2
-   | MVV_VREDXOR => 3
-   | MVV_VREDMINU => 4
-   | MVV_VREDMIN => 5
-   | MVV_VREDMAXU => 6
-   | MVV_VREDMAX => 7
-   end.
-
-Definition rmvvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 7)*) : rmvvfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then MVV_VREDSUM
-   else if Z.eqb (l__0) (1) then MVV_VREDAND
-   else if Z.eqb (l__0) (2) then MVV_VREDOR
-   else if Z.eqb (l__0) (3) then MVV_VREDXOR
-   else if Z.eqb (l__0) (4) then MVV_VREDMINU
-   else if Z.eqb (l__0) (5) then MVV_VREDMIN
-   else if Z.eqb (l__0) (6) then MVV_VREDMAXU
-   else MVV_VREDMAX.
-
-Lemma rmvvfunct6_num_of_roundtrip (x : rmvvfunct6) : rmvvfunct6_of_num (num_of_rmvvfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_rmvvfunct6_injective (x y : rmvvfunct6) : num_of_rmvvfunct6 x = num_of_rmvvfunct6 y -> x = y.
-  intro.
-  rewrite <- (rmvvfunct6_num_of_roundtrip x).
-  rewrite <- (rmvvfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition rmvvfunct6_eq_dec (x y : rmvvfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_rmvvfunct6 x) (num_of_rmvvfunct6 y) with
-  | left e => left (num_of_rmvvfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition rmvvfunct6_beq (x y : rmvvfunct6) : bool :=
-  Z.eqb (num_of_rmvvfunct6 x) (num_of_rmvvfunct6 y).
-Lemma rmvvfunct6_beq_iff x y : rmvvfunct6_beq x y = true <-> x = y.
-  unfold rmvvfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_rmvvfunct6_injective | congruence].
-Qed.
-Lemma rmvvfunct6_beq_refl x : rmvvfunct6_beq x x = true.
-apply rmvvfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_rmvvfunct6 : EqDecision rmvvfunct6 := rmvvfunct6_eq_dec.
-#[export]
-Instance Countable_rmvvfunct6 : Countable rmvvfunct6.
-refine {|
-  encode x := encode (num_of_rmvvfunct6 x);
-  decode x := z ← decode x; mret (rmvvfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite rmvvfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_rmvvfunct6 : Inhabited rmvvfunct6 := { inhabitant := MVV_VREDSUM }.
-
-
-Inductive rivvfunct6 := IVV_VWREDSUMU | IVV_VWREDSUM.
-Definition num_of_rivvfunct6 (arg_ : rivvfunct6) : Z :=
-   match arg_ with | IVV_VWREDSUMU => 0 | IVV_VWREDSUM => 1 end.
-
-Definition rivvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : rivvfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then IVV_VWREDSUMU
-   else IVV_VWREDSUM.
-
-Lemma rivvfunct6_num_of_roundtrip (x : rivvfunct6) : rivvfunct6_of_num (num_of_rivvfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_rivvfunct6_injective (x y : rivvfunct6) : num_of_rivvfunct6 x = num_of_rivvfunct6 y -> x = y.
-  intro.
-  rewrite <- (rivvfunct6_num_of_roundtrip x).
-  rewrite <- (rivvfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition rivvfunct6_eq_dec (x y : rivvfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_rivvfunct6 x) (num_of_rivvfunct6 y) with
-  | left e => left (num_of_rivvfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition rivvfunct6_beq (x y : rivvfunct6) : bool :=
-  Z.eqb (num_of_rivvfunct6 x) (num_of_rivvfunct6 y).
-Lemma rivvfunct6_beq_iff x y : rivvfunct6_beq x y = true <-> x = y.
-  unfold rivvfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_rivvfunct6_injective | congruence].
-Qed.
-Lemma rivvfunct6_beq_refl x : rivvfunct6_beq x x = true.
-apply rivvfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_rivvfunct6 : EqDecision rivvfunct6 := rivvfunct6_eq_dec.
-#[export]
-Instance Countable_rivvfunct6 : Countable rivvfunct6.
-refine {|
-  encode x := encode (num_of_rivvfunct6 x);
-  decode x := z ← decode x; mret (rivvfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite rivvfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_rivvfunct6 : Inhabited rivvfunct6 := { inhabitant := IVV_VWREDSUMU }.
-
-
-Inductive rfvvfunct6 := FVV_VFREDOSUM | FVV_VFREDUSUM | FVV_VFREDMAX | FVV_VFREDMIN.
-Definition num_of_rfvvfunct6 (arg_ : rfvvfunct6) : Z :=
-   match arg_ with
-   | FVV_VFREDOSUM => 0
-   | FVV_VFREDUSUM => 1
-   | FVV_VFREDMAX => 2
-   | FVV_VFREDMIN => 3
-   end.
-
-Definition rfvvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : rfvvfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then FVV_VFREDOSUM
-   else if Z.eqb (l__0) (1) then FVV_VFREDUSUM
-   else if Z.eqb (l__0) (2) then FVV_VFREDMAX
-   else FVV_VFREDMIN.
-
-Lemma rfvvfunct6_num_of_roundtrip (x : rfvvfunct6) : rfvvfunct6_of_num (num_of_rfvvfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_rfvvfunct6_injective (x y : rfvvfunct6) : num_of_rfvvfunct6 x = num_of_rfvvfunct6 y -> x = y.
-  intro.
-  rewrite <- (rfvvfunct6_num_of_roundtrip x).
-  rewrite <- (rfvvfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition rfvvfunct6_eq_dec (x y : rfvvfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_rfvvfunct6 x) (num_of_rfvvfunct6 y) with
-  | left e => left (num_of_rfvvfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition rfvvfunct6_beq (x y : rfvvfunct6) : bool :=
-  Z.eqb (num_of_rfvvfunct6 x) (num_of_rfvvfunct6 y).
-Lemma rfvvfunct6_beq_iff x y : rfvvfunct6_beq x y = true <-> x = y.
-  unfold rfvvfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_rfvvfunct6_injective | congruence].
-Qed.
-Lemma rfvvfunct6_beq_refl x : rfvvfunct6_beq x x = true.
-apply rfvvfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_rfvvfunct6 : EqDecision rfvvfunct6 := rfvvfunct6_eq_dec.
-#[export]
-Instance Countable_rfvvfunct6 : Countable rfvvfunct6.
-refine {|
-  encode x := encode (num_of_rfvvfunct6 x);
-  decode x := z ← decode x; mret (rfvvfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite rfvvfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_rfvvfunct6 : Inhabited rfvvfunct6 := { inhabitant := FVV_VFREDOSUM }.
-
-
-Inductive rfwvvfunct6 := FVV_VFWREDOSUM | FVV_VFWREDUSUM.
-Definition num_of_rfwvvfunct6 (arg_ : rfwvvfunct6) : Z :=
-   match arg_ with | FVV_VFWREDOSUM => 0 | FVV_VFWREDUSUM => 1 end.
-
-Definition rfwvvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : rfwvvfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then FVV_VFWREDOSUM
-   else FVV_VFWREDUSUM.
-
-Lemma rfwvvfunct6_num_of_roundtrip (x : rfwvvfunct6) : rfwvvfunct6_of_num (num_of_rfwvvfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_rfwvvfunct6_injective (x y : rfwvvfunct6) : num_of_rfwvvfunct6 x = num_of_rfwvvfunct6 y -> x = y.
-  intro.
-  rewrite <- (rfwvvfunct6_num_of_roundtrip x).
-  rewrite <- (rfwvvfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition rfwvvfunct6_eq_dec (x y : rfwvvfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_rfwvvfunct6 x) (num_of_rfwvvfunct6 y) with
-  | left e => left (num_of_rfwvvfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition rfwvvfunct6_beq (x y : rfwvvfunct6) : bool :=
-  Z.eqb (num_of_rfwvvfunct6 x) (num_of_rfwvvfunct6 y).
-Lemma rfwvvfunct6_beq_iff x y : rfwvvfunct6_beq x y = true <-> x = y.
-  unfold rfwvvfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_rfwvvfunct6_injective | congruence].
-Qed.
-Lemma rfwvvfunct6_beq_refl x : rfwvvfunct6_beq x x = true.
-apply rfwvvfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_rfwvvfunct6 : EqDecision rfwvvfunct6 := rfwvvfunct6_eq_dec.
-#[export]
-Instance Countable_rfwvvfunct6 : Countable rfwvvfunct6.
-refine {|
-  encode x := encode (num_of_rfwvvfunct6 x);
-  decode x := z ← decode x; mret (rfwvvfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite rfwvvfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_rfwvvfunct6 : Inhabited rfwvvfunct6 := { inhabitant := FVV_VFWREDOSUM }.
-
-
-Inductive wmvvfunct6 := WMVV_VWMACCU | WMVV_VWMACC | WMVV_VWMACCSU.
-Definition num_of_wmvvfunct6 (arg_ : wmvvfunct6) : Z :=
-   match arg_ with | WMVV_VWMACCU => 0 | WMVV_VWMACC => 1 | WMVV_VWMACCSU => 2 end.
-
-Definition wmvvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 2)*) : wmvvfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then WMVV_VWMACCU
-   else if Z.eqb (l__0) (1) then WMVV_VWMACC
-   else WMVV_VWMACCSU.
-
-Lemma wmvvfunct6_num_of_roundtrip (x : wmvvfunct6) : wmvvfunct6_of_num (num_of_wmvvfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_wmvvfunct6_injective (x y : wmvvfunct6) : num_of_wmvvfunct6 x = num_of_wmvvfunct6 y -> x = y.
-  intro.
-  rewrite <- (wmvvfunct6_num_of_roundtrip x).
-  rewrite <- (wmvvfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition wmvvfunct6_eq_dec (x y : wmvvfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_wmvvfunct6 x) (num_of_wmvvfunct6 y) with
-  | left e => left (num_of_wmvvfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition wmvvfunct6_beq (x y : wmvvfunct6) : bool :=
-  Z.eqb (num_of_wmvvfunct6 x) (num_of_wmvvfunct6 y).
-Lemma wmvvfunct6_beq_iff x y : wmvvfunct6_beq x y = true <-> x = y.
-  unfold wmvvfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_wmvvfunct6_injective | congruence].
-Qed.
-Lemma wmvvfunct6_beq_refl x : wmvvfunct6_beq x x = true.
-apply wmvvfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_wmvvfunct6 : EqDecision wmvvfunct6 := wmvvfunct6_eq_dec.
-#[export]
-Instance Countable_wmvvfunct6 : Countable wmvvfunct6.
-refine {|
-  encode x := encode (num_of_wmvvfunct6 x);
-  decode x := z ← decode x; mret (wmvvfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite wmvvfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_wmvvfunct6 : Inhabited wmvvfunct6 := { inhabitant := WMVV_VWMACCU }.
-
-
-Inductive mvxfunct6 :=
-  | MVX_VAADDU
-  | MVX_VAADD
-  | MVX_VASUBU
-  | MVX_VASUB
-  | MVX_VSLIDE1UP
-  | MVX_VSLIDE1DOWN
-  | MVX_VMUL
-  | MVX_VMULH
-  | MVX_VMULHU
-  | MVX_VMULHSU
-  | MVX_VDIVU
-  | MVX_VDIV
-  | MVX_VREMU
-  | MVX_VREM.
-Definition num_of_mvxfunct6 (arg_ : mvxfunct6) : Z :=
-   match arg_ with
-   | MVX_VAADDU => 0
-   | MVX_VAADD => 1
-   | MVX_VASUBU => 2
-   | MVX_VASUB => 3
-   | MVX_VSLIDE1UP => 4
-   | MVX_VSLIDE1DOWN => 5
-   | MVX_VMUL => 6
-   | MVX_VMULH => 7
-   | MVX_VMULHU => 8
-   | MVX_VMULHSU => 9
-   | MVX_VDIVU => 10
-   | MVX_VDIV => 11
-   | MVX_VREMU => 12
-   | MVX_VREM => 13
-   end.
-
-Definition mvxfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 13)*) : mvxfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then MVX_VAADDU
-   else if Z.eqb (l__0) (1) then MVX_VAADD
-   else if Z.eqb (l__0) (2) then MVX_VASUBU
-   else if Z.eqb (l__0) (3) then MVX_VASUB
-   else if Z.eqb (l__0) (4) then MVX_VSLIDE1UP
-   else if Z.eqb (l__0) (5) then MVX_VSLIDE1DOWN
-   else if Z.eqb (l__0) (6) then MVX_VMUL
-   else if Z.eqb (l__0) (7) then MVX_VMULH
-   else if Z.eqb (l__0) (8) then MVX_VMULHU
-   else if Z.eqb (l__0) (9) then MVX_VMULHSU
-   else if Z.eqb (l__0) (10) then MVX_VDIVU
-   else if Z.eqb (l__0) (11) then MVX_VDIV
-   else if Z.eqb (l__0) (12) then MVX_VREMU
-   else MVX_VREM.
-
-Lemma mvxfunct6_num_of_roundtrip (x : mvxfunct6) : mvxfunct6_of_num (num_of_mvxfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_mvxfunct6_injective (x y : mvxfunct6) : num_of_mvxfunct6 x = num_of_mvxfunct6 y -> x = y.
-  intro.
-  rewrite <- (mvxfunct6_num_of_roundtrip x).
-  rewrite <- (mvxfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition mvxfunct6_eq_dec (x y : mvxfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_mvxfunct6 x) (num_of_mvxfunct6 y) with
-  | left e => left (num_of_mvxfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition mvxfunct6_beq (x y : mvxfunct6) : bool :=
-  Z.eqb (num_of_mvxfunct6 x) (num_of_mvxfunct6 y).
-Lemma mvxfunct6_beq_iff x y : mvxfunct6_beq x y = true <-> x = y.
-  unfold mvxfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_mvxfunct6_injective | congruence].
-Qed.
-Lemma mvxfunct6_beq_refl x : mvxfunct6_beq x x = true.
-apply mvxfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_mvxfunct6 : EqDecision mvxfunct6 := mvxfunct6_eq_dec.
-#[export]
-Instance Countable_mvxfunct6 : Countable mvxfunct6.
-refine {|
-  encode x := encode (num_of_mvxfunct6 x);
-  decode x := z ← decode x; mret (mvxfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite mvxfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_mvxfunct6 : Inhabited mvxfunct6 := { inhabitant := MVX_VAADDU }.
-
-
-Inductive mvxmafunct6 := MVX_VMACC | MVX_VNMSAC | MVX_VMADD | MVX_VNMSUB.
-Definition num_of_mvxmafunct6 (arg_ : mvxmafunct6) : Z :=
-   match arg_ with | MVX_VMACC => 0 | MVX_VNMSAC => 1 | MVX_VMADD => 2 | MVX_VNMSUB => 3 end.
-
-Definition mvxmafunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : mvxmafunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then MVX_VMACC
-   else if Z.eqb (l__0) (1) then MVX_VNMSAC
-   else if Z.eqb (l__0) (2) then MVX_VMADD
-   else MVX_VNMSUB.
-
-Lemma mvxmafunct6_num_of_roundtrip (x : mvxmafunct6) : mvxmafunct6_of_num (num_of_mvxmafunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_mvxmafunct6_injective (x y : mvxmafunct6) : num_of_mvxmafunct6 x = num_of_mvxmafunct6 y -> x = y.
-  intro.
-  rewrite <- (mvxmafunct6_num_of_roundtrip x).
-  rewrite <- (mvxmafunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition mvxmafunct6_eq_dec (x y : mvxmafunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_mvxmafunct6 x) (num_of_mvxmafunct6 y) with
-  | left e => left (num_of_mvxmafunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition mvxmafunct6_beq (x y : mvxmafunct6) : bool :=
-  Z.eqb (num_of_mvxmafunct6 x) (num_of_mvxmafunct6 y).
-Lemma mvxmafunct6_beq_iff x y : mvxmafunct6_beq x y = true <-> x = y.
-  unfold mvxmafunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_mvxmafunct6_injective | congruence].
-Qed.
-Lemma mvxmafunct6_beq_refl x : mvxmafunct6_beq x x = true.
-apply mvxmafunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_mvxmafunct6 : EqDecision mvxmafunct6 := mvxmafunct6_eq_dec.
-#[export]
-Instance Countable_mvxmafunct6 : Countable mvxmafunct6.
-refine {|
-  encode x := encode (num_of_mvxmafunct6 x);
-  decode x := z ← decode x; mret (mvxmafunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite mvxmafunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_mvxmafunct6 : Inhabited mvxmafunct6 := { inhabitant := MVX_VMACC }.
-
-
-Inductive wmvxfunct6 := WMVX_VWMACCU | WMVX_VWMACC | WMVX_VWMACCUS | WMVX_VWMACCSU.
-Definition num_of_wmvxfunct6 (arg_ : wmvxfunct6) : Z :=
-   match arg_ with
-   | WMVX_VWMACCU => 0
-   | WMVX_VWMACC => 1
-   | WMVX_VWMACCUS => 2
-   | WMVX_VWMACCSU => 3
-   end.
-
-Definition wmvxfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : wmvxfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then WMVX_VWMACCU
-   else if Z.eqb (l__0) (1) then WMVX_VWMACC
-   else if Z.eqb (l__0) (2) then WMVX_VWMACCUS
-   else WMVX_VWMACCSU.
-
-Lemma wmvxfunct6_num_of_roundtrip (x : wmvxfunct6) : wmvxfunct6_of_num (num_of_wmvxfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_wmvxfunct6_injective (x y : wmvxfunct6) : num_of_wmvxfunct6 x = num_of_wmvxfunct6 y -> x = y.
-  intro.
-  rewrite <- (wmvxfunct6_num_of_roundtrip x).
-  rewrite <- (wmvxfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition wmvxfunct6_eq_dec (x y : wmvxfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_wmvxfunct6 x) (num_of_wmvxfunct6 y) with
-  | left e => left (num_of_wmvxfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition wmvxfunct6_beq (x y : wmvxfunct6) : bool :=
-  Z.eqb (num_of_wmvxfunct6 x) (num_of_wmvxfunct6 y).
-Lemma wmvxfunct6_beq_iff x y : wmvxfunct6_beq x y = true <-> x = y.
-  unfold wmvxfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_wmvxfunct6_injective | congruence].
-Qed.
-Lemma wmvxfunct6_beq_refl x : wmvxfunct6_beq x x = true.
-apply wmvxfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_wmvxfunct6 : EqDecision wmvxfunct6 := wmvxfunct6_eq_dec.
-#[export]
-Instance Countable_wmvxfunct6 : Countable wmvxfunct6.
-refine {|
-  encode x := encode (num_of_wmvxfunct6 x);
-  decode x := z ← decode x; mret (wmvxfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite wmvxfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_wmvxfunct6 : Inhabited wmvxfunct6 := { inhabitant := WMVX_VWMACCU }.
-
-
 Inductive maskfunct3 := VV_VMERGE | VI_VMERGE | VX_VMERGE.
 Definition num_of_maskfunct3 (arg_ : maskfunct3) : Z :=
    match arg_ with | VV_VMERGE => 0 | VI_VMERGE => 1 | VX_VMERGE => 2 end.
@@ -9972,1193 +13106,6 @@ abstract (
 Defined.
 #[export]
 Instance dummy_maskfunct3 : Inhabited maskfunct3 := { inhabitant := VV_VMERGE }.
-
-
-Inductive vlewidth := VLE8 | VLE16 | VLE32 | VLE64.
-Definition num_of_vlewidth (arg_ : vlewidth) : Z :=
-   match arg_ with | VLE8 => 0 | VLE16 => 1 | VLE32 => 2 | VLE64 => 3 end.
-
-Definition vlewidth_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : vlewidth :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VLE8
-   else if Z.eqb (l__0) (1) then VLE16
-   else if Z.eqb (l__0) (2) then VLE32
-   else VLE64.
-
-Lemma vlewidth_num_of_roundtrip (x : vlewidth) : vlewidth_of_num (num_of_vlewidth x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vlewidth_injective (x y : vlewidth) : num_of_vlewidth x = num_of_vlewidth y -> x = y.
-  intro.
-  rewrite <- (vlewidth_num_of_roundtrip x).
-  rewrite <- (vlewidth_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vlewidth_eq_dec (x y : vlewidth) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vlewidth x) (num_of_vlewidth y) with
-  | left e => left (num_of_vlewidth_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vlewidth_beq (x y : vlewidth) : bool :=
-  Z.eqb (num_of_vlewidth x) (num_of_vlewidth y).
-Lemma vlewidth_beq_iff x y : vlewidth_beq x y = true <-> x = y.
-  unfold vlewidth_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vlewidth_injective | congruence].
-Qed.
-Lemma vlewidth_beq_refl x : vlewidth_beq x x = true.
-apply vlewidth_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vlewidth : EqDecision vlewidth := vlewidth_eq_dec.
-#[export]
-Instance Countable_vlewidth : Countable vlewidth.
-refine {|
-  encode x := encode (num_of_vlewidth x);
-  decode x := z ← decode x; mret (vlewidth_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vlewidth_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vlewidth : Inhabited vlewidth := { inhabitant := VLE8 }.
-
-
-Inductive fvvfunct6 :=
-  | FVV_VADD
-  | FVV_VSUB
-  | FVV_VMIN
-  | FVV_VMAX
-  | FVV_VSGNJ
-  | FVV_VSGNJN
-  | FVV_VSGNJX
-  | FVV_VDIV
-  | FVV_VMUL.
-Definition num_of_fvvfunct6 (arg_ : fvvfunct6) : Z :=
-   match arg_ with
-   | FVV_VADD => 0
-   | FVV_VSUB => 1
-   | FVV_VMIN => 2
-   | FVV_VMAX => 3
-   | FVV_VSGNJ => 4
-   | FVV_VSGNJN => 5
-   | FVV_VSGNJX => 6
-   | FVV_VDIV => 7
-   | FVV_VMUL => 8
-   end.
-
-Definition fvvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 8)*) : fvvfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then FVV_VADD
-   else if Z.eqb (l__0) (1) then FVV_VSUB
-   else if Z.eqb (l__0) (2) then FVV_VMIN
-   else if Z.eqb (l__0) (3) then FVV_VMAX
-   else if Z.eqb (l__0) (4) then FVV_VSGNJ
-   else if Z.eqb (l__0) (5) then FVV_VSGNJN
-   else if Z.eqb (l__0) (6) then FVV_VSGNJX
-   else if Z.eqb (l__0) (7) then FVV_VDIV
-   else FVV_VMUL.
-
-Lemma fvvfunct6_num_of_roundtrip (x : fvvfunct6) : fvvfunct6_of_num (num_of_fvvfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_fvvfunct6_injective (x y : fvvfunct6) : num_of_fvvfunct6 x = num_of_fvvfunct6 y -> x = y.
-  intro.
-  rewrite <- (fvvfunct6_num_of_roundtrip x).
-  rewrite <- (fvvfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition fvvfunct6_eq_dec (x y : fvvfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_fvvfunct6 x) (num_of_fvvfunct6 y) with
-  | left e => left (num_of_fvvfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition fvvfunct6_beq (x y : fvvfunct6) : bool :=
-  Z.eqb (num_of_fvvfunct6 x) (num_of_fvvfunct6 y).
-Lemma fvvfunct6_beq_iff x y : fvvfunct6_beq x y = true <-> x = y.
-  unfold fvvfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_fvvfunct6_injective | congruence].
-Qed.
-Lemma fvvfunct6_beq_refl x : fvvfunct6_beq x x = true.
-apply fvvfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_fvvfunct6 : EqDecision fvvfunct6 := fvvfunct6_eq_dec.
-#[export]
-Instance Countable_fvvfunct6 : Countable fvvfunct6.
-refine {|
-  encode x := encode (num_of_fvvfunct6 x);
-  decode x := z ← decode x; mret (fvvfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite fvvfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_fvvfunct6 : Inhabited fvvfunct6 := { inhabitant := FVV_VADD }.
-
-
-Inductive fvvmafunct6 :=
-  | FVV_VMADD
-  | FVV_VNMADD
-  | FVV_VMSUB
-  | FVV_VNMSUB
-  | FVV_VMACC
-  | FVV_VNMACC
-  | FVV_VMSAC
-  | FVV_VNMSAC.
-Definition num_of_fvvmafunct6 (arg_ : fvvmafunct6) : Z :=
-   match arg_ with
-   | FVV_VMADD => 0
-   | FVV_VNMADD => 1
-   | FVV_VMSUB => 2
-   | FVV_VNMSUB => 3
-   | FVV_VMACC => 4
-   | FVV_VNMACC => 5
-   | FVV_VMSAC => 6
-   | FVV_VNMSAC => 7
-   end.
-
-Definition fvvmafunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 7)*) : fvvmafunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then FVV_VMADD
-   else if Z.eqb (l__0) (1) then FVV_VNMADD
-   else if Z.eqb (l__0) (2) then FVV_VMSUB
-   else if Z.eqb (l__0) (3) then FVV_VNMSUB
-   else if Z.eqb (l__0) (4) then FVV_VMACC
-   else if Z.eqb (l__0) (5) then FVV_VNMACC
-   else if Z.eqb (l__0) (6) then FVV_VMSAC
-   else FVV_VNMSAC.
-
-Lemma fvvmafunct6_num_of_roundtrip (x : fvvmafunct6) : fvvmafunct6_of_num (num_of_fvvmafunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_fvvmafunct6_injective (x y : fvvmafunct6) : num_of_fvvmafunct6 x = num_of_fvvmafunct6 y -> x = y.
-  intro.
-  rewrite <- (fvvmafunct6_num_of_roundtrip x).
-  rewrite <- (fvvmafunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition fvvmafunct6_eq_dec (x y : fvvmafunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_fvvmafunct6 x) (num_of_fvvmafunct6 y) with
-  | left e => left (num_of_fvvmafunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition fvvmafunct6_beq (x y : fvvmafunct6) : bool :=
-  Z.eqb (num_of_fvvmafunct6 x) (num_of_fvvmafunct6 y).
-Lemma fvvmafunct6_beq_iff x y : fvvmafunct6_beq x y = true <-> x = y.
-  unfold fvvmafunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_fvvmafunct6_injective | congruence].
-Qed.
-Lemma fvvmafunct6_beq_refl x : fvvmafunct6_beq x x = true.
-apply fvvmafunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_fvvmafunct6 : EqDecision fvvmafunct6 := fvvmafunct6_eq_dec.
-#[export]
-Instance Countable_fvvmafunct6 : Countable fvvmafunct6.
-refine {|
-  encode x := encode (num_of_fvvmafunct6 x);
-  decode x := z ← decode x; mret (fvvmafunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite fvvmafunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_fvvmafunct6 : Inhabited fvvmafunct6 := { inhabitant := FVV_VMADD }.
-
-
-Inductive fwvvfunct6 := FWVV_VADD | FWVV_VSUB | FWVV_VMUL.
-Definition num_of_fwvvfunct6 (arg_ : fwvvfunct6) : Z :=
-   match arg_ with | FWVV_VADD => 0 | FWVV_VSUB => 1 | FWVV_VMUL => 2 end.
-
-Definition fwvvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 2)*) : fwvvfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then FWVV_VADD
-   else if Z.eqb (l__0) (1) then FWVV_VSUB
-   else FWVV_VMUL.
-
-Lemma fwvvfunct6_num_of_roundtrip (x : fwvvfunct6) : fwvvfunct6_of_num (num_of_fwvvfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_fwvvfunct6_injective (x y : fwvvfunct6) : num_of_fwvvfunct6 x = num_of_fwvvfunct6 y -> x = y.
-  intro.
-  rewrite <- (fwvvfunct6_num_of_roundtrip x).
-  rewrite <- (fwvvfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition fwvvfunct6_eq_dec (x y : fwvvfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_fwvvfunct6 x) (num_of_fwvvfunct6 y) with
-  | left e => left (num_of_fwvvfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition fwvvfunct6_beq (x y : fwvvfunct6) : bool :=
-  Z.eqb (num_of_fwvvfunct6 x) (num_of_fwvvfunct6 y).
-Lemma fwvvfunct6_beq_iff x y : fwvvfunct6_beq x y = true <-> x = y.
-  unfold fwvvfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_fwvvfunct6_injective | congruence].
-Qed.
-Lemma fwvvfunct6_beq_refl x : fwvvfunct6_beq x x = true.
-apply fwvvfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_fwvvfunct6 : EqDecision fwvvfunct6 := fwvvfunct6_eq_dec.
-#[export]
-Instance Countable_fwvvfunct6 : Countable fwvvfunct6.
-refine {|
-  encode x := encode (num_of_fwvvfunct6 x);
-  decode x := z ← decode x; mret (fwvvfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite fwvvfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_fwvvfunct6 : Inhabited fwvvfunct6 := { inhabitant := FWVV_VADD }.
-
-
-Inductive fwvvmafunct6 := FWVV_VMACC | FWVV_VNMACC | FWVV_VMSAC | FWVV_VNMSAC.
-Definition num_of_fwvvmafunct6 (arg_ : fwvvmafunct6) : Z :=
-   match arg_ with | FWVV_VMACC => 0 | FWVV_VNMACC => 1 | FWVV_VMSAC => 2 | FWVV_VNMSAC => 3 end.
-
-Definition fwvvmafunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : fwvvmafunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then FWVV_VMACC
-   else if Z.eqb (l__0) (1) then FWVV_VNMACC
-   else if Z.eqb (l__0) (2) then FWVV_VMSAC
-   else FWVV_VNMSAC.
-
-Lemma fwvvmafunct6_num_of_roundtrip (x : fwvvmafunct6) : fwvvmafunct6_of_num (num_of_fwvvmafunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_fwvvmafunct6_injective (x y : fwvvmafunct6) : num_of_fwvvmafunct6 x = num_of_fwvvmafunct6 y -> x = y.
-  intro.
-  rewrite <- (fwvvmafunct6_num_of_roundtrip x).
-  rewrite <- (fwvvmafunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition fwvvmafunct6_eq_dec (x y : fwvvmafunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_fwvvmafunct6 x) (num_of_fwvvmafunct6 y) with
-  | left e => left (num_of_fwvvmafunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition fwvvmafunct6_beq (x y : fwvvmafunct6) : bool :=
-  Z.eqb (num_of_fwvvmafunct6 x) (num_of_fwvvmafunct6 y).
-Lemma fwvvmafunct6_beq_iff x y : fwvvmafunct6_beq x y = true <-> x = y.
-  unfold fwvvmafunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_fwvvmafunct6_injective | congruence].
-Qed.
-Lemma fwvvmafunct6_beq_refl x : fwvvmafunct6_beq x x = true.
-apply fwvvmafunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_fwvvmafunct6 : EqDecision fwvvmafunct6 := fwvvmafunct6_eq_dec.
-#[export]
-Instance Countable_fwvvmafunct6 : Countable fwvvmafunct6.
-refine {|
-  encode x := encode (num_of_fwvvmafunct6 x);
-  decode x := z ← decode x; mret (fwvvmafunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite fwvvmafunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_fwvvmafunct6 : Inhabited fwvvmafunct6 := { inhabitant := FWVV_VMACC }.
-
-
-Inductive fwvfunct6 := FWV_VADD | FWV_VSUB.
-Definition num_of_fwvfunct6 (arg_ : fwvfunct6) : Z :=
-   match arg_ with | FWV_VADD => 0 | FWV_VSUB => 1 end.
-
-Definition fwvfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : fwvfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then FWV_VADD
-   else FWV_VSUB.
-
-Lemma fwvfunct6_num_of_roundtrip (x : fwvfunct6) : fwvfunct6_of_num (num_of_fwvfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_fwvfunct6_injective (x y : fwvfunct6) : num_of_fwvfunct6 x = num_of_fwvfunct6 y -> x = y.
-  intro.
-  rewrite <- (fwvfunct6_num_of_roundtrip x).
-  rewrite <- (fwvfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition fwvfunct6_eq_dec (x y : fwvfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_fwvfunct6 x) (num_of_fwvfunct6 y) with
-  | left e => left (num_of_fwvfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition fwvfunct6_beq (x y : fwvfunct6) : bool :=
-  Z.eqb (num_of_fwvfunct6 x) (num_of_fwvfunct6 y).
-Lemma fwvfunct6_beq_iff x y : fwvfunct6_beq x y = true <-> x = y.
-  unfold fwvfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_fwvfunct6_injective | congruence].
-Qed.
-Lemma fwvfunct6_beq_refl x : fwvfunct6_beq x x = true.
-apply fwvfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_fwvfunct6 : EqDecision fwvfunct6 := fwvfunct6_eq_dec.
-#[export]
-Instance Countable_fwvfunct6 : Countable fwvfunct6.
-refine {|
-  encode x := encode (num_of_fwvfunct6 x);
-  decode x := z ← decode x; mret (fwvfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite fwvfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_fwvfunct6 : Inhabited fwvfunct6 := { inhabitant := FWV_VADD }.
-
-
-Inductive fvvmfunct6 := FVVM_VMFEQ | FVVM_VMFLE | FVVM_VMFLT | FVVM_VMFNE.
-Definition num_of_fvvmfunct6 (arg_ : fvvmfunct6) : Z :=
-   match arg_ with | FVVM_VMFEQ => 0 | FVVM_VMFLE => 1 | FVVM_VMFLT => 2 | FVVM_VMFNE => 3 end.
-
-Definition fvvmfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : fvvmfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then FVVM_VMFEQ
-   else if Z.eqb (l__0) (1) then FVVM_VMFLE
-   else if Z.eqb (l__0) (2) then FVVM_VMFLT
-   else FVVM_VMFNE.
-
-Lemma fvvmfunct6_num_of_roundtrip (x : fvvmfunct6) : fvvmfunct6_of_num (num_of_fvvmfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_fvvmfunct6_injective (x y : fvvmfunct6) : num_of_fvvmfunct6 x = num_of_fvvmfunct6 y -> x = y.
-  intro.
-  rewrite <- (fvvmfunct6_num_of_roundtrip x).
-  rewrite <- (fvvmfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition fvvmfunct6_eq_dec (x y : fvvmfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_fvvmfunct6 x) (num_of_fvvmfunct6 y) with
-  | left e => left (num_of_fvvmfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition fvvmfunct6_beq (x y : fvvmfunct6) : bool :=
-  Z.eqb (num_of_fvvmfunct6 x) (num_of_fvvmfunct6 y).
-Lemma fvvmfunct6_beq_iff x y : fvvmfunct6_beq x y = true <-> x = y.
-  unfold fvvmfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_fvvmfunct6_injective | congruence].
-Qed.
-Lemma fvvmfunct6_beq_refl x : fvvmfunct6_beq x x = true.
-apply fvvmfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_fvvmfunct6 : EqDecision fvvmfunct6 := fvvmfunct6_eq_dec.
-#[export]
-Instance Countable_fvvmfunct6 : Countable fvvmfunct6.
-refine {|
-  encode x := encode (num_of_fvvmfunct6 x);
-  decode x := z ← decode x; mret (fvvmfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite fvvmfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_fvvmfunct6 : Inhabited fvvmfunct6 := { inhabitant := FVVM_VMFEQ }.
-
-
-Inductive vfunary0 :=
-  | FV_CVT_XU_F | FV_CVT_X_F | FV_CVT_F_XU | FV_CVT_F_X | FV_CVT_RTZ_XU_F | FV_CVT_RTZ_X_F.
-Definition num_of_vfunary0 (arg_ : vfunary0) : Z :=
-   match arg_ with
-   | FV_CVT_XU_F => 0
-   | FV_CVT_X_F => 1
-   | FV_CVT_F_XU => 2
-   | FV_CVT_F_X => 3
-   | FV_CVT_RTZ_XU_F => 4
-   | FV_CVT_RTZ_X_F => 5
-   end.
-
-Definition vfunary0_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 5)*) : vfunary0 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then FV_CVT_XU_F
-   else if Z.eqb (l__0) (1) then FV_CVT_X_F
-   else if Z.eqb (l__0) (2) then FV_CVT_F_XU
-   else if Z.eqb (l__0) (3) then FV_CVT_F_X
-   else if Z.eqb (l__0) (4) then FV_CVT_RTZ_XU_F
-   else FV_CVT_RTZ_X_F.
-
-Lemma vfunary0_num_of_roundtrip (x : vfunary0) : vfunary0_of_num (num_of_vfunary0 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vfunary0_injective (x y : vfunary0) : num_of_vfunary0 x = num_of_vfunary0 y -> x = y.
-  intro.
-  rewrite <- (vfunary0_num_of_roundtrip x).
-  rewrite <- (vfunary0_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vfunary0_eq_dec (x y : vfunary0) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vfunary0 x) (num_of_vfunary0 y) with
-  | left e => left (num_of_vfunary0_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vfunary0_beq (x y : vfunary0) : bool :=
-  Z.eqb (num_of_vfunary0 x) (num_of_vfunary0 y).
-Lemma vfunary0_beq_iff x y : vfunary0_beq x y = true <-> x = y.
-  unfold vfunary0_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vfunary0_injective | congruence].
-Qed.
-Lemma vfunary0_beq_refl x : vfunary0_beq x x = true.
-apply vfunary0_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vfunary0 : EqDecision vfunary0 := vfunary0_eq_dec.
-#[export]
-Instance Countable_vfunary0 : Countable vfunary0.
-refine {|
-  encode x := encode (num_of_vfunary0 x);
-  decode x := z ← decode x; mret (vfunary0_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vfunary0_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vfunary0 : Inhabited vfunary0 := { inhabitant := FV_CVT_XU_F }.
-
-
-Inductive vfwunary0 :=
-  | FWV_CVT_XU_F
-  | FWV_CVT_X_F
-  | FWV_CVT_F_XU
-  | FWV_CVT_F_X
-  | FWV_CVT_F_F
-  | FWV_CVT_RTZ_XU_F
-  | FWV_CVT_RTZ_X_F.
-Definition num_of_vfwunary0 (arg_ : vfwunary0) : Z :=
-   match arg_ with
-   | FWV_CVT_XU_F => 0
-   | FWV_CVT_X_F => 1
-   | FWV_CVT_F_XU => 2
-   | FWV_CVT_F_X => 3
-   | FWV_CVT_F_F => 4
-   | FWV_CVT_RTZ_XU_F => 5
-   | FWV_CVT_RTZ_X_F => 6
-   end.
-
-Definition vfwunary0_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 6)*) : vfwunary0 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then FWV_CVT_XU_F
-   else if Z.eqb (l__0) (1) then FWV_CVT_X_F
-   else if Z.eqb (l__0) (2) then FWV_CVT_F_XU
-   else if Z.eqb (l__0) (3) then FWV_CVT_F_X
-   else if Z.eqb (l__0) (4) then FWV_CVT_F_F
-   else if Z.eqb (l__0) (5) then FWV_CVT_RTZ_XU_F
-   else FWV_CVT_RTZ_X_F.
-
-Lemma vfwunary0_num_of_roundtrip (x : vfwunary0) : vfwunary0_of_num (num_of_vfwunary0 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vfwunary0_injective (x y : vfwunary0) : num_of_vfwunary0 x = num_of_vfwunary0 y -> x = y.
-  intro.
-  rewrite <- (vfwunary0_num_of_roundtrip x).
-  rewrite <- (vfwunary0_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vfwunary0_eq_dec (x y : vfwunary0) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vfwunary0 x) (num_of_vfwunary0 y) with
-  | left e => left (num_of_vfwunary0_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vfwunary0_beq (x y : vfwunary0) : bool :=
-  Z.eqb (num_of_vfwunary0 x) (num_of_vfwunary0 y).
-Lemma vfwunary0_beq_iff x y : vfwunary0_beq x y = true <-> x = y.
-  unfold vfwunary0_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vfwunary0_injective | congruence].
-Qed.
-Lemma vfwunary0_beq_refl x : vfwunary0_beq x x = true.
-apply vfwunary0_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vfwunary0 : EqDecision vfwunary0 := vfwunary0_eq_dec.
-#[export]
-Instance Countable_vfwunary0 : Countable vfwunary0.
-refine {|
-  encode x := encode (num_of_vfwunary0 x);
-  decode x := z ← decode x; mret (vfwunary0_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vfwunary0_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vfwunary0 : Inhabited vfwunary0 := { inhabitant := FWV_CVT_XU_F }.
-
-
-Inductive vfnunary0 :=
-  | FNV_CVT_XU_F
-  | FNV_CVT_X_F
-  | FNV_CVT_F_XU
-  | FNV_CVT_F_X
-  | FNV_CVT_F_F
-  | FNV_CVT_ROD_F_F
-  | FNV_CVT_RTZ_XU_F
-  | FNV_CVT_RTZ_X_F.
-Definition num_of_vfnunary0 (arg_ : vfnunary0) : Z :=
-   match arg_ with
-   | FNV_CVT_XU_F => 0
-   | FNV_CVT_X_F => 1
-   | FNV_CVT_F_XU => 2
-   | FNV_CVT_F_X => 3
-   | FNV_CVT_F_F => 4
-   | FNV_CVT_ROD_F_F => 5
-   | FNV_CVT_RTZ_XU_F => 6
-   | FNV_CVT_RTZ_X_F => 7
-   end.
-
-Definition vfnunary0_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 7)*) : vfnunary0 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then FNV_CVT_XU_F
-   else if Z.eqb (l__0) (1) then FNV_CVT_X_F
-   else if Z.eqb (l__0) (2) then FNV_CVT_F_XU
-   else if Z.eqb (l__0) (3) then FNV_CVT_F_X
-   else if Z.eqb (l__0) (4) then FNV_CVT_F_F
-   else if Z.eqb (l__0) (5) then FNV_CVT_ROD_F_F
-   else if Z.eqb (l__0) (6) then FNV_CVT_RTZ_XU_F
-   else FNV_CVT_RTZ_X_F.
-
-Lemma vfnunary0_num_of_roundtrip (x : vfnunary0) : vfnunary0_of_num (num_of_vfnunary0 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vfnunary0_injective (x y : vfnunary0) : num_of_vfnunary0 x = num_of_vfnunary0 y -> x = y.
-  intro.
-  rewrite <- (vfnunary0_num_of_roundtrip x).
-  rewrite <- (vfnunary0_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vfnunary0_eq_dec (x y : vfnunary0) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vfnunary0 x) (num_of_vfnunary0 y) with
-  | left e => left (num_of_vfnunary0_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vfnunary0_beq (x y : vfnunary0) : bool :=
-  Z.eqb (num_of_vfnunary0 x) (num_of_vfnunary0 y).
-Lemma vfnunary0_beq_iff x y : vfnunary0_beq x y = true <-> x = y.
-  unfold vfnunary0_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vfnunary0_injective | congruence].
-Qed.
-Lemma vfnunary0_beq_refl x : vfnunary0_beq x x = true.
-apply vfnunary0_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vfnunary0 : EqDecision vfnunary0 := vfnunary0_eq_dec.
-#[export]
-Instance Countable_vfnunary0 : Countable vfnunary0.
-refine {|
-  encode x := encode (num_of_vfnunary0 x);
-  decode x := z ← decode x; mret (vfnunary0_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vfnunary0_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vfnunary0 : Inhabited vfnunary0 := { inhabitant := FNV_CVT_XU_F }.
-
-
-Inductive vfunary1 := FVV_VSQRT | FVV_VRSQRT7 | FVV_VREC7 | FVV_VCLASS.
-Definition num_of_vfunary1 (arg_ : vfunary1) : Z :=
-   match arg_ with | FVV_VSQRT => 0 | FVV_VRSQRT7 => 1 | FVV_VREC7 => 2 | FVV_VCLASS => 3 end.
-
-Definition vfunary1_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : vfunary1 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then FVV_VSQRT
-   else if Z.eqb (l__0) (1) then FVV_VRSQRT7
-   else if Z.eqb (l__0) (2) then FVV_VREC7
-   else FVV_VCLASS.
-
-Lemma vfunary1_num_of_roundtrip (x : vfunary1) : vfunary1_of_num (num_of_vfunary1 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vfunary1_injective (x y : vfunary1) : num_of_vfunary1 x = num_of_vfunary1 y -> x = y.
-  intro.
-  rewrite <- (vfunary1_num_of_roundtrip x).
-  rewrite <- (vfunary1_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vfunary1_eq_dec (x y : vfunary1) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vfunary1 x) (num_of_vfunary1 y) with
-  | left e => left (num_of_vfunary1_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vfunary1_beq (x y : vfunary1) : bool :=
-  Z.eqb (num_of_vfunary1 x) (num_of_vfunary1 y).
-Lemma vfunary1_beq_iff x y : vfunary1_beq x y = true <-> x = y.
-  unfold vfunary1_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vfunary1_injective | congruence].
-Qed.
-Lemma vfunary1_beq_refl x : vfunary1_beq x x = true.
-apply vfunary1_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vfunary1 : EqDecision vfunary1 := vfunary1_eq_dec.
-#[export]
-Instance Countable_vfunary1 : Countable vfunary1.
-refine {|
-  encode x := encode (num_of_vfunary1 x);
-  decode x := z ← decode x; mret (vfunary1_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vfunary1_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vfunary1 : Inhabited vfunary1 := { inhabitant := FVV_VSQRT }.
-
-
-Inductive fvffunct6 :=
-  | VF_VADD
-  | VF_VSUB
-  | VF_VMIN
-  | VF_VMAX
-  | VF_VSGNJ
-  | VF_VSGNJN
-  | VF_VSGNJX
-  | VF_VDIV
-  | VF_VRDIV
-  | VF_VMUL
-  | VF_VRSUB
-  | VF_VSLIDE1UP
-  | VF_VSLIDE1DOWN.
-Definition num_of_fvffunct6 (arg_ : fvffunct6) : Z :=
-   match arg_ with
-   | VF_VADD => 0
-   | VF_VSUB => 1
-   | VF_VMIN => 2
-   | VF_VMAX => 3
-   | VF_VSGNJ => 4
-   | VF_VSGNJN => 5
-   | VF_VSGNJX => 6
-   | VF_VDIV => 7
-   | VF_VRDIV => 8
-   | VF_VMUL => 9
-   | VF_VRSUB => 10
-   | VF_VSLIDE1UP => 11
-   | VF_VSLIDE1DOWN => 12
-   end.
-
-Definition fvffunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 12)*) : fvffunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VF_VADD
-   else if Z.eqb (l__0) (1) then VF_VSUB
-   else if Z.eqb (l__0) (2) then VF_VMIN
-   else if Z.eqb (l__0) (3) then VF_VMAX
-   else if Z.eqb (l__0) (4) then VF_VSGNJ
-   else if Z.eqb (l__0) (5) then VF_VSGNJN
-   else if Z.eqb (l__0) (6) then VF_VSGNJX
-   else if Z.eqb (l__0) (7) then VF_VDIV
-   else if Z.eqb (l__0) (8) then VF_VRDIV
-   else if Z.eqb (l__0) (9) then VF_VMUL
-   else if Z.eqb (l__0) (10) then VF_VRSUB
-   else if Z.eqb (l__0) (11) then VF_VSLIDE1UP
-   else VF_VSLIDE1DOWN.
-
-Lemma fvffunct6_num_of_roundtrip (x : fvffunct6) : fvffunct6_of_num (num_of_fvffunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_fvffunct6_injective (x y : fvffunct6) : num_of_fvffunct6 x = num_of_fvffunct6 y -> x = y.
-  intro.
-  rewrite <- (fvffunct6_num_of_roundtrip x).
-  rewrite <- (fvffunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition fvffunct6_eq_dec (x y : fvffunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_fvffunct6 x) (num_of_fvffunct6 y) with
-  | left e => left (num_of_fvffunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition fvffunct6_beq (x y : fvffunct6) : bool :=
-  Z.eqb (num_of_fvffunct6 x) (num_of_fvffunct6 y).
-Lemma fvffunct6_beq_iff x y : fvffunct6_beq x y = true <-> x = y.
-  unfold fvffunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_fvffunct6_injective | congruence].
-Qed.
-Lemma fvffunct6_beq_refl x : fvffunct6_beq x x = true.
-apply fvffunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_fvffunct6 : EqDecision fvffunct6 := fvffunct6_eq_dec.
-#[export]
-Instance Countable_fvffunct6 : Countable fvffunct6.
-refine {|
-  encode x := encode (num_of_fvffunct6 x);
-  decode x := z ← decode x; mret (fvffunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite fvffunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_fvffunct6 : Inhabited fvffunct6 := { inhabitant := VF_VADD }.
-
-
-Inductive fvfmafunct6 :=
-  | VF_VMADD | VF_VNMADD | VF_VMSUB | VF_VNMSUB | VF_VMACC | VF_VNMACC | VF_VMSAC | VF_VNMSAC.
-Definition num_of_fvfmafunct6 (arg_ : fvfmafunct6) : Z :=
-   match arg_ with
-   | VF_VMADD => 0
-   | VF_VNMADD => 1
-   | VF_VMSUB => 2
-   | VF_VNMSUB => 3
-   | VF_VMACC => 4
-   | VF_VNMACC => 5
-   | VF_VMSAC => 6
-   | VF_VNMSAC => 7
-   end.
-
-Definition fvfmafunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 7)*) : fvfmafunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VF_VMADD
-   else if Z.eqb (l__0) (1) then VF_VNMADD
-   else if Z.eqb (l__0) (2) then VF_VMSUB
-   else if Z.eqb (l__0) (3) then VF_VNMSUB
-   else if Z.eqb (l__0) (4) then VF_VMACC
-   else if Z.eqb (l__0) (5) then VF_VNMACC
-   else if Z.eqb (l__0) (6) then VF_VMSAC
-   else VF_VNMSAC.
-
-Lemma fvfmafunct6_num_of_roundtrip (x : fvfmafunct6) : fvfmafunct6_of_num (num_of_fvfmafunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_fvfmafunct6_injective (x y : fvfmafunct6) : num_of_fvfmafunct6 x = num_of_fvfmafunct6 y -> x = y.
-  intro.
-  rewrite <- (fvfmafunct6_num_of_roundtrip x).
-  rewrite <- (fvfmafunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition fvfmafunct6_eq_dec (x y : fvfmafunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_fvfmafunct6 x) (num_of_fvfmafunct6 y) with
-  | left e => left (num_of_fvfmafunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition fvfmafunct6_beq (x y : fvfmafunct6) : bool :=
-  Z.eqb (num_of_fvfmafunct6 x) (num_of_fvfmafunct6 y).
-Lemma fvfmafunct6_beq_iff x y : fvfmafunct6_beq x y = true <-> x = y.
-  unfold fvfmafunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_fvfmafunct6_injective | congruence].
-Qed.
-Lemma fvfmafunct6_beq_refl x : fvfmafunct6_beq x x = true.
-apply fvfmafunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_fvfmafunct6 : EqDecision fvfmafunct6 := fvfmafunct6_eq_dec.
-#[export]
-Instance Countable_fvfmafunct6 : Countable fvfmafunct6.
-refine {|
-  encode x := encode (num_of_fvfmafunct6 x);
-  decode x := z ← decode x; mret (fvfmafunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite fvfmafunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_fvfmafunct6 : Inhabited fvfmafunct6 := { inhabitant := VF_VMADD }.
-
-
-Inductive fwvffunct6 := FWVF_VADD | FWVF_VSUB | FWVF_VMUL.
-Definition num_of_fwvffunct6 (arg_ : fwvffunct6) : Z :=
-   match arg_ with | FWVF_VADD => 0 | FWVF_VSUB => 1 | FWVF_VMUL => 2 end.
-
-Definition fwvffunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 2)*) : fwvffunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then FWVF_VADD
-   else if Z.eqb (l__0) (1) then FWVF_VSUB
-   else FWVF_VMUL.
-
-Lemma fwvffunct6_num_of_roundtrip (x : fwvffunct6) : fwvffunct6_of_num (num_of_fwvffunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_fwvffunct6_injective (x y : fwvffunct6) : num_of_fwvffunct6 x = num_of_fwvffunct6 y -> x = y.
-  intro.
-  rewrite <- (fwvffunct6_num_of_roundtrip x).
-  rewrite <- (fwvffunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition fwvffunct6_eq_dec (x y : fwvffunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_fwvffunct6 x) (num_of_fwvffunct6 y) with
-  | left e => left (num_of_fwvffunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition fwvffunct6_beq (x y : fwvffunct6) : bool :=
-  Z.eqb (num_of_fwvffunct6 x) (num_of_fwvffunct6 y).
-Lemma fwvffunct6_beq_iff x y : fwvffunct6_beq x y = true <-> x = y.
-  unfold fwvffunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_fwvffunct6_injective | congruence].
-Qed.
-Lemma fwvffunct6_beq_refl x : fwvffunct6_beq x x = true.
-apply fwvffunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_fwvffunct6 : EqDecision fwvffunct6 := fwvffunct6_eq_dec.
-#[export]
-Instance Countable_fwvffunct6 : Countable fwvffunct6.
-refine {|
-  encode x := encode (num_of_fwvffunct6 x);
-  decode x := z ← decode x; mret (fwvffunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite fwvffunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_fwvffunct6 : Inhabited fwvffunct6 := { inhabitant := FWVF_VADD }.
-
-
-Inductive fwvfmafunct6 := FWVF_VMACC | FWVF_VNMACC | FWVF_VMSAC | FWVF_VNMSAC.
-Definition num_of_fwvfmafunct6 (arg_ : fwvfmafunct6) : Z :=
-   match arg_ with | FWVF_VMACC => 0 | FWVF_VNMACC => 1 | FWVF_VMSAC => 2 | FWVF_VNMSAC => 3 end.
-
-Definition fwvfmafunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : fwvfmafunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then FWVF_VMACC
-   else if Z.eqb (l__0) (1) then FWVF_VNMACC
-   else if Z.eqb (l__0) (2) then FWVF_VMSAC
-   else FWVF_VNMSAC.
-
-Lemma fwvfmafunct6_num_of_roundtrip (x : fwvfmafunct6) : fwvfmafunct6_of_num (num_of_fwvfmafunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_fwvfmafunct6_injective (x y : fwvfmafunct6) : num_of_fwvfmafunct6 x = num_of_fwvfmafunct6 y -> x = y.
-  intro.
-  rewrite <- (fwvfmafunct6_num_of_roundtrip x).
-  rewrite <- (fwvfmafunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition fwvfmafunct6_eq_dec (x y : fwvfmafunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_fwvfmafunct6 x) (num_of_fwvfmafunct6 y) with
-  | left e => left (num_of_fwvfmafunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition fwvfmafunct6_beq (x y : fwvfmafunct6) : bool :=
-  Z.eqb (num_of_fwvfmafunct6 x) (num_of_fwvfmafunct6 y).
-Lemma fwvfmafunct6_beq_iff x y : fwvfmafunct6_beq x y = true <-> x = y.
-  unfold fwvfmafunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_fwvfmafunct6_injective | congruence].
-Qed.
-Lemma fwvfmafunct6_beq_refl x : fwvfmafunct6_beq x x = true.
-apply fwvfmafunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_fwvfmafunct6 : EqDecision fwvfmafunct6 := fwvfmafunct6_eq_dec.
-#[export]
-Instance Countable_fwvfmafunct6 : Countable fwvfmafunct6.
-refine {|
-  encode x := encode (num_of_fwvfmafunct6 x);
-  decode x := z ← decode x; mret (fwvfmafunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite fwvfmafunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_fwvfmafunct6 : Inhabited fwvfmafunct6 := { inhabitant := FWVF_VMACC }.
-
-
-Inductive fwffunct6 := FWF_VADD | FWF_VSUB.
-Definition num_of_fwffunct6 (arg_ : fwffunct6) : Z :=
-   match arg_ with | FWF_VADD => 0 | FWF_VSUB => 1 end.
-
-Definition fwffunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : fwffunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then FWF_VADD
-   else FWF_VSUB.
-
-Lemma fwffunct6_num_of_roundtrip (x : fwffunct6) : fwffunct6_of_num (num_of_fwffunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_fwffunct6_injective (x y : fwffunct6) : num_of_fwffunct6 x = num_of_fwffunct6 y -> x = y.
-  intro.
-  rewrite <- (fwffunct6_num_of_roundtrip x).
-  rewrite <- (fwffunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition fwffunct6_eq_dec (x y : fwffunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_fwffunct6 x) (num_of_fwffunct6 y) with
-  | left e => left (num_of_fwffunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition fwffunct6_beq (x y : fwffunct6) : bool :=
-  Z.eqb (num_of_fwffunct6 x) (num_of_fwffunct6 y).
-Lemma fwffunct6_beq_iff x y : fwffunct6_beq x y = true <-> x = y.
-  unfold fwffunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_fwffunct6_injective | congruence].
-Qed.
-Lemma fwffunct6_beq_refl x : fwffunct6_beq x x = true.
-apply fwffunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_fwffunct6 : EqDecision fwffunct6 := fwffunct6_eq_dec.
-#[export]
-Instance Countable_fwffunct6 : Countable fwffunct6.
-refine {|
-  encode x := encode (num_of_fwffunct6 x);
-  decode x := z ← decode x; mret (fwffunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite fwffunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_fwffunct6 : Inhabited fwffunct6 := { inhabitant := FWF_VADD }.
-
-
-Inductive fvfmfunct6 := VFM_VMFEQ | VFM_VMFLE | VFM_VMFLT | VFM_VMFNE | VFM_VMFGT | VFM_VMFGE.
-Definition num_of_fvfmfunct6 (arg_ : fvfmfunct6) : Z :=
-   match arg_ with
-   | VFM_VMFEQ => 0
-   | VFM_VMFLE => 1
-   | VFM_VMFLT => 2
-   | VFM_VMFNE => 3
-   | VFM_VMFGT => 4
-   | VFM_VMFGE => 5
-   end.
-
-Definition fvfmfunct6_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 5)*) : fvfmfunct6 :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VFM_VMFEQ
-   else if Z.eqb (l__0) (1) then VFM_VMFLE
-   else if Z.eqb (l__0) (2) then VFM_VMFLT
-   else if Z.eqb (l__0) (3) then VFM_VMFNE
-   else if Z.eqb (l__0) (4) then VFM_VMFGT
-   else VFM_VMFGE.
-
-Lemma fvfmfunct6_num_of_roundtrip (x : fvfmfunct6) : fvfmfunct6_of_num (num_of_fvfmfunct6 x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_fvfmfunct6_injective (x y : fvfmfunct6) : num_of_fvfmfunct6 x = num_of_fvfmfunct6 y -> x = y.
-  intro.
-  rewrite <- (fvfmfunct6_num_of_roundtrip x).
-  rewrite <- (fvfmfunct6_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition fvfmfunct6_eq_dec (x y : fvfmfunct6) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_fvfmfunct6 x) (num_of_fvfmfunct6 y) with
-  | left e => left (num_of_fvfmfunct6_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition fvfmfunct6_beq (x y : fvfmfunct6) : bool :=
-  Z.eqb (num_of_fvfmfunct6 x) (num_of_fvfmfunct6 y).
-Lemma fvfmfunct6_beq_iff x y : fvfmfunct6_beq x y = true <-> x = y.
-  unfold fvfmfunct6_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_fvfmfunct6_injective | congruence].
-Qed.
-Lemma fvfmfunct6_beq_refl x : fvfmfunct6_beq x x = true.
-apply fvfmfunct6_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_fvfmfunct6 : EqDecision fvfmfunct6 := fvfmfunct6_eq_dec.
-#[export]
-Instance Countable_fvfmfunct6 : Countable fvfmfunct6.
-refine {|
-  encode x := encode (num_of_fvfmfunct6 x);
-  decode x := z ← decode x; mret (fvfmfunct6_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite fvfmfunct6_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_fvfmfunct6 : Inhabited fvfmfunct6 := { inhabitant := VFM_VMFEQ }.
-
-
-Inductive vmlsop := VLM | VSM.
-Definition num_of_vmlsop (arg_ : vmlsop) : Z := match arg_ with | VLM => 0 | VSM => 1 end.
-
-Definition vmlsop_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : vmlsop :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then VLM
-   else VSM.
-
-Lemma vmlsop_num_of_roundtrip (x : vmlsop) : vmlsop_of_num (num_of_vmlsop x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_vmlsop_injective (x y : vmlsop) : num_of_vmlsop x = num_of_vmlsop y -> x = y.
-  intro.
-  rewrite <- (vmlsop_num_of_roundtrip x).
-  rewrite <- (vmlsop_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition vmlsop_eq_dec (x y : vmlsop) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_vmlsop x) (num_of_vmlsop y) with
-  | left e => left (num_of_vmlsop_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition vmlsop_beq (x y : vmlsop) : bool :=
-  Z.eqb (num_of_vmlsop x) (num_of_vmlsop y).
-Lemma vmlsop_beq_iff x y : vmlsop_beq x y = true <-> x = y.
-  unfold vmlsop_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_vmlsop_injective | congruence].
-Qed.
-Lemma vmlsop_beq_refl x : vmlsop_beq x x = true.
-apply vmlsop_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_vmlsop : EqDecision vmlsop := vmlsop_eq_dec.
-#[export]
-Instance Countable_vmlsop : Countable vmlsop.
-refine {|
-  encode x := encode (num_of_vmlsop x);
-  decode x := z ← decode x; mret (vmlsop_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite vmlsop_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_vmlsop : Inhabited vmlsop := { inhabitant := VLM }.
-
-
-Inductive indexed_mop := INDEXED_UNORDERED | INDEXED_ORDERED.
-Definition num_of_indexed_mop (arg_ : indexed_mop) : Z :=
-   match arg_ with | INDEXED_UNORDERED => 0 | INDEXED_ORDERED => 1 end.
-
-Definition indexed_mop_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 1)*) : indexed_mop :=
-   let l__0 := arg_ in
-   if Z.eqb (l__0) (0) then INDEXED_UNORDERED
-   else INDEXED_ORDERED.
-
-Lemma indexed_mop_num_of_roundtrip (x : indexed_mop) : indexed_mop_of_num (num_of_indexed_mop x) = x.
-  destruct x; reflexivity.
-Qed.
-Lemma num_of_indexed_mop_injective (x y : indexed_mop) : num_of_indexed_mop x = num_of_indexed_mop y -> x = y.
-  intro.
-  rewrite <- (indexed_mop_num_of_roundtrip x).
-  rewrite <- (indexed_mop_num_of_roundtrip y).
-  congruence.
-Qed.
-Definition indexed_mop_eq_dec (x y : indexed_mop) : {x = y} + {x <> y}.
-  refine (match Z.eq_dec (num_of_indexed_mop x) (num_of_indexed_mop y) with
-  | left e => left (num_of_indexed_mop_injective x y e)
-  | right ne => right _
-  end).
-  congruence.
-Defined.
-Definition indexed_mop_beq (x y : indexed_mop) : bool :=
-  Z.eqb (num_of_indexed_mop x) (num_of_indexed_mop y).
-Lemma indexed_mop_beq_iff x y : indexed_mop_beq x y = true <-> x = y.
-  unfold indexed_mop_beq.
-  rewrite Z.eqb_eq.
-  split; [apply num_of_indexed_mop_injective | congruence].
-Qed.
-Lemma indexed_mop_beq_refl x : indexed_mop_beq x x = true.
-apply indexed_mop_beq_iff; reflexivity.
-Qed.
-#[export]
-Instance Decidable_eq_indexed_mop : EqDecision indexed_mop := indexed_mop_eq_dec.
-#[export]
-Instance Countable_indexed_mop : Countable indexed_mop.
-refine {|
-  encode x := encode (num_of_indexed_mop x);
-  decode x := z ← decode x; mret (indexed_mop_of_num z);
-|}.
-abstract (
-  intro s; rewrite decode_encode;
-  simpl;
-  rewrite indexed_mop_num_of_roundtrip;
-  reflexivity).
-Defined.
-#[export]
-Instance dummy_indexed_mop : Inhabited indexed_mop := { inhabitant := INDEXED_UNORDERED }.
 
 
 Inductive vstart_class := VSTART_ARITH | VSTART_LOAD_STORE | VSTART_SCALAR_MOVE | VSTART_MANDATORY.
@@ -11249,13 +13196,9 @@ Instance Countable_vregno : Countable vregno := {|
 #[export]
 Instance dummy_vregno : Inhabited (vregno) := { inhabitant := Vregno inhabitant }.
 
-Definition Vtype : Type := mword 64.
-
 Definition SEW_pow : Type := Z.
 
 Definition LMUL_pow : Type := Z.
-
-Definition sew_bitsize : Type := Z.
 
 Definition is_sew_bitsize (n : Z) : bool := member_Z_list n [8; 16; 32; 64].
 #[export] Hint Unfold is_sew_bitsize : sail.
@@ -13206,6 +15149,63 @@ Instance dummy_AccessInfo : Inhabited (AccessInfo) := {
 |} }.
 
 
+Inductive seed_opst := BIST | ES16 | WAIT | DEAD.
+Definition num_of_seed_opst (arg_ : seed_opst) : Z :=
+   match arg_ with | BIST => 0 | ES16 => 1 | WAIT => 2 | DEAD => 3 end.
+
+Definition seed_opst_of_num (arg_ : Z) (*(0 <=? arg_) && (arg_ <=? 3)*) : seed_opst :=
+   let l__0 := arg_ in
+   if Z.eqb (l__0) (0) then BIST
+   else if Z.eqb (l__0) (1) then ES16
+   else if Z.eqb (l__0) (2) then WAIT
+   else DEAD.
+
+Lemma seed_opst_num_of_roundtrip (x : seed_opst) : seed_opst_of_num (num_of_seed_opst x) = x.
+  destruct x; reflexivity.
+Qed.
+Lemma num_of_seed_opst_injective (x y : seed_opst) : num_of_seed_opst x = num_of_seed_opst y -> x = y.
+  intro.
+  rewrite <- (seed_opst_num_of_roundtrip x).
+  rewrite <- (seed_opst_num_of_roundtrip y).
+  congruence.
+Qed.
+Definition seed_opst_eq_dec (x y : seed_opst) : {x = y} + {x <> y}.
+  refine (match Z.eq_dec (num_of_seed_opst x) (num_of_seed_opst y) with
+  | left e => left (num_of_seed_opst_injective x y e)
+  | right ne => right _
+  end).
+  congruence.
+Defined.
+Definition seed_opst_beq (x y : seed_opst) : bool :=
+  Z.eqb (num_of_seed_opst x) (num_of_seed_opst y).
+Lemma seed_opst_beq_iff x y : seed_opst_beq x y = true <-> x = y.
+  unfold seed_opst_beq.
+  rewrite Z.eqb_eq.
+  split; [apply num_of_seed_opst_injective | congruence].
+Qed.
+Lemma seed_opst_beq_refl x : seed_opst_beq x x = true.
+apply seed_opst_beq_iff; reflexivity.
+Qed.
+#[export]
+Instance Decidable_eq_seed_opst : EqDecision seed_opst := seed_opst_eq_dec.
+#[export]
+Instance Countable_seed_opst : Countable seed_opst.
+refine {|
+  encode x := encode (num_of_seed_opst x);
+  decode x := z ← decode x; mret (seed_opst_of_num z);
+|}.
+abstract (
+  intro s; rewrite decode_encode;
+  simpl;
+  rewrite seed_opst_num_of_roundtrip;
+  reflexivity).
+Defined.
+#[export]
+Instance dummy_seed_opst : Inhabited seed_opst := { inhabitant := BIST }.
+
+
+Definition Srmcfg : Type := mword 64.
+
 Inductive cbie := CBIE_ILLEGAL | CBIE_EXEC_FLUSH | CBIE_EXEC_INVAL.
 Definition num_of_cbie (arg_ : cbie) : Z :=
    match arg_ with | CBIE_ILLEGAL => 0 | CBIE_EXEC_FLUSH => 1 | CBIE_EXEC_INVAL => 2 end.
@@ -14382,6 +16382,7 @@ Variant register_bitvector_64 :=
   | mseccfg
   | menvcfg
   | henvcfg
+  | vtype
   | hstatus
   | PC
   | nextPC
@@ -14493,16 +16494,20 @@ Variant register_bitvector_64 :=
   | f29
   | f30
   | f31
-  | vtype
   | mcyclecfg
   | minstretcfg
   | tselect
   | tcontrol
   | scontext
   | mcontext
+  | miselect
+  | siselect
+  | vsiselect
   | pc_reset_address
   | htif_tohost
   | htif_exit_code
+  | srmcfg
+  | ssp
 .
 
 Definition num_of_register_bitvector_64 (r : register_bitvector_64) : Z :=
@@ -14523,127 +16528,132 @@ Definition num_of_register_bitvector_64 (r : register_bitvector_64) : Z :=
   | mseccfg => 13
   | menvcfg => 14
   | henvcfg => 15
-  | hstatus => 16
-  | PC => 17
-  | nextPC => 18
-  | x1 => 19
-  | x2 => 20
-  | x3 => 21
-  | x4 => 22
-  | x5 => 23
-  | x6 => 24
-  | x7 => 25
-  | x8 => 26
-  | x9 => 27
-  | x10 => 28
-  | x11 => 29
-  | x12 => 30
-  | x13 => 31
-  | x14 => 32
-  | x15 => 33
-  | x16 => 34
-  | x17 => 35
-  | x18 => 36
-  | x19 => 37
-  | x20 => 38
-  | x21 => 39
-  | x22 => 40
-  | x23 => 41
-  | x24 => 42
-  | x25 => 43
-  | x26 => 44
-  | x27 => 45
-  | x28 => 46
-  | x29 => 47
-  | x30 => 48
-  | x31 => 49
-  | cur_inst => 50
-  | mtvec => 51
-  | mcause => 52
-  | mepc => 53
-  | mtval => 54
-  | mscratch => 55
-  | mcycle => 56
-  | minstret => 57
-  | mimpid => 58
-  | marchid => 59
-  | mhartid => 60
-  | mconfigptr => 61
-  | mtinst => 62
-  | mtval2 => 63
-  | htimedelta => 64
-  | htval => 65
-  | htinst => 66
-  | vstvec => 67
-  | vsscratch => 68
-  | vsepc => 69
-  | vscause => 70
-  | vstval => 71
-  | stvec => 72
-  | sscratch => 73
-  | sepc => 74
-  | scause => 75
-  | stval => 76
-  | hgatp => 77
-  | satp => 78
-  | vsatp => 79
-  | stimecmp => 80
-  | vstimecmp => 81
-  | hgeie => 82
-  | sig_hgeip => 83
-  | hvip => 84
-  | mie => 85
-  | mip => 86
-  | medeleg => 87
-  | mideleg => 88
-  | mtimecmp => 89
-  | mtime => 90
-  | hedeleg => 91
-  | hideleg => 92
-  | vsie => 93
-  | vsip => 94
-  | f0 => 95
-  | f1 => 96
-  | f2 => 97
-  | f3 => 98
-  | f4 => 99
-  | f5 => 100
-  | f6 => 101
-  | f7 => 102
-  | f8 => 103
-  | f9 => 104
-  | f10 => 105
-  | f11 => 106
-  | f12 => 107
-  | f13 => 108
-  | f14 => 109
-  | f15 => 110
-  | f16 => 111
-  | f17 => 112
-  | f18 => 113
-  | f19 => 114
-  | f20 => 115
-  | f21 => 116
-  | f22 => 117
-  | f23 => 118
-  | f24 => 119
-  | f25 => 120
-  | f26 => 121
-  | f27 => 122
-  | f28 => 123
-  | f29 => 124
-  | f30 => 125
-  | f31 => 126
-  | vtype => 127
+  | vtype => 16
+  | hstatus => 17
+  | PC => 18
+  | nextPC => 19
+  | x1 => 20
+  | x2 => 21
+  | x3 => 22
+  | x4 => 23
+  | x5 => 24
+  | x6 => 25
+  | x7 => 26
+  | x8 => 27
+  | x9 => 28
+  | x10 => 29
+  | x11 => 30
+  | x12 => 31
+  | x13 => 32
+  | x14 => 33
+  | x15 => 34
+  | x16 => 35
+  | x17 => 36
+  | x18 => 37
+  | x19 => 38
+  | x20 => 39
+  | x21 => 40
+  | x22 => 41
+  | x23 => 42
+  | x24 => 43
+  | x25 => 44
+  | x26 => 45
+  | x27 => 46
+  | x28 => 47
+  | x29 => 48
+  | x30 => 49
+  | x31 => 50
+  | cur_inst => 51
+  | mtvec => 52
+  | mcause => 53
+  | mepc => 54
+  | mtval => 55
+  | mscratch => 56
+  | mcycle => 57
+  | minstret => 58
+  | mimpid => 59
+  | marchid => 60
+  | mhartid => 61
+  | mconfigptr => 62
+  | mtinst => 63
+  | mtval2 => 64
+  | htimedelta => 65
+  | htval => 66
+  | htinst => 67
+  | vstvec => 68
+  | vsscratch => 69
+  | vsepc => 70
+  | vscause => 71
+  | vstval => 72
+  | stvec => 73
+  | sscratch => 74
+  | sepc => 75
+  | scause => 76
+  | stval => 77
+  | hgatp => 78
+  | satp => 79
+  | vsatp => 80
+  | stimecmp => 81
+  | vstimecmp => 82
+  | hgeie => 83
+  | sig_hgeip => 84
+  | hvip => 85
+  | mie => 86
+  | mip => 87
+  | medeleg => 88
+  | mideleg => 89
+  | mtimecmp => 90
+  | mtime => 91
+  | hedeleg => 92
+  | hideleg => 93
+  | vsie => 94
+  | vsip => 95
+  | f0 => 96
+  | f1 => 97
+  | f2 => 98
+  | f3 => 99
+  | f4 => 100
+  | f5 => 101
+  | f6 => 102
+  | f7 => 103
+  | f8 => 104
+  | f9 => 105
+  | f10 => 106
+  | f11 => 107
+  | f12 => 108
+  | f13 => 109
+  | f14 => 110
+  | f15 => 111
+  | f16 => 112
+  | f17 => 113
+  | f18 => 114
+  | f19 => 115
+  | f20 => 116
+  | f21 => 117
+  | f22 => 118
+  | f23 => 119
+  | f24 => 120
+  | f25 => 121
+  | f26 => 122
+  | f27 => 123
+  | f28 => 124
+  | f29 => 125
+  | f30 => 126
+  | f31 => 127
   | mcyclecfg => 128
   | minstretcfg => 129
   | tselect => 130
   | tcontrol => 131
   | scontext => 132
   | mcontext => 133
-  | pc_reset_address => 134
-  | htif_tohost => 135
-  | htif_exit_code => 136
+  | miselect => 134
+  | siselect => 135
+  | vsiselect => 136
+  | pc_reset_address => 137
+  | htif_tohost => 138
+  | htif_exit_code => 139
+  | srmcfg => 140
+  | ssp => 141
   end.
 Definition register_bitvector_64_of_num (i : Z) : register_bitvector_64 :=
   match i with
@@ -14663,127 +16673,132 @@ Definition register_bitvector_64_of_num (i : Z) : register_bitvector_64 :=
   | 13 => mseccfg
   | 14 => menvcfg
   | 15 => henvcfg
-  | 16 => hstatus
-  | 17 => PC
-  | 18 => nextPC
-  | 19 => x1
-  | 20 => x2
-  | 21 => x3
-  | 22 => x4
-  | 23 => x5
-  | 24 => x6
-  | 25 => x7
-  | 26 => x8
-  | 27 => x9
-  | 28 => x10
-  | 29 => x11
-  | 30 => x12
-  | 31 => x13
-  | 32 => x14
-  | 33 => x15
-  | 34 => x16
-  | 35 => x17
-  | 36 => x18
-  | 37 => x19
-  | 38 => x20
-  | 39 => x21
-  | 40 => x22
-  | 41 => x23
-  | 42 => x24
-  | 43 => x25
-  | 44 => x26
-  | 45 => x27
-  | 46 => x28
-  | 47 => x29
-  | 48 => x30
-  | 49 => x31
-  | 50 => cur_inst
-  | 51 => mtvec
-  | 52 => mcause
-  | 53 => mepc
-  | 54 => mtval
-  | 55 => mscratch
-  | 56 => mcycle
-  | 57 => minstret
-  | 58 => mimpid
-  | 59 => marchid
-  | 60 => mhartid
-  | 61 => mconfigptr
-  | 62 => mtinst
-  | 63 => mtval2
-  | 64 => htimedelta
-  | 65 => htval
-  | 66 => htinst
-  | 67 => vstvec
-  | 68 => vsscratch
-  | 69 => vsepc
-  | 70 => vscause
-  | 71 => vstval
-  | 72 => stvec
-  | 73 => sscratch
-  | 74 => sepc
-  | 75 => scause
-  | 76 => stval
-  | 77 => hgatp
-  | 78 => satp
-  | 79 => vsatp
-  | 80 => stimecmp
-  | 81 => vstimecmp
-  | 82 => hgeie
-  | 83 => sig_hgeip
-  | 84 => hvip
-  | 85 => mie
-  | 86 => mip
-  | 87 => medeleg
-  | 88 => mideleg
-  | 89 => mtimecmp
-  | 90 => mtime
-  | 91 => hedeleg
-  | 92 => hideleg
-  | 93 => vsie
-  | 94 => vsip
-  | 95 => f0
-  | 96 => f1
-  | 97 => f2
-  | 98 => f3
-  | 99 => f4
-  | 100 => f5
-  | 101 => f6
-  | 102 => f7
-  | 103 => f8
-  | 104 => f9
-  | 105 => f10
-  | 106 => f11
-  | 107 => f12
-  | 108 => f13
-  | 109 => f14
-  | 110 => f15
-  | 111 => f16
-  | 112 => f17
-  | 113 => f18
-  | 114 => f19
-  | 115 => f20
-  | 116 => f21
-  | 117 => f22
-  | 118 => f23
-  | 119 => f24
-  | 120 => f25
-  | 121 => f26
-  | 122 => f27
-  | 123 => f28
-  | 124 => f29
-  | 125 => f30
-  | 126 => f31
-  | 127 => vtype
+  | 16 => vtype
+  | 17 => hstatus
+  | 18 => PC
+  | 19 => nextPC
+  | 20 => x1
+  | 21 => x2
+  | 22 => x3
+  | 23 => x4
+  | 24 => x5
+  | 25 => x6
+  | 26 => x7
+  | 27 => x8
+  | 28 => x9
+  | 29 => x10
+  | 30 => x11
+  | 31 => x12
+  | 32 => x13
+  | 33 => x14
+  | 34 => x15
+  | 35 => x16
+  | 36 => x17
+  | 37 => x18
+  | 38 => x19
+  | 39 => x20
+  | 40 => x21
+  | 41 => x22
+  | 42 => x23
+  | 43 => x24
+  | 44 => x25
+  | 45 => x26
+  | 46 => x27
+  | 47 => x28
+  | 48 => x29
+  | 49 => x30
+  | 50 => x31
+  | 51 => cur_inst
+  | 52 => mtvec
+  | 53 => mcause
+  | 54 => mepc
+  | 55 => mtval
+  | 56 => mscratch
+  | 57 => mcycle
+  | 58 => minstret
+  | 59 => mimpid
+  | 60 => marchid
+  | 61 => mhartid
+  | 62 => mconfigptr
+  | 63 => mtinst
+  | 64 => mtval2
+  | 65 => htimedelta
+  | 66 => htval
+  | 67 => htinst
+  | 68 => vstvec
+  | 69 => vsscratch
+  | 70 => vsepc
+  | 71 => vscause
+  | 72 => vstval
+  | 73 => stvec
+  | 74 => sscratch
+  | 75 => sepc
+  | 76 => scause
+  | 77 => stval
+  | 78 => hgatp
+  | 79 => satp
+  | 80 => vsatp
+  | 81 => stimecmp
+  | 82 => vstimecmp
+  | 83 => hgeie
+  | 84 => sig_hgeip
+  | 85 => hvip
+  | 86 => mie
+  | 87 => mip
+  | 88 => medeleg
+  | 89 => mideleg
+  | 90 => mtimecmp
+  | 91 => mtime
+  | 92 => hedeleg
+  | 93 => hideleg
+  | 94 => vsie
+  | 95 => vsip
+  | 96 => f0
+  | 97 => f1
+  | 98 => f2
+  | 99 => f3
+  | 100 => f4
+  | 101 => f5
+  | 102 => f6
+  | 103 => f7
+  | 104 => f8
+  | 105 => f9
+  | 106 => f10
+  | 107 => f11
+  | 108 => f12
+  | 109 => f13
+  | 110 => f14
+  | 111 => f15
+  | 112 => f16
+  | 113 => f17
+  | 114 => f18
+  | 115 => f19
+  | 116 => f20
+  | 117 => f21
+  | 118 => f22
+  | 119 => f23
+  | 120 => f24
+  | 121 => f25
+  | 122 => f26
+  | 123 => f27
+  | 124 => f28
+  | 125 => f29
+  | 126 => f30
+  | 127 => f31
   | 128 => mcyclecfg
   | 129 => minstretcfg
   | 130 => tselect
   | 131 => tcontrol
   | 132 => scontext
   | 133 => mcontext
-  | 134 => pc_reset_address
-  | 135 => htif_tohost
-  | 136 => htif_exit_code
+  | 134 => miselect
+  | 135 => siselect
+  | 136 => vsiselect
+  | 137 => pc_reset_address
+  | 138 => htif_tohost
+  | 139 => htif_exit_code
+  | 140 => srmcfg
+  | 141 => ssp
   | _ => rvfi_instruction
   end.
 Lemma register_bitvector_64_num_of_roundtrip (x : register_bitvector_64) : register_bitvector_64_of_num (num_of_register_bitvector_64 x) = x.
@@ -14831,6 +16846,7 @@ Definition register_bitvector_64_list : list (string * register_bitvector_64) :=
   ("mseccfg", mseccfg);
   ("menvcfg", menvcfg);
   ("henvcfg", henvcfg);
+  ("vtype", vtype);
   ("hstatus", hstatus);
   ("PC", PC);
   ("nextPC", nextPC);
@@ -14942,16 +16958,20 @@ Definition register_bitvector_64_list : list (string * register_bitvector_64) :=
   ("f29", f29);
   ("f30", f30);
   ("f31", f31);
-  ("vtype", vtype);
   ("mcyclecfg", mcyclecfg);
   ("minstretcfg", minstretcfg);
   ("tselect", tselect);
   ("tcontrol", tcontrol);
   ("scontext", scontext);
   ("mcontext", mcontext);
+  ("miselect", miselect);
+  ("siselect", siselect);
+  ("vsiselect", vsiselect);
   ("pc_reset_address", pc_reset_address);
   ("htif_tohost", htif_tohost);
-  ("htif_exit_code", htif_exit_code)
+  ("htif_exit_code", htif_exit_code);
+  ("srmcfg", srmcfg);
+  ("ssp", ssp)
 ].
 
 Instance Decidable_eq_register_bitvector_64 : EqDecision register_bitvector_64 := register_bitvector_64_eq_dec.
@@ -16400,6 +18420,8 @@ Definition menvcfg_ref : register_ref _ :=
   Build_register_ref register type_of_register _ "menvcfg" menvcfg (fun x => x) (fun x => x).
 Definition henvcfg_ref : register_ref _ :=
   Build_register_ref register type_of_register _ "henvcfg" henvcfg (fun x => x) (fun x => x).
+Definition vtype_ref : register_ref _ :=
+  Build_register_ref register type_of_register _ "vtype" vtype (fun x => x) (fun x => x).
 Definition hstatus_ref : register_ref _ :=
   Build_register_ref register type_of_register _ "hstatus" hstatus (fun x => x) (fun x => x).
 Definition PC_ref : register_ref _ :=
@@ -16622,8 +18644,6 @@ Definition f30_ref : register_ref _ :=
   Build_register_ref register type_of_register _ "f30" f30 (fun x => x) (fun x => x).
 Definition f31_ref : register_ref _ :=
   Build_register_ref register type_of_register _ "f31" f31 (fun x => x) (fun x => x).
-Definition vtype_ref : register_ref _ :=
-  Build_register_ref register type_of_register _ "vtype" vtype (fun x => x) (fun x => x).
 Definition mcyclecfg_ref : register_ref _ :=
   Build_register_ref register type_of_register _ "mcyclecfg" mcyclecfg (fun x => x) (fun x => x).
 Definition minstretcfg_ref : register_ref _ :=
@@ -16636,12 +18656,22 @@ Definition scontext_ref : register_ref _ :=
   Build_register_ref register type_of_register _ "scontext" scontext (fun x => x) (fun x => x).
 Definition mcontext_ref : register_ref _ :=
   Build_register_ref register type_of_register _ "mcontext" mcontext (fun x => x) (fun x => x).
+Definition miselect_ref : register_ref _ :=
+  Build_register_ref register type_of_register _ "miselect" miselect (fun x => x) (fun x => x).
+Definition siselect_ref : register_ref _ :=
+  Build_register_ref register type_of_register _ "siselect" siselect (fun x => x) (fun x => x).
+Definition vsiselect_ref : register_ref _ :=
+  Build_register_ref register type_of_register _ "vsiselect" vsiselect (fun x => x) (fun x => x).
 Definition pc_reset_address_ref : register_ref _ :=
   Build_register_ref register type_of_register _ "pc_reset_address" pc_reset_address (fun x => x) (fun x => x).
 Definition htif_tohost_ref : register_ref _ :=
   Build_register_ref register type_of_register _ "htif_tohost" htif_tohost (fun x => x) (fun x => x).
 Definition htif_exit_code_ref : register_ref _ :=
   Build_register_ref register type_of_register _ "htif_exit_code" htif_exit_code (fun x => x) (fun x => x).
+Definition srmcfg_ref : register_ref _ :=
+  Build_register_ref register type_of_register _ "srmcfg" srmcfg (fun x => x) (fun x => x).
+Definition ssp_ref : register_ref _ :=
+  Build_register_ref register type_of_register _ "ssp" ssp (fun x => x) (fun x => x).
 Instance dummy_register_bitvector_64 : Inhabited (register_ref _) := populate rvfi_instruction_ref.
 
 Definition rvfi_mem_data_ref : register_ref _ :=

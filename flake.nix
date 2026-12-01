@@ -75,6 +75,8 @@
 
             nativeBuildInputs = [ sailPkg ];
 
+            # Selecting the parent module "extensions" is not recursive.
+            # Keep disabled-extension dispatch clauses; the JSON controls enablement.
             buildPhase = ''
               runHook preBuild
 
@@ -97,7 +99,7 @@
                 --memo-z3 \
                 --memo-z3-path "$Z3_CACHE" \
                 -o sail_riscv \
-                extensions mops postlude \
+                --all-modules \
                 riscv.sail_project
 
               cp "${sail-riscv}/handwritten_support/riscv_extras.v" "$out/riscv_extras.v"

@@ -1,0 +1,154 @@
+# Sail equivalence: checked results and next proof obligations
+
+The [proof plan](sail-equivalence-plan.md) compares instruction-boundary
+macro-steps. The checked examples now run the real Sail `try_step` and
+exercise both macro-step definitions. Both `C.NOP` and
+`csrrwi x0, mcountinhibit, 4` agree on PC, `mcycle`, `minstret`, and RAM after
+one Sail clock tick. These are concrete witnesses, not the general equivalence
+or relaxed inclusion theorem.
+
+## Reproduce the checks
+
+From the repository root:
+
+```sh
+nix develop --command bash -c '
+  rocq makefile -f _CoqProject $(cat _CoqProject.proofs) -o Makefile.proofs &&
+  make -f Makefile.proofs -j1'
+```
+
+`_CoqProject.proofs` is an argument list added to the main project so the
+generated makefile builds `src/` dependencies as well as `RocqVMProofs`.
+The development shell supplies the compiled `Riscv.*` libraries from
+`vendor/rocq-sail-riscv/`. Use `make -B` if existing `.vo` files were
+compiled against a previous Sail export. A cached `direnv` shell can still
+point to the previous `Riscv.*`; use a fresh `nix develop` for these checks.
+Do not run several full-export `vm_compute` builds in parallel on a
+memory-constrained machine.
+The default library build still has no Sail dependency. Use this same load
+path for `Print Assumptions`:
+
+```sh
+rocq repl -Q src RocqVM -Q proofs RocqVMProofs
+```
+
+```coq
+From RocqVMProofs.SailEquiv Require Import FetchWidth FetchWitness
+  StoreBuffer SeqMacro RamDrain SailBridge CounterWitness.
+Print Assumptions hart_step_halfword_fetch.
+Print Assumptions hart_seq_macro_step_sound.
+Print Assumptions ram_store_and_drains_same_memory.
+Print Assumptions c_nop_macro_boundary_agreement.
+Print Assumptions inhibit_write_macro_agreement.
+Print Assumptions SailFloatOps.
+```
+
+The handwritten-side theorems are closed under the global context. The
+cross-model theorems mention arbitrary instruction dispatch through
+`Sail.try_step`, so `Print Assumptions` reports existing Sail dependencies
+(including FP and reservation primitives), even though the concrete witnesses
+do not execute those paths. `SailFloatOps` references 38 existing
+binary32/binary64 kernel axioms from the Sail export. These files add no axioms.
+Sharing the FP kernels does **not** prove they agree with `FlocqFloatOps`, nor
+does it mean a theorem specialized to `SailFloatOps` has no axioms.
+
+## What is proved
+
+| Module under `proofs/SailEquiv/` | Checked result |
+|---|---|
+| `SailBridge.v` | `mword n` reduces to `bv (Z.to_N n)`; the conversions are definitionally identity. The generated `register_lookup_set` and `irrelevant_register_set` give the read-after-write lemmas for the type-indexed register buckets. `SailFloatOps` is available for explicit selection, not registered globally. |
+| `SailRun.v`, `SailMacro.v` | The interpreter threads an arbitrary state, including `(regstate, bus state)`. `run_sail_sound` lifts every successful evaluation to `sail_run`, without fuel in the relation. `sail_macro_step` runs `try_step` with an explicit post-step clock policy. The returned boolean is not a retirement flag. |
+| `SeqMacro.v` | `hart_seq_macro_step` pairs one architectural action and its FIFO drains with accepted bus transitions. `hart_seq_macro_step_sound` embeds it into the paired hart/bus closure and proves that the ending buffer is empty. TLB/cache invariants and instruction-outcome matching are separate obligations. |
+| `FetchWidth.v` | On every `hart_step`, including fault and background rules, all `BusLoad` requests of kind `RFetch` have width `W2`. Translation uses its own `RPTW` kind. |
+| `FetchWitness.v` | `c_nop_macro_boundary_agreement` uses the same RAM image at `0x80000000`. The handwritten side takes the 2-byte fetch; Sail takes the 4-byte fetch, retires `C.NOP`, then ticks. Both end with `PC = 0x80000002`, `mcycle = minstret = 1`, and unchanged RAM. The standalone width mismatch remains checked. |
+| `StoreBuffer.v` | A successful RAM store chunk with a nonempty payload enqueues bytes even when starting with an empty buffer; the chunk's bus trace is only its translation trace. `drain_buffer` constructs a sequence of actual `Step_SbufDrain` transitions that empties the buffer and emits `W1` writes in FIFO order. It does not assert that a bus slave accepts them. |
+| `RamDrain.v` | For an in-range, non-wrapping RAM access, writing the original word and draining the associated little-endian bytes give exactly the same RAM byte map. `ram_store_and_drains_same_memory` validates both traces against `ram_bus_step`; it does not assert MMIO, reservation-snooping, or concurrency equivalence. |
+| `CounterWitness.v` | `inhibit_write_macro_agreement` witnesses both sides executing `csrrwi x0, mcountinhibit, 4` from matching PC and counter values, on the same initial RAM. After updating `Step_CSR` (`retire_csr_to`) in `src/ISA/Hart.v` and `src/Exec/Runner.v` to sample pre-write `mcountinhibit.IR` and suppress `minstret` auto-increment when writing `0xB02`, both sides end with `PC = 0x80000004`, `mcycle = 1`, `minstret = 1`, and unchanged RAM. |
+
+`fetch_state` is an explicit test fixture, **not** the result of Sail
+initialization and **not** a proof of the full `R_hart` correspondence. The
+fixture handler reads only 2-byte and 4-byte instruction fetches in the RAM
+domain and handles register operations and selected metadata. It is not a
+general memory, reset, or MMIO interpreter. Sail initialization can request a
+typed `Choose` outcome, which this handler does not supply. `OutOfFuel`,
+`UnhandledEffect`, and Sail `GenericFail` are distinct.
+In proofs over the full export, first use `vm_compute` on a small projection
+of the result, then use `observe_run_success` and `run_sail_sound` to recover
+the relational witness. Prove RAM preservation once on the read-only handler
+and lift it to the whole run, rather than evaluating an equality over raw
+memory-map representations. Destructing the concrete run or calling an
+untargeted `discriminate` on its equality can trigger huge kernel reductions.
+
+## Why the generator uses `--all-modules`
+
+The vendored export uses `SailStdpp.ConcurrencyInterfaceV2`; its monad is
+`Interface.iMon`, with `Next` over a typed outcome. The older `Prompt_monad`
+constructors are not the interface to implement.
+
+`try_step` starts with `update_mip`, which calls
+`supported_interrupts_mask`. This queries `currentlyEnabled Ext_Sscofpmf`
+even though `Sscofpmf` is disabled in `config/rocq-hart.json`.
+Both the early short module allow-list and the later `extensions mops
+postlude` invocation omitted the `Sscofpmf` clause and produced `GenericFail`.
+`sail --list-files extensions mops postlude riscv.sail_project` shows that
+selecting a parent module does not select all of its children. The latter
+export reported:
+
+```text
+Pattern match failure at extensions/Zicboz/zicboz_insts.sail:11.0-11.71
+```
+
+The diagnostic points to the fallback clause location, not the guest
+instruction or the queried extension. `--all-modules` includes the dispatch
+clauses even for disabled extensions; `config/rocq-hart.json` remains
+unchanged and controls which extensions are enabled. The positive checks
+now show `currentlyEnabled Ext_Sscofpmf = false` and a successful `try_step`.
+Do not make these checks pass by interpreting `GenericFail` as success.
+The Rocq exporter can warn and still emit valid `.v` files (for example
+`merge_kids_atoms` diagnostics on the disabled vector crypto code). Keep the
+generated files verbatim; some lines contain whitespace from the exporter.
+
+## Remaining proof obligations
+
+* **Fetch:** Sail's configured `Ziccif` path reads 4 bytes at a 4-byte-aligned
+  PC before deciding whether the instruction is compressed. The handwritten
+  model fetches one `W2` and conditionally another; an I-cache hit can emit no
+  read at all. For a common executable RAM domain, show the reads agree on
+  instruction bytes and do not change RAM. Do not equate footprints by
+  splitting a read blindly: a different access width can affect PMP/PMA
+  checks, faults, or observable device behavior. Prove matching fault cases
+  or put restriction on the domain explicitly.
+* **Stores:** An empty store buffer is an instruction-boundary condition,
+  not an invariant of every instruction step. Sail issues a write during
+  ordinary store execution. Use a retirement plus zero or more permitted
+  drains for a sequential macro-step, and compare the RAM effect rather than
+  equating a `W4`/`W8` write with several `W1` bus events. In a relaxed model
+  those byte drains may expose intermediate states; do not claim they
+  preserve multi-byte atomicity. A RAM effect proof must cover address ranges,
+  accepted responses, and reservation snooping. Do not normalize MMIO as RAM.
+* **Time and counters:** `retire_to` and `apply_trap` call `bump_counters`;
+  Sail advances `mcycle` via `clint_tick_clock` (`tick_clock`), not
+  automatically at each `try_step`. Specify the schedule and ordering for
+  matching `mcycle`, `minstret`, `mtime`, and their inhibit bits, including
+  CSR writes that affect that accounting. (`Step_CSR` now uses `retire_csr_to`
+  in `src/ISA/Hart.v` and `src/Exec/Runner.v` so `mcountinhibit.IR` is sampled
+  before the CSR write and writes to `minstret` suppress retirement increment,
+  matching Sail; WFI/waiting counter cases and general CSR-write counter proofs
+  remain to be verified.)
+* **State and outcomes:** Define the boundary correspondence using typed
+  register accessors, architectural CSR views, and explicit invariants on
+  disabled features. Decide when to materialize interrupts and time on the
+  Sail side, and how to relate PC/nextPC and WFI state across the boundary.
+  Separate architectural traps, waiting/stuttering, and model failures.
+  The bus adapter will also need explicit semantics for Sail's memory
+  announcements, AMOs, reservation outcomes, and faults; the fixture does
+  not define these. Audit opaque externs such as `load_reservation` and
+  `plat_term_write` before treating all platform behavior as typed monad effects.
+
+Next, prove a non-vacuous initial-state correspondence and extend the
+concrete comparison to per-family and subsystem proofs. For relaxed
+inclusion, state exactly which closure and observations the safety property
+uses. No full `R_hart`, decoder equivalence, sequential bisimulation,
+relaxed inclusion, or `exec_sys_step_sound` is established by these files.
+The QEMU `virt` peripherals and multi-hart interleavings remain separate
+from this Sail comparison.

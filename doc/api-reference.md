@@ -32,7 +32,7 @@ From RocqVM.Machine Require Import Virt.
 
 `hart_step` is parameterized by a typeclass `{F : FloatOps}`:
 - **For real systems verification**: Import `RocqVM.ISA.FloatFlocq`. Its `Global Instance FlocqFloatOps : FloatOps` is automatically picked up, giving full IEEE-754 binary32/binary64 arithmetic, single-rounding FMA, `fsqrt`, and exact 5-bit `fflags` (with after-rounding tininess `UF`).
-- **For Sail golden-model equivalence proofs**: Do **not** import `FloatFlocq`; instead provide an instance backed by `Riscv.riscv_f32*` / `Riscv.riscv_f64*` (see [`dev/sail-equivalence-plan.md`](./dev/sail-equivalence-plan.md)).
+- **For Sail comparison proofs**: Select `SailFloatOps` explicitly from `RocqVMProofs.SailEquiv.SailBridge` (for example `@hart_step SailFloatOps`). It shares Sail's FP kernel axioms and is not the production Flocq implementation. The [checked results, build instructions, and remaining gaps](./dev/sail-equivalence-status.md) describe what the comparison currently establishes.
 
 ### 2.2 Top-Level Hart Transition Relation
 
