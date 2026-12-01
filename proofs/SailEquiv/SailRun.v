@@ -77,6 +77,16 @@ Proof.
   - rewrite IH. eapply frame; exact Hhandle.
 Qed.
 
+Lemma sail_run_bind {S A B} (handle : effect_handler_on S)
+    (m : ST.M A) (k : A -> ST.M B) s v s1 tr1 r s2 tr2 :
+  sail_run handle m s v s1 tr1 ->
+  sail_run handle (k v) s1 r s2 tr2 ->
+  sail_run handle (ST.Defs.bind m k) s r s2 (tr1 ++ tr2).
+Proof.
+  intros Hrun. induction Hrun; intro Hk; [exact Hk|].
+  econstructor; [eassumption | now apply IHHrun].
+Qed.
+
 Definition observe_run {A S Tr O E} (observe : A -> S -> Tr -> option O)
     (run : (A * S * Tr) + E) :=
   match run with inl (r, s, tr) => observe r s tr | inr _ => None end.

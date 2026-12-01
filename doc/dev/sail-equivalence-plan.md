@@ -1,6 +1,6 @@
 # Sail-RISC-V Golden-Model Equivalence & Proof Plan
 
-> **Status**: The checked-in `--all-modules` export runs a concrete Sail `try_step`. The macro-step definitions and matching `C.NOP` and `csrrwi x0, mcountinhibit, 4` examples are checked under `proofs/SailEquiv/`; see [results and remaining obligations](sail-equivalence-status.md). The comparison does not yet establish full `R_hart` or the two general theorems.
+> **Status**: Checked results include concrete `try_step` comparisons for `C.NOP`, a counter-control CSR write, aligned RAM `sw`, and misaligned RAM `lw`. The six `ITYPE` operations have symbolic decoder agreement and a factored proof through execution, PC commit, and counter accounting. That proof starts from a common fetched word and explicit Sail prelude premises, not raw `try_step`. See [results and remaining obligations](sail-equivalence-status.md); full `R_hart` and both general theorems remain open.
 
 ---
 
@@ -63,7 +63,7 @@ Therefore, define an **instruction-boundary macro-step** on each side without mo
 - **`hart_seq_macro_step`**: Starting from a clean instruction boundary (`hart_sbuf h = []`, `hart_icache` coherent with RAM, `hart_tlb` empty or synchronized), execute one `hart_step` followed by zero or more `Step_SbufDrain` steps until `hart_sbuf h' = []`.
 - **`sail_macro_step`**: Interpret `Riscv.sail_riscv.try_step` together with the matching `tick_clock` step against an explicit RAM + MMIO bus adapter, observing at the instruction boundary:
   - resulting architectural registers (`R_hart h' s'`, including `mcycle`/`minstret`),
-  - final RAM byte state (without equating `W4`/`W8` writes with `W1` drain events or `W4` vs `W2` executable-RAM fetch widths),
+    - final RAM byte state (without equating `W4`/`W8` writes with `W1` drains, or requiring successful executable/data RAM reads to have identical chunk widths),
   - synchronous MMIO interactions (which bypass `hart_sbuf` on both sides), and
   - architectural trap / interrupt / WFI outcomes.
 
