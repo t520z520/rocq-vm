@@ -79,9 +79,9 @@ Record SysState : Type := mkSysState {
 
 (** ** Initial State Construction (with Per-Instance DTB) *)
 
-(** Standard RV64IMAFDCSU MISA value: MXL=2 (64-bit) + I,M,A,F,D,C,S,U. *)
+(** Standard RV64IMAFDCBSU MISA value: MXL=2 (64-bit) + I,M,A,F,D,C,B,S,U. *)
 Definition rva20s64_misa : word64 :=
-  Z_to_bv 64 0x800000000014112D.
+  Z_to_bv 64 0x800000000014112F.
 
 Definition init_csr_state : CsrState :=
   mkCsrState
@@ -91,7 +91,7 @@ Definition init_csr_state : CsrState :=
     (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0)
     (Z_to_bv 32 0) (Z_to_bv 32 0) (Z_to_bv 64 0)
     (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0)
-    (Z_to_bv 64 0) (Z_to_bv 32 0) (Z_to_bv 64 0) (Z_to_bv 32 0)
+    (Z_to_bv 64 0) (Z_to_bv 32 0) (Z_to_bv 64 0) (Z_to_bv 64 (-1)) (Z_to_bv 32 0)
     (Z_to_bv 64 0) (Z_to_bv 64 0)
     init_pmp_state.
 

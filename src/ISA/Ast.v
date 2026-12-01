@@ -24,6 +24,25 @@ Inductive MulDivOp : Type :=
 Inductive MulDiv32Op : Type :=
 | Md32MUL | Md32DIV | Md32DIVU | Md32REM | Md32REMU.
 
+(** B extension: Zba + Zbb + Zbs *)
+Inductive BitmanipBinOp : Type :=
+(* Zba *)
+| BmSH1ADD | BmSH2ADD | BmSH3ADD
+| BmADDUW | BmSH1ADDUW | BmSH2ADDUW | BmSH3ADDUW | BmSLLIUW
+(* Zbb *)
+| BmANDN | BmORN | BmXNOR
+| BmMAX | BmMAXU | BmMIN | BmMINU
+| BmROL | BmROR | BmROLW | BmRORW
+(* Zbs *)
+| BmBCLR | BmBEXT | BmBINV | BmBSET.
+
+Inductive BitmanipUnOp : Type :=
+(* Zbb unary *)
+| BmCLZ | BmCTZ | BmCPOP
+| BmCLZW | BmCTZW | BmCPOPW
+| BmSEXTB | BmSEXTH | BmZEXTH
+| BmORCB | BmREV8.
+
 Inductive FpWidth : Type :=
 | Fp32
 | Fp64.
@@ -77,6 +96,11 @@ Inductive Instr : Type :=
 (* M extension *)
 | I_MulDiv   (op : MulDivOp) (rd rs1 rs2 : reg_id)
 | I_MulDiv32 (op : MulDiv32Op) (rd rs1 rs2 : reg_id)
+
+(* B extension: Zba + Zbb + Zbs *)
+| I_Bitmanip    (op : BitmanipBinOp) (rd rs1 rs2 : reg_id)
+| I_BitmanipImm (op : BitmanipBinOp) (rd rs1 : reg_id) (imm : word64)
+| I_BitmanipUn  (op : BitmanipUnOp)  (rd rs1 : reg_id)
 
 (* Integer loads & stores *)
 | I_Load     (w : AccessWidth) (signed : bool) (rd rs1 : reg_id) (imm : word64)

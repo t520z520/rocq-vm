@@ -643,7 +643,7 @@
     },
     "B": {
       "mutable_misa": false,
-      "supported": false
+      "supported": true
     },
     "S": {
       "mutable_misa": false,
@@ -836,13 +836,13 @@
       "supported": false
     },
     "Zba": {
-      "supported": false
+      "supported": true
     },
     "Zbb": {
-      "supported": false
+      "supported": true
     },
     "Zbs": {
-      "supported": false
+      "supported": true
     },
     "Zbc": {
       "supported": false
@@ -944,7 +944,7 @@
       "supported": false
     },
     "Sstc": {
-      "supported": false
+      "supported": true
     },
     // Enabling Sstvala requires that the exceptions specified in the extension
     // have their appropriate settings under `base.xtval_nonzero`.

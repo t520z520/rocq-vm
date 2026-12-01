@@ -146,7 +146,7 @@ Definition bump_counters (retired : bool) (cs : CsrState) : CsrState :=
     (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
     (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
     (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
-    (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs)
+    (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_stimecmp cs) (csr_fcsr cs)
     cy' ir' (csr_pmp cs).
 
 Definition retire_to (h : HartState) (next_pc : word64) : HartState :=
@@ -695,28 +695,28 @@ Section FpExec.
   (** --- Asynchronous Interrupts & WFI Wake --- *)
 
   | Step_Interrupt h irq :
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = Some irq ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = Some irq ->
       hart_step cfg irqs mtime h HInternal
         (apply_trap h true (interrupt_code irq) (Z_to_bv 64 0))
 
   | Step_WfiWake h :
       hart_wait h = true ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
-      pending_interrupts (hart_csr h) irqs <> Z_to_bv 64 0 ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
+      pending_interrupts (hart_csr h) irqs mtime <> Z_to_bv 64 0 ->
       hart_step cfg irqs mtime h HInternal (set_wait h false)
 
   (** --- Instruction Fetch & Decode Faults --- *)
 
   | Step_FetchFault h txns exc fva :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchFault exc fva) ->
       hart_step cfg irqs mtime h (HBus txns)
         (apply_trap h false (exception_code exc) fva)
 
   | Step_IllegalInstr h txns len raw tlb1 ic1 :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw None tlb1 ic1) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
       hart_step cfg irqs mtime h (HBus txns)
@@ -726,7 +726,7 @@ Section FpExec.
 
   | Step_UpperImm h txns len raw tlb1 ic1 rd imm (is_auipc : bool) :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns
         (FetchOk len raw (Some (if is_auipc then I_AUIPC rd imm else I_LUI rd imm)) tlb1 ic1) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
@@ -736,7 +736,7 @@ Section FpExec.
 
   | Step_Jump h txns len raw tlb1 ic1 ins rd target :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       ((exists imm, ins = I_JAL rd imm /\ target = bv_add (hart_pc h) imm) \/
        (exists rs1 imm, ins = I_JALR rd rs1 imm /\
@@ -748,7 +748,7 @@ Section FpExec.
 
   | Step_Branch h txns len raw tlb1 ic1 op rs1 rs2 imm :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some (I_Branch op rs1 rs2 imm)) tlb1 ic1) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
       let taken := eval_branch op (read_xreg h rs1) (read_xreg h rs2) in
@@ -757,14 +757,17 @@ Section FpExec.
 
   | Step_IntALU h txns len raw tlb1 ic1 ins rd res :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       ((exists op rs1 imm, ins = I_OpImm op rd rs1 imm /\ res = eval_alu64 op (read_xreg h rs1) imm) \/
        (exists op rs1 rs2, ins = I_Op op rd rs1 rs2 /\ res = eval_alu64 op (read_xreg h rs1) (read_xreg h rs2)) \/
        (exists op rs1 imm, ins = I_OpImm32 op rd rs1 imm /\ res = eval_alu32 op (read_xreg h rs1) imm) \/
        (exists op rs1 rs2, ins = I_Op32 op rd rs1 rs2 /\ res = eval_alu32 op (read_xreg h rs1) (read_xreg h rs2)) \/
        (exists op rs1 rs2, ins = I_MulDiv op rd rs1 rs2 /\ res = eval_muldiv64 op (read_xreg h rs1) (read_xreg h rs2)) \/
-       (exists op rs1 rs2, ins = I_MulDiv32 op rd rs1 rs2 /\ res = eval_muldiv32 op (read_xreg h rs1) (read_xreg h rs2))) ->
+       (exists op rs1 rs2, ins = I_MulDiv32 op rd rs1 rs2 /\ res = eval_muldiv32 op (read_xreg h rs1) (read_xreg h rs2)) \/
+       (exists op rs1 rs2, ins = I_Bitmanip op rd rs1 rs2 /\ res = eval_bitmanip_bin op (read_xreg h rs1) (read_xreg h rs2)) \/
+       (exists op rs1 imm, ins = I_BitmanipImm op rd rs1 imm /\ res = eval_bitmanip_bin op (read_xreg h rs1) imm) \/
+       (exists op rs1, ins = I_BitmanipUn op rd rs1 /\ res = eval_bitmanip_un op (read_xreg h rs1))) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
       hart_step cfg irqs mtime h (HBus txns)
         (retire_to (write_xreg h1 rd res) (bv_add_Z (hart_pc h) len))
@@ -773,7 +776,7 @@ Section FpExec.
 
   | Step_Load h txns1 txns2 len raw tlb1 ic1 w signed rd rs1 imm bs tlb2 :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns1 (FetchOk len raw (Some (I_Load w signed rd rs1 imm)) tlb1 ic1) ->
       let va := bv_add (read_xreg h rs1) imm in
       load_chunks cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
@@ -785,7 +788,7 @@ Section FpExec.
 
   | Step_LoadFault h txns1 txns2 len raw tlb1 ic1 w signed rd rs1 imm exc fva :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns1 (FetchOk len raw (Some (I_Load w signed rd rs1 imm)) tlb1 ic1) ->
       let va := bv_add (read_xreg h rs1) imm in
       load_chunks cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
@@ -796,7 +799,7 @@ Section FpExec.
 
   | Step_Store h txns1 txns2 len raw tlb1 ic1 w rs1 rs2 imm sbuf2 tlb2 :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns1 (FetchOk len raw (Some (I_Store w rs1 rs2 imm)) tlb1 ic1) ->
       let va := bv_add (read_xreg h rs1) imm in
       let bs := word_to_le_bytes w (read_xreg h rs2) in
@@ -808,7 +811,7 @@ Section FpExec.
 
   | Step_StoreFault h txns1 txns2 len raw tlb1 ic1 w rs1 rs2 imm exc fva sbuf2 :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns1 (FetchOk len raw (Some (I_Store w rs1 rs2 imm)) tlb1 ic1) ->
       let va := bv_add (read_xreg h rs1) imm in
       let bs := word_to_le_bytes w (read_xreg h rs2) in
@@ -822,7 +825,7 @@ Section FpExec.
 
   | Step_LR h txns1 txns2 len raw tlb1 ic1 aw aq rl rd rs1 pa tlb2 attrs rdata :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns1 (FetchOk len raw (Some (I_LR aw aq rl rd rs1)) tlb1 ic1) ->
       hart_sbuf h = [] ->
       let w := atomic_width_to_access aw in
@@ -840,7 +843,7 @@ Section FpExec.
 
   | Step_SC_Success h txns1 txns2 len raw tlb1 ic1 aw aq rl rd rs1 rs2 pa tlb2 attrs rdummy :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns1 (FetchOk len raw (Some (I_SC aw aq rl rd rs1 rs2)) tlb1 ic1) ->
       hart_sbuf h = [] ->
       let w := atomic_width_to_access aw in
@@ -858,7 +861,7 @@ Section FpExec.
 
   | Step_SC_Fail h txns1 txns2 len raw tlb1 ic1 aw aq rl rd rs1 rs2 pa tlb2 attrs :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns1 (FetchOk len raw (Some (I_SC aw aq rl rd rs1 rs2)) tlb1 ic1) ->
       hart_sbuf h = [] ->
       let w := atomic_width_to_access aw in
@@ -875,7 +878,7 @@ Section FpExec.
 
   | Step_AMO h txns1 txns2 len raw tlb1 ic1 aw op aq rl rd rs1 rs2 pa tlb2 attrs old_v :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns1 (FetchOk len raw (Some (I_AMO aw op aq rl rd rs1 rs2)) tlb1 ic1) ->
       hart_sbuf h = [] ->
       let w := atomic_width_to_access aw in
@@ -893,7 +896,7 @@ Section FpExec.
 
   | Step_AtomicMisaligned h txns1 len raw tlb1 ic1 ins aw rs1 exc :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns1 (FetchOk len raw (Some ins) tlb1 ic1) ->
       ((exists aq rl rd, ins = I_LR aw aq rl rd rs1 /\ exc = ExcLoadAccessFault) \/
        (exists aq rl rd rs2, ins = I_SC aw aq rl rd rs1 rs2 /\ exc = ExcStoreAccessFault) \/
@@ -905,7 +908,7 @@ Section FpExec.
 
   | Step_AtomicTransOrProtFault h txns1 txns2 len raw tlb1 ic1 ins aw rs1 acc is_lrsc exc :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns1 (FetchOk len raw (Some ins) tlb1 ic1) ->
       hart_sbuf h = [] ->
       ((exists aq rl rd, ins = I_LR aw aq rl rd rs1 /\ acc = AccLoad /\ is_lrsc = true) \/
@@ -929,7 +932,7 @@ Section FpExec.
 
   | Step_FP_Disabled h txns len raw tlb1 ic1 ins :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       is_fp_instr ins = true ->
       fp_enabled (hart_csr h) = false ->
@@ -939,7 +942,7 @@ Section FpExec.
 
   | Step_FP_Load h txns1 txns2 len raw tlb1 ic1 fw frd rs1 imm bs tlb2 :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns1 (FetchOk len raw (Some (I_FLoad fw frd rs1 imm)) tlb1 ic1) ->
       fp_enabled (hart_csr h) = true ->
       let w := match fw with Fp32 => W4 | Fp64 => W8 end in
@@ -954,7 +957,7 @@ Section FpExec.
 
   | Step_FP_LoadFault h txns1 txns2 len raw tlb1 ic1 fw frd rs1 imm exc fva :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns1 (FetchOk len raw (Some (I_FLoad fw frd rs1 imm)) tlb1 ic1) ->
       fp_enabled (hart_csr h) = true ->
       let w := match fw with Fp32 => W4 | Fp64 => W8 end in
@@ -967,7 +970,7 @@ Section FpExec.
 
   | Step_FP_Store h txns1 txns2 len raw tlb1 ic1 fw rs1 frs2 imm sbuf2 tlb2 :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns1 (FetchOk len raw (Some (I_FStore fw rs1 frs2 imm)) tlb1 ic1) ->
       fp_enabled (hart_csr h) = true ->
       let w := match fw with Fp32 => W4 | Fp64 => W8 end in
@@ -981,7 +984,7 @@ Section FpExec.
 
   | Step_FP_StoreFault h txns1 txns2 len raw tlb1 ic1 fw rs1 frs2 imm exc fva sbuf2 :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns1 (FetchOk len raw (Some (I_FStore fw rs1 frs2 imm)) tlb1 ic1) ->
       fp_enabled (hart_csr h) = true ->
       let w := match fw with Fp32 => W4 | Fp64 => W8 end in
@@ -995,7 +998,7 @@ Section FpExec.
 
   | Step_FP_WriteFreg h txns len raw tlb1 ic1 ins frd fl res :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       fp_enabled (hart_csr h) = true ->
       fp_dst_freg ins = Some frd ->
@@ -1008,7 +1011,7 @@ Section FpExec.
 
   | Step_FP_WriteXreg h txns len raw tlb1 ic1 ins rd fl res :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       fp_enabled (hart_csr h) = true ->
       fp_dst_xreg ins = Some rd ->
@@ -1020,7 +1023,7 @@ Section FpExec.
 
   | Step_FP_IllegalRM h txns len raw tlb1 ic1 ins :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       fp_enabled (hart_csr h) = true ->
       (fp_dst_freg ins <> None \/ fp_dst_xreg ins <> None) ->
@@ -1035,7 +1038,7 @@ Section FpExec.
 
   | Step_CSR h txns len raw tlb1 ic1 ins op rd csr src_v do_write old_v cs' :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       ((exists rs1, ins = I_CSRReg op rd rs1 csr /\
           src_v = read_xreg h rs1 /\
@@ -1061,7 +1064,7 @@ Section FpExec.
 
   | Step_CSRFault h txns len raw tlb1 ic1 ins op rd csr src_v do_write :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       ((exists rs1, ins = I_CSRReg op rd rs1 csr /\
           src_v = read_xreg h rs1 /\
@@ -1091,7 +1094,7 @@ Section FpExec.
 
   | Step_ECall h txns len raw tlb1 ic1 :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some I_ECall) tlb1 ic1) ->
       let exc :=
         match hart_priv h with
@@ -1106,7 +1109,7 @@ Section FpExec.
 
   | Step_EBreak h txns len raw tlb1 ic1 :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some I_EBreak) tlb1 ic1) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
       hart_step cfg irqs mtime h (HBus txns)
@@ -1114,7 +1117,7 @@ Section FpExec.
 
   | Step_MRET h txns len raw tlb1 ic1 :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some I_MRet) tlb1 ic1) ->
       hart_priv h = PrivM ->
       let '(priv', pc', cs') := exec_mret (hart_csr h) in
@@ -1124,7 +1127,7 @@ Section FpExec.
 
   | Step_SRET h txns len raw tlb1 ic1 :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some I_SRet) tlb1 ic1) ->
       (hart_priv h = PrivM \/
        (hart_priv h = PrivS /\ bv_bit (csr_mstatus (hart_csr h)) mstatus_TSR_bit = false)) ->
@@ -1135,7 +1138,7 @@ Section FpExec.
 
   | Step_XRetFault h txns len raw tlb1 ic1 ins :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       ((ins = I_MRet /\ hart_priv h <> PrivM) \/
        (ins = I_SRet /\
@@ -1147,18 +1150,18 @@ Section FpExec.
 
   | Step_WFI h txns len raw tlb1 ic1 :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some I_WFI) tlb1 ic1) ->
       (hart_priv h = PrivM \/
        (hart_priv h = PrivS /\ bv_bit (csr_mstatus (hart_csr h)) mstatus_TW_bit = false)) ->
       let h1 := retire_to (set_icache (set_tlb h tlb1) ic1) (bv_add_Z (hart_pc h) len) in
       let enter_wait := negb (cfg_wfi_is_nop cfg) &&
-                        bool_decide (pending_interrupts (hart_csr h) irqs = Z_to_bv 64 0) in
+                        bool_decide (pending_interrupts (hart_csr h) irqs mtime = Z_to_bv 64 0) in
       hart_step cfg irqs mtime h (HBus txns) (set_wait h1 enter_wait)
 
   | Step_WFIFault h txns len raw tlb1 ic1 :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some I_WFI) tlb1 ic1) ->
       (hart_priv h = PrivU \/
        (hart_priv h = PrivS /\ bv_bit (csr_mstatus (hart_csr h)) mstatus_TW_bit = true)) ->
@@ -1170,7 +1173,7 @@ Section FpExec.
 
   | Step_Fence h txns len raw tlb1 ic1 fm pred succ :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some (I_Fence fm pred succ)) tlb1 ic1) ->
       (* Under Ztso, drain Store Buffer when pred includes W (bit 0) and succ includes R/W/O *)
       let needs_drain :=
@@ -1183,7 +1186,7 @@ Section FpExec.
 
   | Step_FenceI h txns len raw tlb1 ic1 :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some I_FenceI) tlb1 ic1) ->
       hart_sbuf h = [] ->
       let h1 := set_icache (set_tlb h tlb1) ∅ in
@@ -1192,7 +1195,7 @@ Section FpExec.
 
   | Step_SFenceVMA h txns len raw tlb1 ic1 rs1 rs2 :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some (I_SFenceVMA rs1 rs2)) tlb1 ic1) ->
       (hart_priv h = PrivM \/
        (hart_priv h = PrivS /\ bv_bit (csr_mstatus (hart_csr h)) mstatus_TVM_bit = false)) ->
@@ -1206,7 +1209,7 @@ Section FpExec.
 
   | Step_SFenceVMAFault h txns len raw tlb1 ic1 rs1 rs2 :
       hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs = None ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr cfg h txns (FetchOk len raw (Some (I_SFenceVMA rs1 rs2)) tlb1 ic1) ->
       (hart_priv h = PrivU \/
        (hart_priv h = PrivS /\ bv_bit (csr_mstatus (hart_csr h)) mstatus_TVM_bit = true)) ->

@@ -1,16 +1,16 @@
-# Single-Hart RVA20S64 + Ztso Specification
+# Single-Hart RVA20S64 + Ztso + Sstc + B Specification
 
 This document describes the single-hart ISA semantics of `rocq-vm`, its state space, its micro-architectural relaxations, and the rationale behind key modeling decisions.
 
 ---
 
-## 1. Target ISA Profile: RVA20S64 + Ztso
+## 1. Target ISA Profile: RVA20S64 + Ztso + Sstc + B
 
-`rocq-vm` models a 64-bit RISC-V hart (`XLEN = 64`, 56-bit physical addresses, 16-bit ASID, Privileged ISA 1.12) implementing **all mandatory RVA20S64 extensions** together with the ratified **`Ztso`** memory model extension:
+`rocq-vm` models a 64-bit RISC-V hart (`XLEN = 64`, 56-bit physical addresses, 16-bit ASID, Privileged ISA 1.12) implementing **all mandatory RVA20S64 extensions** together with **`Ztso`**, **`Sstc`**, and **`B` (`Zba`/`Zbb`/`Zbs`)**:
 
-- **Integer, Multiply/Divide, Atomics, Compressed**: `RV64I`, `M` (`Zmmul`), `A` (`Zaamo`, `Zalrsc`), `C` (`Zca`, `Zcd`).
+- **Integer, Multiply/Divide, Atomics, Compressed, Bitmanip**: `RV64I`, `M` (`Zmmul`), `A` (`Zaamo`, `Zalrsc`), `C` (`Zca`, `Zcd`), `B` (`Zba`, `Zbb`, `Zbs`).
 - **Floating-Point**: Complete IEEE-754 single- and double-precision `F` and `D` (with 64-bit NaN-boxing, single-rounding FMA, dynamic rounding via `frm`, and `Fflags_Dirty_Precise` dirtying of `mstatus.FS`/`SD`).
-- **System, Privilege & Virtual Memory**: `M`, `S`, and `U` privilege modes, `Zicsr`, `Zicntr`, `Zifencei`, 16-entry `PMP` (TOR/NA4/NAPOT, grain 0), `Svbare`, `Sv39`, `Svade` (no hardware A/D updates), `Ssccptr`, `Sstvala`, `Sstvecd`.
+- **System, Privilege & Virtual Memory**: `M`, `S`, and `U` privilege modes, `Zicsr`, `Zicntr`, `Zifencei`, `Sstc` (`stimecmp` `0x14D`, `menvcfg.STCE`, direct S-mode timer interrupt `STIP`), 16-entry `PMP` (TOR/NA4/NAPOT, grain 0), `Svbare`, `Sv39`, `Svade` (no hardware A/D updates), `Ssccptr`, `Sstvala`, `Sstvecd`.
 - **Memory & Ordering**: `Ztso` (Total Store Ordering), `Zicclsm` (split misaligned scalar loads/stores in increasing address order; misaligned AMO/LR/SC raise `AccessFault`), `Ziccamoa`, `Ziccif`, `Ziccrse`, 8-byte `LR/SC` reservation set.
 
 > **Why 16-entry PMP?**
@@ -50,6 +50,7 @@ Record HartState := {
   hart_mtval         : bv 64;
   hart_mcounteren    : bv 32;
   hart_mcountinhibit : bv 32;
+  hart_menvcfg       : bv 64;                (* STCE (bit 63, Sstc) | FIOM (bit 0) *)
   hart_stvec         : bv 64;
   hart_sscratch      : bv 64;
   hart_sepc          : bv 64;
@@ -57,6 +58,8 @@ Record HartState := {
   hart_stval         : bv 64;
   hart_satp          : bv 64;                (* MODE[Bare|Sv39], ASID[16b], PPN[44b] *)
   hart_scounteren    : bv 32;
+  hart_senvcfg       : bv 64;
+  hart_stimecmp      : bv 64;                (* Sstc: Supervisor timer compare *)
 
   (* 16-entry PMP *)
   hart_pmpcfg        : Fin.t 16 -> bv 8;

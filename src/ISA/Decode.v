@@ -138,9 +138,10 @@ Definition decode32 (w : word32) : option Instr :=
       | 1 => Some I_FenceI
       | _ => None
       end
-  (* OP-IMM *)
+  (* OP-IMM (+ Zbb/Zbs) *)
   | 0x13 =>
       let imm := imm_I w in
+      let imm12 := bv_unsigned (bv_extract 20 12 w) in
       let shamt6 := zext64 (bv_extract 20 6 w) in
       let f6 := bv_unsigned (bv_extract 26 6 w) in
       match funct3 with
@@ -150,23 +151,47 @@ Definition decode32 (w : word32) : option Instr :=
       | 4 => Some (I_OpImm AluXOR  rd rs1 imm)
       | 6 => Some (I_OpImm AluOR   rd rs1 imm)
       | 7 => Some (I_OpImm AluAND  rd rs1 imm)
-      | 1 => if bool_decide (f6 = 0x00) then Some (I_OpImm AluSLL rd rs1 shamt6) else None
+      | 1 =>
+          if bool_decide (f6 = 0x00) then Some (I_OpImm AluSLL rd rs1 shamt6)
+          else if bool_decide (imm12 = 0x600) then Some (I_BitmanipUn BmCLZ rd rs1)
+          else if bool_decide (imm12 = 0x601) then Some (I_BitmanipUn BmCTZ rd rs1)
+          else if bool_decide (imm12 = 0x602) then Some (I_BitmanipUn BmCPOP rd rs1)
+          else if bool_decide (imm12 = 0x604) then Some (I_BitmanipUn BmSEXTB rd rs1)
+          else if bool_decide (imm12 = 0x605) then Some (I_BitmanipUn BmSEXTH rd rs1)
+          else if bool_decide (f6 = 0x0A) then Some (I_BitmanipImm BmBSET rd rs1 shamt6)
+          else if bool_decide (f6 = 0x12) then Some (I_BitmanipImm BmBCLR rd rs1 shamt6)
+          else if bool_decide (f6 = 0x1A) then Some (I_BitmanipImm BmBINV rd rs1 shamt6)
+          else None
       | 5 =>
           if bool_decide (f6 = 0x00) then Some (I_OpImm AluSRL rd rs1 shamt6)
           else if bool_decide (f6 = 0x10) then Some (I_OpImm AluSRA rd rs1 shamt6)
+          else if bool_decide (f6 = 0x18) then Some (I_BitmanipImm BmROR rd rs1 shamt6)
+          else if bool_decide (f6 = 0x12) then Some (I_BitmanipImm BmBEXT rd rs1 shamt6)
+          else if bool_decide (imm12 = 0x287) then Some (I_BitmanipUn BmORCB rd rs1)
+          else if bool_decide (imm12 = 0x6B8) then Some (I_BitmanipUn BmREV8 rd rs1)
           else None
       | _ => None
       end
-  (* OP-IMM-32 *)
+  (* OP-IMM-32 (+ Zba/Zbb) *)
   | 0x1B =>
       let imm := imm_I w in
+      let imm12 := bv_unsigned (bv_extract 20 12 w) in
+      let shamt6 := zext64 (bv_extract 20 6 w) in
       let shamt5 := zext64 (bv_extract 20 5 w) in
+      let f6 := bv_unsigned (bv_extract 26 6 w) in
       match funct3 with
       | 0 => Some (I_OpImm32 Alu32ADD rd rs1 imm)
-      | 1 => if bool_decide (funct7 = 0x00) then Some (I_OpImm32 Alu32SLL rd rs1 shamt5) else None
+      | 1 =>
+          if bool_decide (funct7 = 0x00) then Some (I_OpImm32 Alu32SLL rd rs1 shamt5)
+          else if bool_decide (f6 = 0x02) then Some (I_BitmanipImm BmSLLIUW rd rs1 shamt6)
+          else if bool_decide (imm12 = 0x600) then Some (I_BitmanipUn BmCLZW rd rs1)
+          else if bool_decide (imm12 = 0x601) then Some (I_BitmanipUn BmCTZW rd rs1)
+          else if bool_decide (imm12 = 0x602) then Some (I_BitmanipUn BmCPOPW rd rs1)
+          else None
       | 5 =>
           if bool_decide (funct7 = 0x00) then Some (I_OpImm32 Alu32SRL rd rs1 shamt5)
           else if bool_decide (funct7 = 0x20) then Some (I_OpImm32 Alu32SRA rd rs1 shamt5)
+          else if bool_decide (funct7 = 0x30) then Some (I_BitmanipImm BmRORW rd rs1 shamt5)
           else None
       | _ => None
       end
@@ -212,7 +237,7 @@ Definition decode32 (w : word32) : option Instr :=
             | None => None
             end
       end
-  (* OP (RV64I + M) *)
+  (* OP (RV64I + M + Zba/Zbb/Zbs) *)
   | 0x33 =>
       if bool_decide (funct7 = 0x00) then
         match funct3 with
@@ -229,7 +254,10 @@ Definition decode32 (w : word32) : option Instr :=
       else if bool_decide (funct7 = 0x20) then
         match funct3 with
         | 0 => Some (I_Op AluSUB rd rs1 rs2)
+        | 4 => Some (I_Bitmanip BmXNOR rd rs1 rs2)
         | 5 => Some (I_Op AluSRA rd rs1 rs2)
+        | 6 => Some (I_Bitmanip BmORN  rd rs1 rs2)
+        | 7 => Some (I_Bitmanip BmANDN rd rs1 rs2)
         | _ => None
         end
       else if bool_decide (funct7 = 0x01) then
@@ -244,8 +272,39 @@ Definition decode32 (w : word32) : option Instr :=
         | 7 => Some (I_MulDiv MdREMU   rd rs1 rs2)
         | _ => None
         end
+      else if bool_decide (funct7 = 0x05) then
+        match funct3 with
+        | 4 => Some (I_Bitmanip BmMIN  rd rs1 rs2)
+        | 5 => Some (I_Bitmanip BmMINU rd rs1 rs2)
+        | 6 => Some (I_Bitmanip BmMAX  rd rs1 rs2)
+        | 7 => Some (I_Bitmanip BmMAXU rd rs1 rs2)
+        | _ => None
+        end
+      else if bool_decide (funct7 = 0x10) then
+        match funct3 with
+        | 2 => Some (I_Bitmanip BmSH1ADD rd rs1 rs2)
+        | 4 => Some (I_Bitmanip BmSH2ADD rd rs1 rs2)
+        | 6 => Some (I_Bitmanip BmSH3ADD rd rs1 rs2)
+        | _ => None
+        end
+      else if bool_decide (funct7 = 0x14) then
+        if bool_decide (funct3 = 1) then Some (I_Bitmanip BmBSET rd rs1 rs2) else None
+      else if bool_decide (funct7 = 0x24) then
+        match funct3 with
+        | 1 => Some (I_Bitmanip BmBCLR rd rs1 rs2)
+        | 5 => Some (I_Bitmanip BmBEXT rd rs1 rs2)
+        | _ => None
+        end
+      else if bool_decide (funct7 = 0x30) then
+        match funct3 with
+        | 1 => Some (I_Bitmanip BmROL rd rs1 rs2)
+        | 5 => Some (I_Bitmanip BmROR rd rs1 rs2)
+        | _ => None
+        end
+      else if bool_decide (funct7 = 0x34) then
+        if bool_decide (funct3 = 1) then Some (I_Bitmanip BmBINV rd rs1 rs2) else None
       else None
-  (* OP-32 (RV64I + M) *)
+  (* OP-32 (RV64I + M + Zba/Zbb) *)
   | 0x3B =>
       if bool_decide (funct7 = 0x00) then
         match funct3 with
@@ -267,6 +326,25 @@ Definition decode32 (w : word32) : option Instr :=
         | 5 => Some (I_MulDiv32 Md32DIVU rd rs1 rs2)
         | 6 => Some (I_MulDiv32 Md32REM  rd rs1 rs2)
         | 7 => Some (I_MulDiv32 Md32REMU rd rs1 rs2)
+        | _ => None
+        end
+      else if bool_decide (funct7 = 0x04) then
+        match funct3 with
+        | 0 => Some (I_Bitmanip BmADDUW rd rs1 rs2)
+        | 4 => if bool_decide (bv_unsigned rs2 = 0) then Some (I_BitmanipUn BmZEXTH rd rs1) else None
+        | _ => None
+        end
+      else if bool_decide (funct7 = 0x10) then
+        match funct3 with
+        | 2 => Some (I_Bitmanip BmSH1ADDUW rd rs1 rs2)
+        | 4 => Some (I_Bitmanip BmSH2ADDUW rd rs1 rs2)
+        | 6 => Some (I_Bitmanip BmSH3ADDUW rd rs1 rs2)
+        | _ => None
+        end
+      else if bool_decide (funct7 = 0x30) then
+        match funct3 with
+        | 1 => Some (I_Bitmanip BmROLW rd rs1 rs2)
+        | 5 => Some (I_Bitmanip BmRORW rd rs1 rs2)
         | _ => None
         end
       else None

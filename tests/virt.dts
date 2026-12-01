@@ -20,7 +20,7 @@
 			reg = <0>;
 			status = "okay";
 			compatible = "riscv";
-			riscv,isa = "rv64imafdc_zicsr_zifencei_ztso";
+			riscv,isa = "rv64imafdcb_zicsr_zifencei_sstc_ztso";
 			mmu-type = "riscv,sv39";
 
 			cpu0_intc: interrupt-controller {

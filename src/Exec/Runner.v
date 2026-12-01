@@ -589,12 +589,12 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
           in
           commit_h (set_sbuf h rest) sys1
       | [] =>
-          match select_pending_interrupt (hart_csr h) (hart_priv h) irqs with
+          match select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime with
           | Some irq =>
               commit_h (apply_trap h true (interrupt_code irq) (Z_to_bv 64 0)) sys
           | None =>
               if hart_wait h then
-                if bool_decide (pending_interrupts (hart_csr h) irqs <> Z_to_bv 64 0) then
+                if bool_decide (pending_interrupts (hart_csr h) irqs mtime <> Z_to_bv 64 0) then
                   commit_h (set_wait h false) sys
                 else sys
               else
@@ -634,6 +634,12 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
                         commit_h (retire_to (write_xreg h1 rd (eval_muldiv64 op (read_xreg h rs1) (read_xreg h rs2))) next_pc) sys1
                     | I_MulDiv32 op rd rs1 rs2 =>
                         commit_h (retire_to (write_xreg h1 rd (eval_muldiv32 op (read_xreg h rs1) (read_xreg h rs2))) next_pc) sys1
+                    | I_Bitmanip op rd rs1 rs2 =>
+                        commit_h (retire_to (write_xreg h1 rd (eval_bitmanip_bin op (read_xreg h rs1) (read_xreg h rs2))) next_pc) sys1
+                    | I_BitmanipImm op rd rs1 imm =>
+                        commit_h (retire_to (write_xreg h1 rd (eval_bitmanip_bin op (read_xreg h rs1) imm)) next_pc) sys1
+                    | I_BitmanipUn op rd rs1 =>
+                        commit_h (retire_to (write_xreg h1 rd (eval_bitmanip_un op (read_xreg h rs1))) next_pc) sys1
                     | I_Load w signed rd rs1 imm =>
                         let va := bv_add (read_xreg h rs1) imm in
                         let '(lres, sbuf2, sys2) :=
@@ -842,7 +848,7 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
                         in
                         if allowed then
                           let enter_wait := negb (cfg_wfi_is_nop cfg) &&
-                                            bool_decide (pending_interrupts (hart_csr h) irqs = Z_to_bv 64 0) in
+                                            bool_decide (pending_interrupts (hart_csr h) irqs mtime = Z_to_bv 64 0) in
                           commit_h (set_wait (retire_to h1 next_pc) enter_wait) sys1
                         else commit_h (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw)) sys1
                     | I_Fence _ _ _ =>
@@ -929,7 +935,7 @@ Definition exec_all_harts_halted (bcfg : VirtBoardConfig) (sys : ExecSysState) :
     | None => true
     | Some h =>
         hart_wait h &&
-        bool_decide (pending_interrupts (hart_csr h) (exec_derive_irqs bcfg sys hid) = Z_to_bv 64 0)
+        bool_decide (pending_interrupts (hart_csr h) (exec_derive_irqs bcfg sys hid) (clint_mtime (esys_clint sys)) = Z_to_bv 64 0)
     end
   ) (seq 0 (vb_num_harts bcfg)).
 

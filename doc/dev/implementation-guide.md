@@ -37,7 +37,7 @@ All constants and edge-case rules in `src/ISA/` match `config/rva20s64.json` ver
 - `fflags_dirty_policy = Fflags_Dirty_Precise`; `mstatus.fs_legal_states = ExtContext_FourState`, `vs_legal_states = ExtContext_Off`
 - `medeleg = 0xB3FF`, `mideleg = 0x2222`, `mcounteren/scounteren = 0x7`, `mcountinhibit = 0xFFFF_FFFD`
 - `mtvec`/`stvec`: Direct & Vectored supported (4-byte aligned); `xtvec_mode = Xtvec_Ignore`
-- `Svade = true`, `Svadu = false`; `reservation_set_size_exp = 3` (8 bytes), `invalidate_on_same_hart_store = false`, `invalidate_on_xret = false`
+- `Svade = true`, `Svadu = false`; `Sstc = true` (`stimecmp` `0x14D`, `menvcfg.STCE`); `B = true` (`Zba`, `Zbb`, `Zbs`); `reservation_set_size_exp = 3` (8 bytes), `invalidate_on_same_hart_store = false`, `invalidate_on_xret = false`
 
 ---
 
@@ -87,5 +87,5 @@ ocamlopt -O2 -I runner/extracted \
 - **M1 — Core Framework & Integer Hart** — **Done** (`src/Base/*`, `src/Bus/Interface.v`, `src/ISA/Ast.v`, `Decode.v`, `IntArith.v`, `Hart.v`)
 - **M2 — Complete Flocq IEEE-754 F/D** — **Done** (`src/ISA/FloatOps.v`, `FloatFlocq.v`, zero custom axioms)
 - **M3 — Full Privilege Architecture** — **Done** (`src/ISA/PMP.v`, `CSR.v`, `Sv39.v`, `Hart.v`)
-- **M4 — `virt` Whole-Machine Composition & UART Smoke Suite** — **Done** (`src/Bus/*`, `src/Machine/Virt.v`, `src/Exec/*`, `runner/main.ml`, `tests/run_smoke.sh` — 27/27 upstream `riscv-tests` passing over UART0)
+- **M4 — `virt` Whole-Machine Composition & UART Suites** — **Done** (`src/Bus/*`, `src/Machine/Virt.v`, `src/Exec/*`, `runner/` — 27/27 `riscv-tests`, 362/362 `riscv-arch-test` across `I/M/A/F/D/C/Zba/Zbb/Zbs`, OpenSBI v1.8 boot)
 - **M5 — Golden-Model Hart Equivalence (`proofs/SailEquiv/`)** — **Next** (see [`sail-equivalence-plan.md`](./sail-equivalence-plan.md))

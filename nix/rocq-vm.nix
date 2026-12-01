@@ -105,6 +105,7 @@ let
     src = xv6-riscv;
     nativeBuildInputs = [
       pkgs.gcc
+      pkgs.perl
       rvEmbGcc
       rvEmbBinutils
     ];
@@ -279,9 +280,15 @@ let
           "Zca/Zca-c.j-00.S"
           "Zcd/Zcd-c.fld-00.S"
           "Zcd/Zcd-c.fsd-00.S"
+          "Zba/Zba-sh1add-00.S"
+          "Zba/Zba-add.uw-00.S"
+          "Zbb/Zbb-clz-00.S"
+          "Zbb/Zbb-rev8-00.S"
+          "Zbs/Zbs-bset-00.S"
+          "Zbs/Zbs-bext-00.S"
         )
       elif [[ "$1" == "--preset" && "''${2:-}" == "all-rva20s64" ]]; then
-        for ext in I M Zaamo Zalrsc F D Zca Zcd; do
+        for ext in I M Zaamo Zalrsc F D Zca Zcd Zba Zbb Zbs; do
           for f in "${riscv-arch-test}/tests/rv64i/''${ext}"/*.S; do
             [[ -f "$f" ]] && TESTS+=("''${ext}/$(basename "$f")")
           done
@@ -308,7 +315,7 @@ let
 
         # 1. Compile for Sail reference signature generation
         riscv64-none-elf-gcc \
-          -march=rv64imafdc_zicsr_zifencei -mabi=lp64d \
+          -march=rv64imafdc_zba_zbb_zbs_zicsr_zifencei -mabi=lp64d \
           -static -mcmodel=medany -fvisibility=hidden -nostdlib -nostartfiles \
           -DXLEN=64 -DFLEN=64 -DTEST_FLEN=64 -DRVTEST_SAIL_MACROS \
           -DSAIL_CLINT_BASE_ADDRESS=0x02000000 \
@@ -337,7 +344,7 @@ process_signature_file(pathlib.Path('$WORK_DIR/''${name}.sig'), 64)
 
         # 4. Compile DUT self-check binary (UART0, no HTIF) & run on rocq-vm
         riscv64-none-elf-gcc \
-          -march=rv64imafdc_zicsr_zifencei -mabi=lp64d \
+          -march=rv64imafdc_zba_zbb_zbs_zicsr_zifencei -mabi=lp64d \
           -static -mcmodel=medany -fvisibility=hidden -nostdlib -nostartfiles \
           -DXLEN=64 -DFLEN=64 -DTEST_FLEN=64 -DRVTEST_SELFCHECK \
           -DSIGNATURE_FILE="\"$WORK_DIR/''${name}.results\"" \

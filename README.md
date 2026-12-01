@@ -1,11 +1,11 @@
 # rocq-vm
 
-Formal small-step operational semantics of a **QEMU `virt`-style multi-hart RISC-V (`RVA20S64 + Ztso`) machine** in **Rocq 9.1**, alongside a golden reference model exported from [Sail RISC-V](https://github.com/riscv/sail-riscv) via Nix Flakes.
+Formal small-step operational semantics of a **QEMU `virt`-style multi-hart RISC-V (`RVA20S64 + Ztso + Sstc + B`) machine** in **Rocq 9.1**, alongside a golden reference model exported from [Sail RISC-V](https://github.com/riscv/sail-riscv) via Nix Flakes.
 
 ## Highlights
 
-- **Complete Single-Hart `RVA20S64 + Ztso` ISA (`src/ISA/`)**:
-  - RV64I, M (`Zmmul`), A (`Zaamo`, `Zalrsc`), F & D (complete axiom-free **Flocq** IEEE-754 implementation via parameterized `FloatOps`), C (`Zca`, `Zcd`), `Zicsr`, `Zicntr`, `Zifencei`, `Zicclsm` (misaligned scalar splitting), Privileged ISA 1.12 (`M`/`S`/`U`), 16-entry `PMP`, `Sv39` + `Svade`.
+- **Complete Single-Hart `RVA20S64 + Ztso + Sstc + B` ISA (`src/ISA/`)**:
+  - RV64I, M (`Zmmul`), A (`Zaamo`, `Zalrsc`), F & D (complete axiom-free **Flocq** IEEE-754 implementation via parameterized `FloatOps`), C (`Zca`, `Zcd`), **B** (`Zba`, `Zbb`, `Zbs`), `Zicsr`, `Zicntr`, `Zifencei`, `Zicclsm` (misaligned scalar splitting), Privileged ISA 1.12 (`M`/`S`/`U`, `Sstc` `stimecmp` / `menvcfg.STCE`), 16-entry `PMP`, `Sv39` + `Svade`.
   - Explicit micro-architectural relaxations: byte-granular `Ztso` FIFO Store Buffer, non-deterministic abstract TLB (`SFENCE.VMA`), and non-deterministic abstract I-Cache (`FENCE.I`).
   - Zero custom axioms (`hart_step` and `sys_step` are closed under the global context).
 - **QEMU `virt` Whole-Machine Bus Synthesizer (`src/Bus/`, `src/Machine/Virt.v`)**:
@@ -14,7 +14,7 @@ Formal small-step operational semantics of a **QEMU `virt`-style multi-hart RISC
   - Combinational interrupt wiring (`IrqLines`) and bus write snooping for `LR/SC` reservation invalidation.
 - **Native OCaml Runner & UART Test Suites (`src/Exec/`, `runner/`, `tests/`)**:
   - Unlike typical paper-only formal models, `rocq-vm` is **directly executable** via an OCaml-extracted runner shell backed by native `Bytes.t` + `Int64.t` (`FastMem` + `Fast_bv`, strictly isolated in `src/Exec/`).
-  - Empirically validated (see [`doc/verification-results.md`](./doc/verification-results.md)): **27/27** `riscv-tests` over UART0 (no HTIF), **322/322** `riscv-arch-test` v4 across all mandatory RVA20S64 extensions against Sail golden signatures, and full **OpenSBI v1.8** boot on `virt.dtb` (auto-detecting Priv v1.12, `rv64imafdc` + `zicntr`, 16 PMPs, CLINT, PLIC, and UART8250).
+  - Empirically validated (see [`doc/verification-results.md`](./doc/verification-results.md)): **27/27** `riscv-tests` over UART0 (no HTIF), **362/362** `riscv-arch-test` v4 across all `RVA20S64 + B` extensions (`I`/`M`/`A`/`F`/`D`/`C`/`Zba`/`Zbb`/`Zbs`) against Sail golden signatures, and full **OpenSBI v1.8** boot on `virt.dtb` (auto-detecting Priv v1.12, `rv64imafdc` + `zicntr`, 16 PMPs, CLINT, PLIC, and UART8250).
 
 ## Quick Start
 
@@ -61,5 +61,5 @@ See [`doc/README.md`](./doc/README.md) for the complete documentation index:
 
 - **Specification**: [`doc/hart-isa.md`](./doc/hart-isa.md), [`doc/machine-bus.md`](./doc/machine-bus.md)
 - **Usage & Interfaces**: [`doc/api-reference.md`](./doc/api-reference.md), [`doc/runner-and-tests.md`](./doc/runner-and-tests.md)
-- **Verification Results**: [`doc/verification-results.md`](./doc/verification-results.md) *(322/322 `riscv-arch-test`, 27/27 `riscv-tests`, OpenSBI v1.8 boot)*
+- **Verification Results**: [`doc/verification-results.md`](./doc/verification-results.md) *(362/362 `riscv-arch-test`, 27/27 `riscv-tests`, OpenSBI v1.8 boot)*
 - **Developer & Proof Plans**: [`doc/dev/implementation-guide.md`](./doc/dev/implementation-guide.md), [`doc/dev/sail-equivalence-plan.md`](./doc/dev/sail-equivalence-plan.md)

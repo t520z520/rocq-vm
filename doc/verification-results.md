@@ -12,13 +12,13 @@ This document records the empirical validation results obtained by executing rea
 
 ---
 
-## 2. Upstream `riscv-arch-test` v4 Full RVA20S64 Suite (322 / 322 PASS)
+## 2. Upstream `riscv-arch-test` v4 Full `RVA20S64 + B` Suite (362 / 362 PASS)
 
 - **Command**: `nix run .#arch-test -- --preset all-rva20s64`
 - **Methodology**: Each test is compiled twice:
   1. Against Sail macros and executed on `sail_riscv_sim` (`pkgs.sail-riscv`) to generate golden 8-byte-granular `.sig` signatures.
   2. In `RVTEST_SELFCHECK` mode against `tests/arch-env/` (pure NS16550A UART0, no HTIF) and executed on `rocq-vm-run`.
-- **Result**: **322 passed, 0 failed** across all 8 mandatory RVA20S64 ISA extension directories:
+- **Result**: **362 passed, 0 failed** across all 11 `RVA20S64 + B` ISA extension directories:
 
 | Extension Directory | Scope Covered | Result |
 | :--- | :--- | :---: |
@@ -30,7 +30,10 @@ This document records the empirical validation results obtained by executing rea
 | `D` | Double-precision IEEE-754 arithmetic, FMA, `fsqrt`, `fmin`/`fmax`, `fcmp`, `fclass`, `fcvt`, `fsgnj*`, `fmv*`, NaN-boxing/recoding (87 tests) | **87 / 87 PASS** |
 | `Zca` | 16-bit compressed integer & control-flow instructions (32 tests) | **32 / 32 PASS** |
 | `Zcd` | 16-bit compressed double-precision loads/stores (`c.fld`, `c.fldsp`, `c.fsd`, `c.fsdsp`) (4 tests) | **4 / 4 PASS** |
-| **Total** | **All mandatory RVA20S64 ISA extensions** | **322 / 322 PASS** |
+| `Zba` | Address-generation bitmanip (`add.uw`, `sh1/2/3add`, `sh1/2/3add.uw`, `slli.uw`) (8 tests) | **8 / 8 PASS** |
+| `Zbb` | Basic bitmanip (`clz*`, `ctz*`, `cpop*`, `andn`/`orn`/`xnor`, `min*`/`max*`, `rol*`/`ror*`, `sext.*`/`zext.h`, `orc.b`, `rev8`) (24 tests) | **24 / 24 PASS** |
+| `Zbs` | Single-bit bitmanip (`bclr*`, `bext*`, `binv*`, `bset*`) (8 tests) | **8 / 8 PASS** |
+| **Total** | **All `RVA20S64 + B` ISA extensions** | **362 / 362 PASS** |
 
 *(Note: Running the full `all-rva20s64` suite uncovered and fixed a subtle IEEE-754-2008 §7.5 edge case in `src/ISA/FloatFlocq.v` where FMA after-rounding tininess must be evaluated under unbounded-exponent rounding rather than checking whether the final bounded result is subnormal.)*
 

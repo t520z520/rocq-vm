@@ -102,16 +102,3 @@ Definition sail_rva20s64_platform : PlatformConfig :=
     ]
     (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0)
     3%N false.
-
-(** QEMU [virt]-style platform configuration (with PLIC, UART, virtio-blk in MMIO). *)
-Definition virt_platform (hartid : Z) : PlatformConfig :=
-  mkPlatformConfig
-    [ mkPMARegion (Z_to_bv 64 0x1000)     0x1000     pma_rom_attrs
-    ; mkPMARegion (Z_to_bv 64 0x02000000) 0x10000    pma_mmio_attrs (* CLINT *)
-    ; mkPMARegion (Z_to_bv 64 0x0C000000) 0x04000000 pma_mmio_attrs (* PLIC *)
-    ; mkPMARegion (Z_to_bv 64 0x10000000) 0x100      pma_mmio_attrs (* UART *)
-    ; mkPMARegion (Z_to_bv 64 0x10001000) 0x1000     pma_mmio_attrs (* virtio-blk *)
-    ; mkPMARegion (Z_to_bv 64 0x80000000) 0x80000000 pma_ram_attrs  (* RAM *)
-    ]
-    (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 hartid)
-    3%N false.
