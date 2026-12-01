@@ -9,7 +9,7 @@ Open Scope Z_scope.
 
 (** * Sv39 Virtual Memory & Non-Deterministic Abstract TLB
 
-    Aligned with [config/rva20s64.json]:
+    Aligned with [config/rocq-hart.json]:
     - Supports [Bare] (MODE=0) and [Sv39] (MODE=8)
     - [Svade] enabled (A=0 or store/AMO with D=0 raises Page Fault; hardware
       never auto-updates A/D bits)

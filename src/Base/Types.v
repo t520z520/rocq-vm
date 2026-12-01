@@ -11,7 +11,7 @@ Definition asid_bits : N := 16%N.
 
 (** 64-bit architectural words, virtual addresses, and physical addresses.
     Physical addresses are stored as [bv 64] with a 56-bit validity predicate
-    matching [config/rva20s64.json] ([physaddr_bits = 56]). *)
+    matching [config/rocq-hart.json] ([physaddr_bits = 56]). *)
 Definition word64 := bv 64.
 Definition word32 := bv 32.
 Definition word16 := bv 16.

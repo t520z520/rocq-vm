@@ -173,7 +173,7 @@ Definition reservation_matches (cfg : PlatformConfig) (rsrv : option paddr) (pa 
 (** ** Zicclsm Misaligned Access Splitting (Increasing Address Order) *)
 
 (** Split a scalar access [(va, w)] into naturally aligned chunks in increasing
-    address order (matching [config/rva20s64.json]: [default_allowed_within_exp = 0],
+    address order (matching [config/rocq-hart.json]: [default_allowed_within_exp = 0],
     [byte_by_byte = false], [order_decreasing = false]). *)
 Definition max_aligned_width (a : Z) (rem : nat) : AccessWidth :=
   if (Nat.leb 8 rem && Z.eqb (a `mod` 8) 0)%bool then W8

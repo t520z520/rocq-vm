@@ -2,7 +2,7 @@
 
 `rocq-vm` is a formal, small-step operational semantics of a **QEMU `virt`-style multi-hart RISC-V machine** written in **Rocq 9.1**, targeting the **RVA20S64 + Priv v1.12 + Ztso + Sstc + B** profile (all mandatory RVA20S64 extensions plus Privileged ISA v1.12, `Ztso`, `Sstc`, and `B` [`Zba`/`Zbb`/`Zbs`]).
 
-The repository also builds a golden reference model (`Riscv.rva20s64`, 60k+ lines of Rocq) exported from `sail-riscv` via Nix Flakes. Rather than verifying systems software directly against auto-generated monadic code, `rocq-vm` provides a clean, handwritten, inductive specification designed for both **real systems verification** (OS kernels, M-mode firmware such as OpenSBI, and MMIO/DMA drivers) and **formal auditability** against the golden ISA model.
+The repository also builds a golden reference model (`Riscv.sail_riscv`, 60k+ lines of Rocq) exported from `sail-riscv` via Nix Flakes. Rather than verifying systems software directly against auto-generated monadic code, `rocq-vm` provides a clean, handwritten, inductive specification designed for both **real systems verification** (OS kernels, M-mode firmware such as OpenSBI, and MMIO/DMA drivers) and **formal auditability** against the golden ISA model.
 
 ---
 
@@ -24,7 +24,7 @@ For anyone importing `RocqVM` in Rocq proofs or running binaries and test suites
 ### 3. Developer & Proof Plans
 For human contributors and AI agents (including subagents) working on formal proofs:
 
-- **[`dev/sail-equivalence-plan.md`](./dev/sail-equivalence-plan.md)** — Engineering invariants for `src/`/`proofs/` and the planned proof architecture (not yet implemented) for verifying consistency between `hart_step` and `Riscv.rva20s64`.
+- **[`dev/sail-equivalence-plan.md`](./dev/sail-equivalence-plan.md)** — Engineering invariants for `src/`/`proofs/` and the planned proof architecture (not yet implemented) for verifying consistency between `hart_step` and `Riscv.sail_riscv`.
 
 ---
 
@@ -32,4 +32,4 @@ For human contributors and AI agents (including subagents) working on formal pro
 
 1. **Phase 1 — Single-Hart RVA20S64 + Priv v1.12 + Ztso + Sstc + B Core** *(Implemented)*: Complete single-hart ISA (`src/ISA/*`, zero custom axioms).
 2. **Phase 2 — Whole-Machine `virt` Composition & UART Runner/Tests** *(Implemented)*: Multi-hart bus synthesizer (`src/Bus/*`, `src/Machine/Virt.v`), OCaml runner (`src/Exec/`, `runner/`), UART-based upstream `riscv-tests` smoke suite (27/27 passing), and pinned `riscv-arch-test` / `OpenSBI` / `xv6-riscv` targets.
-3. **Phase 3 — Golden-Model Validation** *(Planned)*: Formally prove consistency between the single-hart core (`hart_step`) and the exported `sail-riscv` golden model (`Riscv.rva20s64`) on all architectural behavior outside Sail's axiomatized scalar FP kernels.
+3. **Phase 3 — Golden-Model Validation** *(Planned)*: Formally prove consistency between the single-hart core (`hart_step`) and the exported `sail-riscv` golden model (`Riscv.sail_riscv`) on all architectural behavior outside Sail's axiomatized scalar FP kernels.

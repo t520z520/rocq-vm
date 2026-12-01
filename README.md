@@ -52,7 +52,7 @@ nix develop
   - `rocq-vm` *(default)*: Compiled handwritten `RocqVM` semantics (`src/`).
   - `rocq-vm-runner`: Native OCaml-extracted `rocq-vm-run` executable.
   - `virt-dtb`, `opensbi`, `xv6-riscv`, `smoke-bins`: Cached test and firmware artifacts.
-  - `rocq-sail-riscv`, `rocq-sail-riscv-src`, `rocq-sail-stdpp`: Golden Sail-RISC-V Rocq reference model generated from `config/rva20s64.json` (`M`, `Zba`/`Zbb`/`Zbs`, `Zca`, `Zicsr`, `Zicntr`, `Zifencei`, `Sstc`, etc.).
+  - `rocq-sail-riscv`, `rocq-sail-riscv-src`, `rocq-sail-stdpp`: Golden Sail-RISC-V Rocq reference model generated from `config/rocq-hart.json` (`M`, `Zba`/`Zbb`/`Zbs`, `Zca`, `Zicsr`, `Zicntr`, `Zifencei`, `Sstc`, etc.).
 - **Apps**: `smoke`, `arch-test`, `opensbi`, `xv6`, `run`, `gen-rocq`.
 - **Checks**: `smoke`.
 

@@ -89,14 +89,14 @@
                 --verbose 1 \
                 --strict-var --strict-bitvector --strict-exponentials \
                 -D PRINT_EFFECTS \
-                --config "${./config/rva20s64.json}" \
+                --config "${./config/rocq-hart.json}" \
                 --rocq \
                 --rocq-undef-axioms \
                 --rocq-lib riscv_extras \
                 --rocq-output-dir "$out" \
                 --memo-z3 \
                 --memo-z3-path "$Z3_CACHE" \
-                -o rva20s64 \
+                -o sail_riscv \
                 M_insts Zba Zbb Zbs Zca Zicsr_insts Zicntr Zifencei Sstc postlude \
                 riscv.sail_project
 
@@ -104,8 +104,8 @@
               cat > "$out/_CoqProject" <<'EOF'
               -R . Riscv
               riscv_extras.v
-              rva20s64_types.v
-              rva20s64.v
+              sail_riscv_types.v
+              sail_riscv.v
               EOF
 
               runHook postBuild
@@ -188,6 +188,7 @@
               rocqSailStdpp
               rocqSailRiscv
               pkgs.ocaml
+              pkgs.ocamlPackages.ocaml-lsp
               pkgs.pkgsCross.riscv64-embedded.buildPackages.gcc
               pkgs.dtc
               pkgs.git

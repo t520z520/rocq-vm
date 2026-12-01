@@ -83,7 +83,7 @@ Definition pma_check_access
         if ok then Some attrs else None
     end.
 
-(** PMA attribute presets matching [config/rva20s64.json]. *)
+(** PMA attribute presets matching [config/rocq-hart.json]. *)
 Definition pma_rom_attrs : PMAAttributes :=
   mkPMAAttributes IOMemory true false false false false false false.
 
@@ -93,7 +93,7 @@ Definition pma_mmio_attrs : PMAAttributes :=
 Definition pma_ram_attrs : PMAAttributes :=
   mkPMAAttributes MainMemory true true true true true true true.
 
-(** Platform configuration matching [config/rva20s64.json] verbatim. *)
+(** Platform configuration matching [config/rocq-hart.json] verbatim. *)
 Definition sail_rva20s64_platform : PlatformConfig :=
   mkPlatformConfig
     [ mkPMARegion (Z_to_bv 64 0x1000)     0x1000     pma_rom_attrs

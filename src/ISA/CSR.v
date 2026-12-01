@@ -8,7 +8,7 @@ Open Scope Z_scope.
 
 (** * M/S/U Control and Status Registers (CSRs), Views, and Trap Transitions
 
-    Aligned with [config/rva20s64.json] (Privileged ISA 1.12, RVA20S64):
+    Aligned with [config/rocq-hart.json] (Privileged ISA 1.12, RVA20S64):
     - Single Source of Truth: [sstatus], [sie], [sip], [frm], [fflags] are
       derived by masking [mstatus], [mie], [mip], and [fcsr].
     - External interrupt lines ([IrqLines]) are merged dynamically into [mip]/[sip]. *)
@@ -163,7 +163,7 @@ Definition get_sie (cs : CsrState) : word64 :=
 Definition get_sip (cs : CsrState) (irqs : IrqLines) (mtime : word64) : word64 :=
   bv_and (get_mip cs irqs mtime) (csr_mideleg cs).
 
-(** ** WARL Legalizers (Aligned with [config/rva20s64.json]) *)
+(** ** WARL Legalizers (Aligned with [config/rocq-hart.json]) *)
 
 Definition legalize_xtvec (old_v new_v : word64) : word64 :=
   let mode := bv_unsigned (bv_extract 0 2 new_v) in
@@ -464,7 +464,7 @@ Definition csr_write
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
                   (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_stimecmp cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x301 =>
-        (* mutable_misa = false in rva20s64.json *)
+        (* mutable_misa = false in rocq-hart.json *)
         Some cs
     | 0x302 =>
         let med' := bv_and v medeleg_mask in

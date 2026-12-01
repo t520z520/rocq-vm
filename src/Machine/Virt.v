@@ -163,7 +163,7 @@ Definition snoop_hart_reservation
   match bus_req_write_range req with
   | None => h
   | Some (wpa, wlen) =>
-      (* Per config/rva20s64.json: invalidate_on_same_hart_store = false for normal stores *)
+      (* Per config/rocq-hart.json: invalidate_on_same_hart_store = false for normal stores *)
       let skip_same_hart :=
         match master, req with
         | MasterHart mhid, BusStore _ _ _ => Nat.eqb mhid hid

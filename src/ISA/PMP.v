@@ -7,7 +7,7 @@ Open Scope Z_scope.
 
 (** * 16-Entry Physical Memory Protection (PMP)
 
-    Aligned with [config/rva20s64.json]:
+    Aligned with [config/rocq-hart.json]:
     - [count = 16], [usable_count = 16], [grain = 0]
     - Supports OFF, TOR, NA4, NAPOT
     - [pmpcfg_write_only = PMP_ClearPermissions] (R=0, W=1 clears R, W, X) *)

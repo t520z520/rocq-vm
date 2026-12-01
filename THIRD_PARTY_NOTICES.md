@@ -15,7 +15,7 @@ revisions are recorded in `flake.lock`.
 | Component | Upstream | License | How it is used |
 | --- | --- | --- | --- |
 | RISC-V Sail model (`sail-riscv`) | [`riscv/sail-riscv`](https://github.com/riscv/sail-riscv) (via [`t520z520/sail-riscv`](https://github.com/t520z520/sail-riscv), `fix-sdtrig-zero-triggers`) | BSD-2-Clause | Source model for `rocq-sail-riscv-src` / `rocq-sail-riscv` and `riscv_extras.v` |
-| `riscv-arch-test` | [`riscv/riscv-arch-test`](https://github.com/riscv/riscv-arch-test) (`act4`) | BSD-3-Clause OR Apache-2.0 (dual); `rocq-vm` elects **Apache-2.0** | `config/rva20s64.json` is derived from `config/sail/sail-RVA20S64/sail.json` and modified |
+| `riscv-arch-test` | [`riscv/riscv-arch-test`](https://github.com/riscv/riscv-arch-test) (`act4`) | BSD-3-Clause OR Apache-2.0 (dual); `rocq-vm` elects **Apache-2.0** | `config/rocq-hart.json` is derived from `config/sail/sail-RVA20S64/sail.json` and modified |
 | Sail compiler | [`rems-project/sail`](https://github.com/rems-project/sail) (`sail2`) | BSD-2-Clause, with file-level exceptions | Build-time only, via `nix/sail.nix` |
 | `coq-sail` (`rocq-sail-stdpp` / `SailStdpp`) | [`rems-project/coq-sail`](https://github.com/rems-project/coq-sail) | BSD-2-Clause | Built by `nix/rocq-sail-stdpp.nix`; imported by generated Rocq files |
 | `nixpkgs` | [`NixOS/nixpkgs`](https://github.com/NixOS/nixpkgs) (`nixos-26.11`) | MIT | Build inputs and `devShells.default`; not vendored |
@@ -40,7 +40,7 @@ it.
 
 ## 1. RISC-V Sail model (`sail-riscv`)
 
-The generated Rocq files (`rva20s64_types.v`, `rva20s64.v`) are a mechanical
+The generated Rocq files (`sail_riscv_types.v`, `sail_riscv.v`) are a mechanical
 translation of the `sail-riscv` Sail sources produced by `sail --rocq`, and
 `riscv_extras.v` is copied from `handwritten_support/riscv_extras.v` (retaining
 its upstream SPDX header). This copyright notice and license must be retained
@@ -118,18 +118,18 @@ License: **BSD-2-Clause** (full text in [Appendix B](#appendix-b-bsd-2-clause-li
 
 ## 2. `riscv-arch-test`
 
-`config/rva20s64.json` is derived from `config/sail/sail-RVA20S64/sail.json` in
+`config/rocq-hart.json` is derived from `config/sail/sail-RVA20S64/sail.json` in
 [`riscv/riscv-arch-test`](https://github.com/riscv/riscv-arch-test) (`act4`).
 `rocq-vm` modified it by disabling optional RVA20S64 extensions (`Zihpm`,
 `Sv48`) and adding configuration schema fields required by the pinned
 `sail-riscv` revision.
 
 Upstream configuration files are dual-licensed under `BSD-3-Clause OR Apache-2.0`.
-`rocq-vm` elects and redistributes `config/rva20s64.json` under **Apache-2.0**
+`rocq-vm` elects and redistributes `config/rocq-hart.json` under **Apache-2.0**
 (full text in [Appendix A](#appendix-a-apache-license-20)). No upstream `NOTICE`
 file is present for this component, so Apache-2.0 Section 4(d) imposes no
 additional attribution text beyond the license and modification notices retained
-in `config/rva20s64.json`.
+in `config/rocq-hart.json`.
 
 ---
 
@@ -177,7 +177,7 @@ RISC-V model.
 The Rocq support library `SailStdpp` is built from
 [`rems-project/coq-sail`](https://github.com/rems-project/coq-sail) (pinned in
 `flake.lock`) by `nix/rocq-sail-stdpp.nix`, and is imported by
-`rva20s64_types.v` and `rva20s64.v`.
+`sail_riscv_types.v` and `sail_riscv.v`.
 
 Upstream copyright notice:
 
@@ -259,7 +259,7 @@ repository:
 ## Maintaining this file
 
 Update this file whenever dependencies, upstream licenses, or
-`config/rva20s64.json` attribution change (exact revisions are tracked in
+`config/rocq-hart.json` attribution change (exact revisions are tracked in
 `flake.lock`).
 
 ---
