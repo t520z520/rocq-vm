@@ -117,7 +117,7 @@
           rocqSailRiscv = rocqPkgs.mkRocqDerivation {
             pname = "rocq-sail-riscv";
             version = "dev";
-            src = rocqSailRiscvSrc;
+            src = ./vendor/rocq-sail-riscv;
 
             propagatedBuildInputs = [
               rocqPkgs.stdlib
