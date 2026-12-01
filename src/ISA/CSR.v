@@ -291,6 +291,9 @@ Definition csr_read
           | left Hlt => Some (pmp_addr (csr_pmp cs) (Fin.of_nat_lt Hlt))
           | right _ => None
           end
+        else if bool_decide (0x323 <= a < 0x340) || bool_decide (0xB03 <= a < 0xB20) then
+          (* mhpmevent3..31 and mhpmcounter3..31: read-only zero when Zihpm=false *)
+          Some (Z_to_bv 64 0)
         else None
     end.
 
@@ -551,6 +554,9 @@ Definition csr_write
                     (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
                     (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs)
                     (write_pmpaddr_idx (csr_pmp cs) idx_n v))
+        else if bool_decide (0x323 <= a < 0x340) || bool_decide (0xB03 <= a < 0xB20) then
+          (* mhpmevent3..31 and mhpmcounter3..31: writes ignored when Zihpm=false *)
+          Some cs
         else None
     end.
 

@@ -215,11 +215,20 @@ let
     runtimeInputs = [
       rvEmbGcc
       rvEmbBinutils
+      pkgs.sail-riscv
+      pkgs.python3
     ];
     text = ''
       set -euo pipefail
+      MAX_STEPS="500000"
+      if [[ "$#" -gt 0 && "$1" =~ ^[0-9]+$ ]]; then
+        MAX_STEPS="$1"
+        shift
+      fi
+
       WORK_DIR="$(mktemp -d)"
       trap 'rm -rf "$WORK_DIR"' EXIT
+      SAIL_CFG="${pkgs.sail-riscv}/share/sail-riscv/config/rv64d_v128_e64.json"
 
       if [[ "$#" -gt 0 ]]; then
         TESTS=("$@")
@@ -243,19 +252,52 @@ let
           echo "  $t ... SKIP (not found)"
           continue
         fi
+
+        # 1. Compile for Sail reference signature generation
         riscv64-none-elf-gcc \
           -march=rv64imafdc_zicsr_zifencei -mabi=lp64d \
           -static -mcmodel=medany -fvisibility=hidden -nostdlib -nostartfiles \
-          -DXLEN=64 -DFLEN=64 -DTEST_FLEN=64 -DRVTEST_SELFCHECK -DRVTEST_NOSIG \
+          -DXLEN=64 -DFLEN=64 -DTEST_FLEN=64 -DRVTEST_SAIL_MACROS \
+          -DSAIL_CLINT_BASE_ADDRESS=0x02000000 \
+          -DSAIL_SIMPLE_INTERRUPT_GENERATOR_BASE_ADDRESS=0x0C000000 \
+          -DSAIL_HARTID=0 \
+          -DTEST_FILE="\"''${t}\"" \
+          -I"${src}/tests/arch-env" \
+          -I"${riscv-arch-test}/config/sail/sail-RVA20S64" \
+          -I"${riscv-arch-test}/tests/env" \
+          -T"${riscv-arch-test}/config/sail/sail-RVA20S64/link.ld" \
+          "$src_file" -o "$WORK_DIR/''${name}_sig.elf" 2>/dev/null
+
+        # 2. Generate golden signature with sail_riscv_sim
+        sail_riscv_sim --config "$SAIL_CFG" \
+          --test-signature="$WORK_DIR/''${name}.sig" \
+          --signature-granularity=8 \
+          "$WORK_DIR/''${name}_sig.elf" >/dev/null 2>&1
+
+        # 3. Convert raw signature to assembler .results include
+        python3 -c "
+import pathlib, sys
+sys.path.insert(0, '${riscv-arch-test}/framework/src')
+from act.sig_modify import process_signature_file
+process_signature_file(pathlib.Path('$WORK_DIR/''${name}.sig'), 64)
+"
+
+        # 4. Compile DUT self-check binary (UART0, no HTIF) & run on rocq-vm
+        riscv64-none-elf-gcc \
+          -march=rv64imafdc_zicsr_zifencei -mabi=lp64d \
+          -static -mcmodel=medany -fvisibility=hidden -nostdlib -nostartfiles \
+          -DXLEN=64 -DFLEN=64 -DTEST_FLEN=64 -DRVTEST_SELFCHECK \
+          -DSIGNATURE_FILE="\"$WORK_DIR/''${name}.results\"" \
           -DTEST_FILE="\"''${t}\"" \
           -I"${src}/tests/arch-env" \
           -I"${riscv-arch-test}/tests/env" \
           -T"${riscv-arch-test}/config/sail/sail-RVA20S64/link.ld" \
-          "$src_file" -o "$WORK_DIR/''${name}.elf" 2>/dev/null
-        riscv64-none-elf-objcopy -O binary "$WORK_DIR/''${name}.elf" "$WORK_DIR/''${name}.bin"
+          "$src_file" -o "$WORK_DIR/''${name}_dut.elf" 2>/dev/null
+        riscv64-none-elf-objcopy -O binary "$WORK_DIR/''${name}_dut.elf" "$WORK_DIR/''${name}_dut.bin"
+
         printf "  %-28s ... " "$t"
-        if out="$("${rocqVmRunner}/bin/rocq-vm-run" "$WORK_DIR/''${name}.bin" --test-mode --max-steps 500000 2>&1)"; then
-          printf "PASS (UART: %s)\n" "$(echo "$out" | tr -d '\r\n')"
+        if out="$("${rocqVmRunner}/bin/rocq-vm-run" "$WORK_DIR/''${name}_dut.bin" --test-mode --max-steps "$MAX_STEPS" 2>&1)"; then
+          printf "PASS\n"
           PASS=$((PASS + 1))
         else
           printf "FAIL (output: %s)\n" "$(echo "$out" | tr -d '\r\n')"
