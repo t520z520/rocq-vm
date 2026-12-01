@@ -29,7 +29,7 @@ Therefore:
 
 ## 3. Bridging Sail's Axiomatized Floating-Point Kernels
 
-In `result/.../Riscv/rva20s64.v`, Sail's Rocq backend declares raw IEEE-754 scalar operations as **uninterpreted `Axiom`s** (`riscv_f32Add`, `riscv_f32MulAdd`, `riscv_f64Sqrt`, etc.).
+In `rocq-sail-riscv` (`Riscv/rva20s64.v`, or exported locally via `nix run .#gen-rocq`), Sail's Rocq backend declares raw IEEE-754 scalar operations as **uninterpreted `Axiom`s** (`riscv_f32Add`, `riscv_f32MulAdd`, `riscv_f64Sqrt`, etc.).
 
 Because `src/ISA/Hart.v` is parameterized over `Class FloatOps`:
 - In `proofs/SailEquiv/`, define `Instance SailFloatOps : FloatOps` backed directly by `Riscv.riscv_f32*` / `Riscv.riscv_f64*` (via `stdpp.bv` ↔ `SailStdpp.mword` conversion).

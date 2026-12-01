@@ -69,9 +69,8 @@
           sailPkg = pkgs.callPackage ./nix/sail.nix { src = sail-src; };
           rocqSailStdpp = rocqPkgs.callPackage ./nix/rocq-sail-stdpp.nix { src = coq-sail; };
 
-          rva20s64RocqSrc = pkgs.stdenv.mkDerivation {
-            pname = "rva20s64-rocq-src";
-            version = "0.1.0";
+          rocqSailRiscvSrc = pkgs.stdenv.mkDerivation {
+            name = "rocq-sail-riscv-src";
             dontUnpack = true;
 
             nativeBuildInputs = [ sailPkg ];
@@ -98,7 +97,7 @@
                 --memo-z3 \
                 --memo-z3-path "$Z3_CACHE" \
                 -o rva20s64 \
-                M_insts Zca Zicsr_insts Zicntr Zifencei postlude \
+                M_insts Zba Zbb Zbs Zca Zicsr_insts Zicntr Zifencei Sstc postlude \
                 riscv.sail_project
 
               cp "${sail-riscv}/handwritten_support/riscv_extras.v" "$out/riscv_extras.v"
@@ -115,10 +114,10 @@
             dontInstall = true;
           };
 
-          rva20s64Rocq = rocqPkgs.mkRocqDerivation {
-            pname = "rva20s64-rocq";
-            version = "0.1.0";
-            src = rva20s64RocqSrc;
+          rocqSailRiscv = rocqPkgs.mkRocqDerivation {
+            pname = "rocq-sail-riscv";
+            version = "dev";
+            src = rocqSailRiscvSrc;
 
             propagatedBuildInputs = [
               rocqPkgs.stdlib
@@ -149,9 +148,9 @@
             {
               sail = sailPkg;
               rocq-sail-stdpp = rocqSailStdpp;
-              rva20s64-rocq-src = rva20s64RocqSrc;
-              rva20s64-rocq = rva20s64Rocq;
-              default = rva20s64Rocq;
+              rocq-sail-riscv-src = rocqSailRiscvSrc;
+              rocq-sail-riscv = rocqSailRiscv;
+              default = rocqVm.packages.rocq-vm;
             }
             // rocqVm.packages;
 
@@ -167,9 +166,9 @@
                       OUT_DIR="$PWD/generated"
                       rm -rf "$OUT_DIR"
                       mkdir -p "$OUT_DIR"
-                      cp -L "${rva20s64RocqSrc}"/* "$OUT_DIR/"
+                      cp -L "${rocqSailRiscvSrc}"/* "$OUT_DIR/"
                       chmod -R u+w "$OUT_DIR"
-                      echo "Exported RVA20S64 Rocq sources to: $OUT_DIR"
+                      echo "Exported Sail RISC-V Rocq sources to: $OUT_DIR"
                     '';
                   }
                 );
@@ -187,7 +186,7 @@
               rocqPkgs.flocq
               rocqPkgs.vsrocq-language-server
               rocqSailStdpp
-              rva20s64Rocq
+              rocqSailRiscv
               pkgs.ocaml
               pkgs.pkgsCross.riscv64-embedded.buildPackages.gcc
               pkgs.dtc

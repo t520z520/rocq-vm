@@ -12,7 +12,7 @@ let
 
   rocqVmLib = rocqPkgs.mkRocqDerivation {
     pname = "rocq-vm";
-    version = "0.1.0";
+    version = "dev";
     src = src;
 
     propagatedBuildInputs = [
@@ -53,8 +53,7 @@ let
   };
 
   rocqVmRunner = pkgs.stdenv.mkDerivation {
-    pname = "rocq-vm-runner";
-    version = "0.1.0";
+    name = "rocq-vm-runner";
     src = src;
 
     nativeBuildInputs = [
@@ -86,8 +85,7 @@ let
   };
 
   virtDtb = pkgs.stdenv.mkDerivation {
-    pname = "rocq-vm-virt-dtb";
-    version = "0.1.0";
+    name = "rocq-vm-virt-dtb";
     dontUnpack = true;
     nativeBuildInputs = [ pkgs.dtc ];
     buildPhase = ''
@@ -100,8 +98,7 @@ let
   opensbiPkg = pkgs.pkgsCross.riscv64.opensbi;
 
   xv6RiscvPkg = pkgs.stdenv.mkDerivation {
-    pname = "xv6-riscv-bins";
-    version = "0.1.0";
+    name = "xv6-riscv-bins";
     src = xv6-riscv;
     nativeBuildInputs = [
       pkgs.gcc
@@ -154,8 +151,7 @@ let
   ];
 
   smokeBins = pkgs.stdenv.mkDerivation {
-    pname = "rocq-vm-smoke-bins";
-    version = "0.1.0";
+    name = "rocq-vm-smoke-bins";
     dontUnpack = true;
     nativeBuildInputs = [
       rvEmbGcc

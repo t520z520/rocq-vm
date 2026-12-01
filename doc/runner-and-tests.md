@@ -16,7 +16,7 @@ All build artifacts (`rocq-vm`, `rocq-vm-runner`, `virt-dtb`, `opensbi`, `xv6-ri
 | **`nix run .#xv6`** | Boots MIT **`xv6-riscv`** (`kernel.bin` + `--disk fs.img`) exercising CLINT, PLIC, UART0, `virtio-blk` DMA, and Sv39 (default `5000000` steps; override via `nix run .#xv6 -- 10000000`) |
 | **`nix run .#arch-test`** | Compiles & runs upstream `riscv-arch-test` self-check tests with Sail golden signatures over UART0 (presets: `--preset quick` [default, 5], `--preset extended` [44], `--preset all-rva20s64` [**362/362 PASS** across `I/M/Zaamo/Zalrsc/F/D/Zca/Zcd/Zba/Zbb/Zbs`], `--ext <EXT>`, or explicit test paths) |
 | **`nix run .#run -- <bin> [opts]`** | Invokes the extracted `rocq-vm-run` binary directly on any raw RISC-V binary |
-| **`nix build .#rocq-vm`** | Typechecks all handwritten Rocq sources under `src/` |
+| **`nix build`** (or `.#rocq-vm`) | Typechecks all handwritten Rocq sources under `src/` (default package) |
 | **`nix build .#rocq-vm-runner`** | Builds the standalone OCaml-extracted `bin/rocq-vm-run` executable |
 
 ---

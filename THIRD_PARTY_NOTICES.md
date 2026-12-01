@@ -14,7 +14,7 @@ revisions are recorded in `flake.lock`.
 
 | Component | Upstream | License | How it is used |
 | --- | --- | --- | --- |
-| RISC-V Sail model (`sail-riscv`) | [`riscv/sail-riscv`](https://github.com/riscv/sail-riscv) (via [`t520z520/sail-riscv`](https://github.com/t520z520/sail-riscv), `fix-sdtrig-zero-triggers`) | BSD-2-Clause | Source model for `rva20s64-rocq-src` / `rva20s64-rocq` and `riscv_extras.v` |
+| RISC-V Sail model (`sail-riscv`) | [`riscv/sail-riscv`](https://github.com/riscv/sail-riscv) (via [`t520z520/sail-riscv`](https://github.com/t520z520/sail-riscv), `fix-sdtrig-zero-triggers`) | BSD-2-Clause | Source model for `rocq-sail-riscv-src` / `rocq-sail-riscv` and `riscv_extras.v` |
 | `riscv-arch-test` | [`riscv/riscv-arch-test`](https://github.com/riscv/riscv-arch-test) (`act4`) | BSD-3-Clause OR Apache-2.0 (dual); `rocq-vm` elects **Apache-2.0** | `config/rva20s64.json` is derived from `config/sail/sail-RVA20S64/sail.json` and modified |
 | Sail compiler | [`rems-project/sail`](https://github.com/rems-project/sail) (`sail2`) | BSD-2-Clause, with file-level exceptions | Build-time only, via `nix/sail.nix` |
 | `coq-sail` (`rocq-sail-stdpp` / `SailStdpp`) | [`rems-project/coq-sail`](https://github.com/rems-project/coq-sail) | BSD-2-Clause | Built by `nix/rocq-sail-stdpp.nix`; imported by generated Rocq files |

@@ -19,8 +19,9 @@ Formal small-step operational semantics of a **QEMU `virt`-style multi-hart RISC
 ## Quick Start
 
 ```bash
-# Typecheck the handwritten Rocq semantics (src/)
-nix build .#rocq-vm
+# Typecheck the handwritten Rocq semantics (src/, default package)
+nix build
+# or explicitly: nix build .#rocq-vm
 
 # Run 27 upstream riscv-tests over NS16550A UART0 (no HTIF)
 nix run .#smoke
@@ -48,10 +49,10 @@ nix develop
 ## Flake Outputs
 
 - **Packages**:
-  - `rocq-vm`: Compiled handwritten `RocqVM` semantics (`src/`).
+  - `rocq-vm` *(default)*: Compiled handwritten `RocqVM` semantics (`src/`).
   - `rocq-vm-runner`: Native OCaml-extracted `rocq-vm-run` executable.
   - `virt-dtb`, `opensbi`, `xv6-riscv`, `smoke-bins`: Cached test and firmware artifacts.
-  - `rva20s64-rocq` *(default)*, `rva20s64-rocq-src`, `rocq-sail-stdpp`: Golden Sail-RISC-V Rocq model generated from `config/rva20s64.json`.
+  - `rocq-sail-riscv`, `rocq-sail-riscv-src`, `rocq-sail-stdpp`: Golden Sail-RISC-V Rocq reference model generated from `config/rva20s64.json` (`M`, `Zba`/`Zbb`/`Zbs`, `Zca`, `Zicsr`, `Zicntr`, `Zifencei`, `Sstc`, etc.).
 - **Apps**: `smoke`, `arch-test`, `opensbi`, `xv6`, `run`, `gen-rocq`.
 - **Checks**: `smoke`.
 
