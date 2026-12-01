@@ -19,6 +19,7 @@ For anyone importing `RocqVM` in Rocq proofs or running binaries and test suites
 
 - **[`api-reference.md`](./api-reference.md)** — Formal Rocq API reference (`HartState`, `hart_step`, `FloatOps`/`FlocqFloatOps`, `VirtBoardConfig`, `init_sys_state`, `sys_step`, `ram_load_pure`, `ram_store_frame`) and key design invariants.
 - **[`runner-and-tests.md`](./runner-and-tests.md)** — Building and using the OCaml-extracted runner shell (`runner/rocq-vm-run`), the UART-based `riscv-tests` smoke suite (no HTIF), and the installed larger targets (`riscv-arch-test`, `OpenSBI` + `tests/virt.dts`, `xv6-riscv`).
+- **[`verification-results.md`](./verification-results.md)** — Recorded empirical results: **27/27** `riscv-tests`, **322/322** `riscv-arch-test` (all RVA20S64 extensions against Sail golden signatures), and full **OpenSBI v1.8** boot output.
 
 ### 3. Developer & AI Agent Guides (Implementation & Proof Plans)
 For human contributors and AI agents (including subagents) extending and proving the codebase:

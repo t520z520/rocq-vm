@@ -13,8 +13,8 @@ Formal small-step operational semantics of a **QEMU `virt`-style multi-hart RISC
   - Strict Cartesian-product `SysState` composing multi-hart arrays, Boot ROM, byte-granular RAM (with proved `ram_load_pure` and `ram_store_frame`), CLINT, PLIC, NS16550A UART0, and VirtIO-MMIO v2 `virtio-blk` (with symmetric DMA bus master).
   - Combinational interrupt wiring (`IrqLines`) and bus write snooping for `LR/SC` reservation invalidation.
 - **Native OCaml Runner & UART Test Suites (`src/Exec/`, `runner/`, `tests/`)**:
-  - OCaml-extracted runner shell backed by native `Bytes.t` + `Int64.t` `FastMem` (strictly isolated in `src/Exec/`).
-  - Verified against upstream `riscv-tests` (27/27 PASS over UART0, no HTIF), `riscv-arch-test` v4 with Sail golden signatures (38/38 extended preset PASS over UART0), and real **OpenSBI v1.8** boot on `virt.dtb`.
+  - Unlike typical paper-only formal models, `rocq-vm` is **directly executable** via an OCaml-extracted runner shell backed by native `Bytes.t` + `Int64.t` (`FastMem` + `Fast_bv`, strictly isolated in `src/Exec/`).
+  - Empirically validated (see [`doc/verification-results.md`](./doc/verification-results.md)): **27/27** `riscv-tests` over UART0 (no HTIF), **322/322** `riscv-arch-test` v4 across all mandatory RVA20S64 extensions against Sail golden signatures, and full **OpenSBI v1.8** boot on `virt.dtb` (auto-detecting Priv v1.12, `rv64imafdc` + `zicntr`, 16 PMPs, CLINT, PLIC, and UART8250).
 
 ## Quick Start
 
@@ -61,4 +61,5 @@ See [`doc/README.md`](./doc/README.md) for the complete documentation index:
 
 - **Specification**: [`doc/hart-isa.md`](./doc/hart-isa.md), [`doc/machine-bus.md`](./doc/machine-bus.md)
 - **Usage & Interfaces**: [`doc/api-reference.md`](./doc/api-reference.md), [`doc/runner-and-tests.md`](./doc/runner-and-tests.md)
+- **Verification Results**: [`doc/verification-results.md`](./doc/verification-results.md) *(322/322 `riscv-arch-test`, 27/27 `riscv-tests`, OpenSBI v1.8 boot)*
 - **Developer & Proof Plans**: [`doc/dev/implementation-guide.md`](./doc/dev/implementation-guide.md), [`doc/dev/sail-equivalence-plan.md`](./doc/dev/sail-equivalence-plan.md)
