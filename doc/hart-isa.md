@@ -1,10 +1,10 @@
-# Single-Hart RVA20S64 + Ztso + Sstc + B Specification
+# Single-Hart RVA20S64 + Priv v1.12 + Ztso + Sstc + B Specification
 
 This document describes the single-hart ISA semantics of `rocq-vm`, its state space, its micro-architectural relaxations, and the rationale behind key modeling decisions.
 
 ---
 
-## 1. Target ISA Profile: RVA20S64 + Ztso + Sstc + B
+## 1. Target ISA Profile: RVA20S64 + Priv v1.12 + Ztso + Sstc + B
 
 `rocq-vm` models a 64-bit RISC-V hart (`XLEN = 64`, 56-bit physical addresses, 16-bit ASID, Privileged ISA 1.12) implementing **all mandatory RVA20S64 extensions** together with **`Ztso`**, **`Sstc`**, and **`B` (`Zba`/`Zbb`/`Zbs`)**:
 

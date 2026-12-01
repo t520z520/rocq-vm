@@ -1,10 +1,10 @@
 # rocq-vm
 
-Formal small-step operational semantics of a **QEMU `virt`-style multi-hart RISC-V (`RVA20S64 + Ztso + Sstc + B`) machine** in **Rocq 9.1**, alongside a golden reference model exported from [Sail RISC-V](https://github.com/riscv/sail-riscv) via Nix Flakes.
+Formal small-step operational semantics of a **QEMU `virt`-style multi-hart RISC-V (`RVA20S64 + Priv v1.12 + Ztso + Sstc + B`) machine** in **Rocq 9.1**, alongside a golden reference model exported from [Sail RISC-V](https://github.com/riscv/sail-riscv) via Nix Flakes.
 
 ## Highlights
 
-- **Complete Single-Hart `RVA20S64 + Ztso + Sstc + B` ISA (`src/ISA/`)**:
+- **Complete Single-Hart `RVA20S64 + Priv v1.12 + Ztso + Sstc + B` ISA (`src/ISA/`)**:
   - RV64I, M (`Zmmul`), A (`Zaamo`, `Zalrsc`), F & D (complete axiom-free **Flocq** IEEE-754 implementation via parameterized `FloatOps`), C (`Zca`, `Zcd`), **B** (`Zba`, `Zbb`, `Zbs`), `Zicsr`, `Zicntr`, `Zifencei`, `Zicclsm` (misaligned scalar splitting), Privileged ISA 1.12 (`M`/`S`/`U`, `Sstc` `stimecmp` / `menvcfg.STCE`), 16-entry `PMP`, `Sv39` + `Svade`.
   - Explicit micro-architectural relaxations: byte-granular `Ztso` FIFO Store Buffer, non-deterministic abstract TLB (`SFENCE.VMA`), and non-deterministic abstract I-Cache (`FENCE.I`).
   - Zero custom axioms (`hart_step` and `sys_step` are closed under the global context).

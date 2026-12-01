@@ -19,7 +19,7 @@ Before modifying `src/` or writing proofs, all contributors and subagents must p
 
 ## 2. Scope & Boundary
 
-The exported golden model `Riscv.rva20s64` (generated from `sail-riscv` using `config/rva20s64.json`, now aligned to **RVA20S64 + Ztso + Sstc + B [`Zba`/`Zbb`/`Zbs`]**, 16 PMPs, Priv 1.12) specifies a **single sequential hart** with minimal test platform hooks. It does **not** include QEMU `virt` peripherals (PLIC, NS16550A UART, `virtio-blk` DMA) or multi-hart concurrency.
+The exported golden model `Riscv.rva20s64` (generated from `sail-riscv` using `config/rva20s64.json`, now aligned to **RVA20S64 + Priv v1.12 + Ztso + Sstc + B [`Zba`/`Zbb`/`Zbs`]**, 16 PMPs) specifies a **single sequential hart** with minimal test platform hooks. It does **not** include QEMU `virt` peripherals (PLIC, NS16550A UART, `virtio-blk` DMA) or multi-hart concurrency.
 
 Therefore:
 - **Hart ISA Core (`proofs/SailEquiv/`)**: Formally prove `src/ISA/Hart.v` (`hart_step`) ↔ `Riscv.rva20s64.try_step`.
