@@ -794,7 +794,7 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
                             let cs_opt := if do_write then csr_write (hart_csr h) (hart_priv h) csr new_v else Some (hart_csr h) in
                             match cs_opt with
                             | None => commit_h (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw)) sys1
-                            | Some cs' => commit_h (retire_to (write_xreg (set_csr h1 cs') rd old_v) next_pc) sys1
+                            | Some cs' => commit_h (retire_csr_to (hart_csr h) csr do_write (write_xreg (set_csr h1 cs') rd old_v) next_pc) sys1
                             end
                         end
                     | I_CSRImm op rd uimm csr =>
@@ -809,7 +809,7 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
                             let cs_opt := if do_write then csr_write (hart_csr h) (hart_priv h) csr new_v else Some (hart_csr h) in
                             match cs_opt with
                             | None => commit_h (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw)) sys1
-                            | Some cs' => commit_h (retire_to (write_xreg (set_csr h1 cs') rd old_v) next_pc) sys1
+                            | Some cs' => commit_h (retire_csr_to (hart_csr h) csr do_write (write_xreg (set_csr h1 cs') rd old_v) next_pc) sys1
                             end
                         end
                     | I_ECall =>

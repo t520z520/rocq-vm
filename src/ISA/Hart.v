@@ -132,25 +132,41 @@ Definition set_wait (h : HartState) (w' : bool) : HartState :=
 
 (** Increment [mcycle] and [minstret] upon instruction retirement, respecting
     [mcountinhibit] bits 0 (CY) and 2 (IR). *)
-Definition bump_counters (retired : bool) (cs : CsrState) : CsrState :=
-  let cy' :=
-    if bv_bit (csr_mcountinhibit cs) 0 then csr_mcycle cs
-    else bv_add_Z (csr_mcycle cs) 1
-  in
-  let ir' :=
-    if retired && negb (bv_bit (csr_mcountinhibit cs) 2) then bv_add_Z (csr_minstret cs) 1
-    else csr_minstret cs
-  in
+Definition set_counters (cy ir : word64) (cs : CsrState) : CsrState :=
   mkCsrState
     (csr_misa cs) (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
     (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
     (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
     (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
     (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_stimecmp cs) (csr_fcsr cs)
-    cy' ir' (csr_pmp cs).
+    cy ir (csr_pmp cs).
+
+Definition bump_counters_with (inc_cy inc_ir : bool) (cs : CsrState) : CsrState :=
+  let cy' := if inc_cy then bv_add_Z (csr_mcycle cs) 1 else csr_mcycle cs in
+  let ir' := if inc_ir then bv_add_Z (csr_minstret cs) 1 else csr_minstret cs in
+  set_counters cy' ir' cs.
+
+Definition bump_counters (retired : bool) (cs : CsrState) : CsrState :=
+  bump_counters_with
+    (negb (bv_bit (csr_mcountinhibit cs) 0))
+    (retired && negb (bv_bit (csr_mcountinhibit cs) 2))
+    cs.
 
 Definition retire_to (h : HartState) (next_pc : word64) : HartState :=
   set_csr (set_pc h next_pc) (bump_counters true (hart_csr h)).
+
+(** CSR-retirement counter update matching Sail/RISC-V privileged semantics:
+    - [minstret] uses pre-write [mcountinhibit.IR] and suppresses increment when
+      the retiring instruction writes [minstret] ([0xB02]).
+    - [mcycle] uses post-write [mcountinhibit.CY] (matching post-step [tick_clock]). *)
+Definition retire_csr_to
+    (old_cs : CsrState) (csr : csr_addr) (do_write : bool)
+    (h : HartState) (next_pc : word64) : HartState :=
+  let cs' := hart_csr h in
+  let inc_cy := negb (bv_bit (csr_mcountinhibit cs') 0) in
+  let wrote_minstret := do_write && bool_decide (bv_unsigned csr = 0xB02) in
+  let inc_ir := negb wrote_minstret && negb (bv_bit (csr_mcountinhibit old_cs) 2) in
+  set_csr (set_pc h next_pc) (bump_counters_with inc_cy inc_ir cs').
 
 Definition apply_trap
     (h : HartState) (is_irq : bool) (code : Z) (tval : word64) : HartState :=
@@ -1060,7 +1076,8 @@ Section FpExec.
        else cs' = hart_csr h) ->
       let h1 := set_csr (set_icache (set_tlb h tlb1) ic1) cs' in
       hart_step cfg irqs mtime h (HBus txns)
-        (retire_to (write_xreg h1 rd old_v) (bv_add_Z (hart_pc h) len))
+        (retire_csr_to (hart_csr h) csr do_write
+           (write_xreg h1 rd old_v) (bv_add_Z (hart_pc h) len))
 
   | Step_CSRFault h txns len raw tlb1 ic1 ins op rd csr src_v do_write :
       hart_wait h = false ->

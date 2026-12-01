@@ -1,0 +1,11 @@
+-Q proofs RocqVMProofs
+
+proofs/SailEquiv/SailBridge.v
+proofs/SailEquiv/StoreBuffer.v
+proofs/SailEquiv/SeqMacro.v
+proofs/SailEquiv/RamDrain.v
+proofs/SailEquiv/SailRun.v
+proofs/SailEquiv/SailMacro.v
+proofs/SailEquiv/FetchWidth.v
+proofs/SailEquiv/FetchWitness.v
+proofs/SailEquiv/CounterWitness.v
