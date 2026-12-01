@@ -1,23 +1,27 @@
-# Environment
+# direnv cache (keep .envrc tracked)
 .direnv/
-.envrc
 
-# IDE
+# IDE & Editor
 .vscode/
-_CoqProject
+*.swp
+*.swo
+*~
 
 # Nix
 result
 result-*
 generated/
 
-# Rocq
+# Rocq / Coq build artifacts (keep _CoqProject tracked)
+/Makefile
+/Makefile.conf
 *.vo
 *.vok
 *.vos
 *.glob
 .*.aux
 .lia.cache
+.coq-native/
 
 # OCaml runner artifacts
 runner/extracted/

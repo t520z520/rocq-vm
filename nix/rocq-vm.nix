@@ -23,30 +23,6 @@ let
 
     configurePhase = ''
       runHook preConfigure
-      cat > _CoqProject <<'EOF'
-      -Q src RocqVM
-      src/Base/Types.v
-      src/Base/BitOps.v
-      src/Base/Platform.v
-      src/Bus/Interface.v
-      src/ISA/Ast.v
-      src/ISA/Decode.v
-      src/ISA/IntArith.v
-      src/ISA/FloatOps.v
-      src/ISA/FloatFlocq.v
-      src/ISA/PMP.v
-      src/ISA/CSR.v
-      src/ISA/Sv39.v
-      src/ISA/Hart.v
-      src/Bus/RAM.v
-      src/Bus/CLINT.v
-      src/Bus/PLIC.v
-      src/Bus/UART.v
-      src/Bus/VirtioBlk.v
-      src/Machine/Virt.v
-      src/Exec/FastMem.v
-      src/Exec/Runner.v
-      EOF
       rocq makefile -f _CoqProject -o Makefile
       runHook postConfigure
     '';
