@@ -230,9 +230,8 @@ let
       trap 'rm -rf "$WORK_DIR"' EXIT
       SAIL_CFG="${pkgs.sail-riscv}/share/sail-riscv/config/rv64d_v128_e64.json"
 
-      if [[ "$#" -gt 0 ]]; then
-        TESTS=("$@")
-      else
+      TESTS=()
+      if [[ "$#" -eq 0 || "$1" == "--preset" && "''${2:-}" == "quick" ]]; then
         TESTS=(
           "I/I-add-00.S"
           "M/M-mul-00.S"
@@ -240,6 +239,60 @@ let
           "F/F-fadd.s-00.S"
           "D/D-fadd.d-00.S"
         )
+      elif [[ "$1" == "--preset" && "''${2:-}" == "extended" ]]; then
+        TESTS=(
+          "I/I-add-00.S"
+          "I/I-addi-00.S"
+          "I/I-addw-00.S"
+          "I/I-and-00.S"
+          "I/I-auipc-00.S"
+          "I/I-beq-00.S"
+          "I/I-blt-00.S"
+          "I/I-jalr-00.S"
+          "I/I-ld-00.S"
+          "I/I-sd-00.S"
+          "I/I-sra-00.S"
+          "I/I-sub-00.S"
+          "M/M-mul-00.S"
+          "M/M-mulh-00.S"
+          "M/M-mulw-00.S"
+          "M/M-div-00.S"
+          "M/M-divu-00.S"
+          "M/M-rem-00.S"
+          "Zaamo/Zaamo-amoadd.d-00.S"
+          "Zaamo/Zaamo-amoadd.w-00.S"
+          "Zaamo/Zaamo-amomax.d-00.S"
+          "Zaamo/Zaamo-amoswap.d-00.S"
+          "Zalrsc/Zalrsc-lr.d-00.S"
+          "Zalrsc/Zalrsc-sc.d-00.S"
+          "F/F-fadd.s-00.S"
+          "F/F-fclass.s-00.S"
+          "F/F-fcvt.s.w-00.S"
+          "F/F-fcvt.l.s-00.S"
+          "D/D-fadd.d-00.S"
+          "D/D-fclass.d-00.S"
+          "D/D-fcvt.d.s-00.S"
+          "D/D-fcvt.d.l-00.S"
+          "Zca/Zca-c.add-00.S"
+          "Zca/Zca-c.addi16sp-00.S"
+          "Zca/Zca-c.beqz-00.S"
+          "Zca/Zca-c.j-00.S"
+          "Zcd/Zcd-c.fld-00.S"
+          "Zcd/Zcd-c.fsd-00.S"
+        )
+      elif [[ "$1" == "--preset" && "''${2:-}" == "all-rva20s64" ]]; then
+        for ext in I M Zaamo Zalrsc F D Zca Zcd; do
+          for f in "${riscv-arch-test}/tests/rv64i/''${ext}"/*.S; do
+            [[ -f "$f" ]] && TESTS+=("''${ext}/$(basename "$f")")
+          done
+        done
+      elif [[ "$1" == "--ext" && -n "''${2:-}" ]]; then
+        ext="$2"
+        for f in "${riscv-arch-test}/tests/rv64i/''${ext}"/*.S; do
+          [[ -f "$f" ]] && TESTS+=("''${ext}/$(basename "$f")")
+        done
+      else
+        TESTS=("$@")
       fi
 
       PASS=0
