@@ -40,7 +40,9 @@ Record VirtBoardConfig : Type := mkVirtBoardConfig {
   vb_rsrv_exp   : N;      (* 3 => 8-byte reservation granule *)
 }.
 
-(** Concrete QEMU [virt] instance configuration. *)
+(** Concrete QEMU [virt] instance configuration.
+    NOTE: Keep in sync with [tests/virt.dts] (peripheral bases/sizes, PLIC IRQs,
+    single-hart [cpu@0], and 128 MiB default RAM at [0x80000000]). *)
 Definition qemu_virt_config (num_harts : nat) (ram_size : Z) : VirtBoardConfig :=
   mkVirtBoardConfig
     num_harts

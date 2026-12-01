@@ -1,5 +1,7 @@
 /dts-v1/;
 
+/* Keep in sync with `qemu_virt_config` in `src/Machine/Virt.v`
+   (1 hart, 128 MiB RAM at 0x80000000, CLINT/PLIC/UART0/virtio-blk bases & IRQs). */
 / {
 	#address-cells = <2>;
 	#size-cells = <2>;
