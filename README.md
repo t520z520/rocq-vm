@@ -62,4 +62,4 @@ See [`doc/README.md`](./doc/README.md) for the complete documentation index:
 - **Specification**: [`doc/hart-isa.md`](./doc/hart-isa.md), [`doc/machine-bus.md`](./doc/machine-bus.md)
 - **Usage & Interfaces**: [`doc/api-reference.md`](./doc/api-reference.md), [`doc/runner-and-tests.md`](./doc/runner-and-tests.md)
 - **Verification Results**: [`doc/verification-results.md`](./doc/verification-results.md) *(362/362 `riscv-arch-test`, 27/27 `riscv-tests`, OpenSBI v1.8 boot)*
-- **Developer & Proof Plans**: [`doc/dev/implementation-guide.md`](./doc/dev/implementation-guide.md), [`doc/dev/sail-equivalence-plan.md`](./doc/dev/sail-equivalence-plan.md)
+- **Developer & Proof Plans**: [`doc/dev/sail-equivalence-plan.md`](./doc/dev/sail-equivalence-plan.md)

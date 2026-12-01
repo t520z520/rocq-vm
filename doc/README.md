@@ -21,11 +21,10 @@ For anyone importing `RocqVM` in Rocq proofs or running binaries and test suites
 - **[`runner-and-tests.md`](./runner-and-tests.md)** — Building and using the OCaml-extracted runner shell (`runner/rocq-vm-run`), the UART-based `riscv-tests` smoke suite (no HTIF), and the installed larger targets (`riscv-arch-test`, `OpenSBI` + `tests/virt.dts`, `xv6-riscv`).
 - **[`verification-results.md`](./verification-results.md)** — Recorded empirical results: **27/27** `riscv-tests`, **362/362** `riscv-arch-test` (all `RVA20S64 + B` extensions against Sail golden signatures), and full **OpenSBI v1.8** boot output.
 
-### 3. Developer & AI Agent Guides (Implementation & Proof Plans)
-For human contributors and AI agents (including subagents) extending and proving the codebase:
+### 3. Developer & Proof Plans
+For human contributors and AI agents (including subagents) working on formal proofs:
 
-- **[`dev/implementation-guide.md`](./dev/implementation-guide.md)** — Tech stack, Rocq/`stdpp`/`Flocq` conventions, `config/rva20s64.json` alignment checklist, directory layout, and milestone status.
-- **[`dev/sail-equivalence-plan.md`](./dev/sail-equivalence-plan.md)** — Planned proof architecture (not yet implemented) for formally verifying consistency between the handwritten `hart_step` and the exported `Riscv.rva20s64` golden model.
+- **[`dev/sail-equivalence-plan.md`](./dev/sail-equivalence-plan.md)** — Engineering invariants for `src/`/`proofs/` and the planned proof architecture (not yet implemented) for verifying consistency between `hart_step` and `Riscv.rva20s64`.
 
 ---
 

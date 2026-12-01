@@ -20,7 +20,12 @@ revisions are recorded in `flake.lock`.
 | `coq-sail` (`rocq-sail-stdpp` / `SailStdpp`) | [`rems-project/coq-sail`](https://github.com/rems-project/coq-sail) | BSD-2-Clause | Built by `nix/rocq-sail-stdpp.nix`; imported by generated Rocq files |
 | `nixpkgs` | [`NixOS/nixpkgs`](https://github.com/NixOS/nixpkgs) (`nixos-26.11`) | MIT | Build inputs and `devShells.default`; not vendored |
 | Rocq (`rocq-core`) & `stdlib` | provided by `nixpkgs` | LGPL-2.1-only | Rocq compiler and standard library; not vendored |
-| `stdpp` | provided by `nixpkgs` (`rocq-iris/stdpp`) | BSD-3-Clause | Bitvector & finite-map/countable library imported by `SailStdpp` and generated Rocq files |
+| `stdpp` | provided by `nixpkgs` (`rocq-iris/stdpp`) | BSD-3-Clause | Bitvector & finite-map/countable library imported by `src/` and `SailStdpp` |
+| `Flocq` (`4.2.2`) | provided by `nixpkgs` (`flocq`) | LGPL-3.0-or-later | IEEE-754 formalization imported by `src/ISA/FloatFlocq.v` and extracted into `rocq-vm-run` |
+| `riscv-tests` | [`riscv-software-src/riscv-tests`](https://github.com/riscv-software-src/riscv-tests) | BSD-3-Clause | Upstream ISA test suite compiled for `smoke-bins` / `nix run .#smoke`; not vendored |
+| `xv6-riscv` | [`mit-pdos/xv6-riscv`](https://github.com/mit-pdos/xv6-riscv) | MIT | Upstream teaching OS compiled for `nix run .#xv6`; not vendored |
+| `OpenSBI` | provided by `nixpkgs` (`pkgsCross.riscv64.opensbi`) | BSD-2-Clause | Upstream M-mode firmware booted by `nix run .#opensbi`; not vendored |
+| `sail_riscv_sim`, `OCaml`, `dtc`, `riscv64-none-elf-gcc` | provided by `nixpkgs` | BSD-2-Clause / LGPL-2.1 / GPL-2.0 / GPL-3.0 | Build/test-time tools for runner extraction, DTB, and test compilation; not vendored |
 | Z3 | provided by `nixpkgs` | MIT | Build-time only (Sail typechecking) |
 | Git | provided by `nixpkgs` | GPL-2.0-only | `devShells.default` only |
 
@@ -221,7 +226,7 @@ License: **BSD-2-Clause** (full text in [Appendix B](#appendix-b-bsd-2-clause-li
 
 ---
 
-## 5. Rocq, `stdlib`, `stdpp`, and Build Tools
+## 5. Rocq, `stdlib`, `stdpp`, `Flocq`, and Build/Test Tools
 
 The following components are provided by `nixpkgs` (`nixos-26.11`, pinned in
 `flake.lock`) and are not vendored in this repository:
@@ -231,8 +236,23 @@ The following components are provided by `nixpkgs` (`nixos-26.11`, pinned in
 | `nixpkgs` | MIT | Flake input in `flake.lock` |
 | `rocq-core`, `stdlib` | LGPL-2.1-only | Rocq compiler and standard library |
 | `stdpp` | BSD-3-Clause | `rocq-iris/stdpp` (including `stdpp.bitvector`); text in [Appendix C](#appendix-c-bsd-3-clause-license) |
+| `Flocq` (`4.2.2`) | LGPL-3.0-or-later | IEEE-754 formalization imported by `src/ISA/FloatFlocq.v` |
+| `OpenSBI` (`pkgsCross.riscv64.opensbi`) | BSD-2-Clause | Upstream M-mode firmware booted by `nix run .#opensbi`; text in [Appendix B](#appendix-b-bsd-2-clause-license) |
+| `sail-riscv` (`sail_riscv_sim`) | BSD-2-Clause | Reference simulator used by `nix run .#arch-test` to generate golden `.sig` signatures |
+| `OCaml`, `dtc`, `riscv64-none-elf-gcc` | LGPL-2.1 / GPL-2.0 / GPL-3.0 | Runner compilation, Device Tree compilation, and RISC-V test cross-compilation |
 | Z3 | MIT | Build-time constraint solver used by Sail |
 | Git | GPL-2.0-only | `devShells.default` |
+
+---
+
+## 6. Additional Flake Test & Target Inputs (`riscv-tests`, `xv6-riscv`)
+
+Pinned in `flake.lock` (`flake = false`) and used exclusively by Nix test/boot
+derivations (`nix/rocq-vm.nix`); their source trees are not vendored in this
+repository:
+
+- **`riscv-tests`** ([`riscv-software-src/riscv-tests`](https://github.com/riscv-software-src/riscv-tests)): **BSD-3-Clause** (full text in [Appendix C](#appendix-c-bsd-3-clause-license)).
+- **`xv6-riscv`** ([`mit-pdos/xv6-riscv`](https://github.com/mit-pdos/xv6-riscv)): **MIT**.
 
 ---
 
