@@ -1,24 +1,64 @@
 # rocq-vm
 
-RISC-V **RVA20S64** formal operational semantics in **Rocq**, generated from [Sail RISC-V](https://github.com/riscv/sail-riscv) via Nix Flakes.
+Formal small-step operational semantics of a **QEMU `virt`-style multi-hart RISC-V (`RVA20S64 + Ztso`) machine** in **Rocq 9.1**, alongside a golden reference model exported from [Sail RISC-V](https://github.com/riscv/sail-riscv) via Nix Flakes.
 
-## Flake Outputs
+## Highlights
 
-- `packages.<system>.rva20s64-rocq` (default): Generates `rva20s64_types.v` and `rva20s64.v` from `sail-riscv` using `config/rva20s64.json`, and compiles them with `rocq c` against `SailStdpp` (`rocq-sail-stdpp`).
-- `packages.<system>.rva20s64-rocq-src`: Only the generated `.v` files (`rva20s64_types.v`, `rva20s64.v`, `riscv_extras.v`, `_CoqProject`).
-- `packages.<system>.rocq-sail-stdpp`: Rocq support library (`SailStdpp`) built from `rems-project/coq-sail`.
-- `apps.<system>.gen-rocq`: Materializes the generated `.v` files into `./generated/`.
-- `devShells.<system>.default`: Rocq 9.1 environment with `stdlib`, `stdpp`, `SailStdpp`, and compiled `Riscv` (`rva20s64_types`, `rva20s64`) on `ROCQPATH`.
+- **Complete Single-Hart `RVA20S64 + Ztso` ISA (`src/ISA/`)**:
+  - RV64I, M (`Zmmul`), A (`Zaamo`, `Zalrsc`), F & D (complete axiom-free **Flocq** IEEE-754 implementation via parameterized `FloatOps`), C (`Zca`, `Zcd`), `Zicsr`, `Zicntr`, `Zifencei`, `Zicclsm` (misaligned scalar splitting), Privileged ISA 1.12 (`M`/`S`/`U`), 16-entry `PMP`, `Sv39` + `Svade`.
+  - Explicit micro-architectural relaxations: byte-granular `Ztso` FIFO Store Buffer, non-deterministic abstract TLB (`SFENCE.VMA`), and non-deterministic abstract I-Cache (`FENCE.I`).
+  - Zero custom axioms (`hart_step` and `sys_step` are closed under the global context).
+- **QEMU `virt` Whole-Machine Bus Synthesizer (`src/Bus/`, `src/Machine/Virt.v`)**:
+  - Single-source `VirtBoardConfig` deriving both bus routing and per-hart PMA tables, plus per-instance DTB loaded into Boot ROM (`0x1000`).
+  - Strict Cartesian-product `SysState` composing multi-hart arrays, Boot ROM, byte-granular RAM (with proved `ram_load_pure` and `ram_store_frame`), CLINT, PLIC, NS16550A UART0, and VirtIO-MMIO v2 `virtio-blk` (with symmetric DMA bus master).
+  - Combinational interrupt wiring (`IrqLines`) and bus write snooping for `LR/SC` reservation invalidation.
+- **Native OCaml Runner & UART Test Suites (`src/Exec/`, `runner/`, `tests/`)**:
+  - OCaml-extracted runner shell backed by native `Bytes.t` + `Int64.t` `FastMem` (strictly isolated in `src/Exec/`).
+  - Verified against upstream `riscv-tests` (27/27 PASS over UART0, no HTIF), `riscv-arch-test` v4 with Sail golden signatures (38/38 extended preset PASS over UART0), and real **OpenSBI v1.8** boot on `virt.dtb`.
 
 ## Quick Start
 
 ```bash
-# Build and typecheck the generated RVA20S64 Rocq model
-nix build
+# Typecheck the handwritten Rocq semantics (src/)
+nix build .#rocq-vm
 
-# Materialize generated .v files into ./generated/ for inspection
-nix run .#gen-rocq
+# Run 27 upstream riscv-tests over NS16550A UART0 (no HTIF)
+nix run .#smoke
+nix flake check
 
-# Enter Rocq development shell
+# Run upstream riscv-arch-test (Sail golden signatures + UART0 self-check)
+nix run .#arch-test                       # quick preset (5 tests)
+nix run .#arch-test -- --preset extended  # extended preset (38 tests across I/M/A/F/D/C)
+nix run .#arch-test -- --ext F            # all tests for a single extension
+
+# Boot official OpenSBI v1.8 with QEMU virt DTB over UART0
+nix run .#opensbi                         # default 2,000,000 steps
+nix run .#opensbi -- 4000000              # override max-steps
+
+# Boot MIT xv6-riscv with virtio-blk fs.img
+nix run .#xv6                             # default 5,000,000 steps
+
+# Run any raw RISC-V binary directly on the extracted runner
+nix run .#run -- <binary.bin> --dtb <virt.dtb> --disk <fs.img> --max-steps 500000
+
+# Enter interactive Rocq 9.1 development shell
 nix develop
 ```
+
+## Flake Outputs
+
+- **Packages**:
+  - `rocq-vm`: Compiled handwritten `RocqVM` semantics (`src/`).
+  - `rocq-vm-runner`: Native OCaml-extracted `rocq-vm-run` executable.
+  - `virt-dtb`, `opensbi`, `xv6-riscv`, `smoke-bins`: Cached test and firmware artifacts.
+  - `rva20s64-rocq` *(default)*, `rva20s64-rocq-src`, `rocq-sail-stdpp`: Golden Sail-RISC-V Rocq model generated from `config/rva20s64.json`.
+- **Apps**: `smoke`, `arch-test`, `opensbi`, `xv6`, `run`, `gen-rocq`.
+- **Checks**: `smoke`.
+
+## Documentation
+
+See [`doc/README.md`](./doc/README.md) for the complete documentation index:
+
+- **Specification**: [`doc/hart-isa.md`](./doc/hart-isa.md), [`doc/machine-bus.md`](./doc/machine-bus.md)
+- **Usage & Interfaces**: [`doc/api-reference.md`](./doc/api-reference.md), [`doc/runner-and-tests.md`](./doc/runner-and-tests.md)
+- **Developer & Proof Plans**: [`doc/dev/implementation-guide.md`](./doc/dev/implementation-guide.md), [`doc/dev/sail-equivalence-plan.md`](./doc/dev/sail-equivalence-plan.md)
