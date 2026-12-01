@@ -165,7 +165,7 @@ Definition flags_from_exact_dyadic
     | None => true
     end
   in
-  let uf := nx && bf_is_tiny res in
+  let uf := nx && negb (dyadic_overflows prec (2 - emax) m exact) in
   combine_flags false false of_ uf nx.
 
 (** ** Binary32 Operations *)
