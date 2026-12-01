@@ -189,6 +189,7 @@
               rocqSailRiscv
               pkgs.ocaml
               pkgs.ocamlPackages.ocaml-lsp
+              pkgs.ocamlformat
               pkgs.pkgsCross.riscv64-embedded.buildPackages.gcc
               pkgs.dtc
               pkgs.git
