@@ -1,6 +1,6 @@
 # rocq-vm
 
-Formal small-step operational semantics of a **QEMU `virt`-style multi-hart RISC-V (`RVA20S64 + Priv v1.12 + Ztso + Sstc + B`) machine** in **Rocq 9.1**, alongside a golden reference model exported from [Sail RISC-V](https://github.com/riscv/sail-riscv) via Nix Flakes.
+Formal small-step operational semantics of a QEMU `virt`-style multi-hart RISC-V (`RVA20S64 + Priv v1.12 + Ztso + Sstc + B`) machine in Rocq 9.1, **the first of its kind featuring an extensible bus synthesizer and a non-SC memory model**.
 
 ## Highlights
 
