@@ -26,7 +26,7 @@ All build artifacts (`rocq-vm`, `rocq-vm-runner`, `virt-dtb`, `opensbi`, `xv6-ri
 `rocq-vm-run` executes our **actual handwritten Rocq semantics** end-to-end (including `FlocqFloatOps`, `Decode`, `CSR`, `PMP`, `Sv39`, `Ztso` Store Buffer, `CLINT`, `PLIC`, `UART`, `VirtioBlk` DMA, and `Virt`):
 
 1. `src/Exec/FastMem.v` defines a pure `gmap Z byte` memory abstraction strictly for the executable runner (zero axioms; zero changes to `src/ISA/`, `src/Bus/`, or `src/Machine/`).
-2. `src/Exec/Extract.v` maps `fast_mem` to OCaml's native `Bytes.t` + `Int64.t` flat buffer (`runner/fast_mem.ml`), providing O(1) RAM/ROM/Disk access and millisecond image loading while keeping arbitrary-precision `Z` intact for `FlocqFloatOps`.
+2. `src/Exec/Extract.v` maps `fast_mem` to OCaml's native `Bytes.t` + `Int64.t` flat buffer (`runner/fast_mem.ml`), and maps `stdpp.bitvector.bv` (and all `bv_*` / `BitOps` primitives) to native OCaml `Int64.t` (`runner/fast_bv.ml`), while keeping arbitrary-precision `Z` intact for `FlocqFloatOps`.
 3. `src/Exec/Runner.v` steps harts, `virtio-blk` DMA (`exec_blk_dma_step`), UART TX streaming, and CLINT ticks.
 4. `runner/main.ml` wraps the extracted code in a zero-dependency OCaml CLI.
 

@@ -71,7 +71,7 @@ let
       mkdir -p runner/extracted
       rocq c src/Exec/Extract.v
       ocamlopt -O2 -I runner -I runner/extracted \
-        runner/fast_mem.ml \
+        runner/fast_bv.ml runner/fast_mem.ml \
         runner/extracted/rocq_vm.mli runner/extracted/rocq_vm.ml \
         runner/main.ml -o rocq-vm-run
       runHook postBuild
