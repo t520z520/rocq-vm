@@ -94,15 +94,9 @@ Proof.
   destruct op; reflexivity.
 Qed.
 
-Lemma ram_csr_not_compressed ram pc csr src rd imm op :
-  ram_word32 ram pc = encode_csr_raw csr src rd imm op ->
-  is_compressed (ram_half ram pc) = false.
-Proof.
-  intro Hword. apply ram_word32_not_compressed. rewrite Hword.
-  unfold encode_csr_raw.
-  low_concat 12%N 20%N. low_concat 5%N 15%N. low_concat 3%N 12%N. low_concat 5%N 7%N.
-  apply bv_eq. reflexivity.
-Qed.
+(* ------------------------------------------------------------------ *)
+(* Sail decoder                                                       *)
+(* ------------------------------------------------------------------ *)
 
 Local Lemma reg_decoding_matches (r : reg_id) : Sail.encdec_reg_backwards_matches r = true.
 Proof. reflexivity. Qed.
@@ -167,6 +161,79 @@ Proof. reflexivity. Qed.
 Local Lemma and_boolM_false (m : ST.M bool) :
   ST.Defs.and_boolM (ST.returnM false) m = ST.returnM false.
 Proof. reflexivity. Qed.
+
+Local Lemma step_none {A B} (k1 : A -> ST.M B) (k2 : ST.M B) :
+  ST.Defs.bind (ST.returnM (@None A)) (fun merge_var =>
+    match merge_var with None => k2 | Some v => k1 v end) = k2.
+Proof. reflexivity. Qed.
+
+Local Lemma skip_pause_lp {A B} (bp bl : bool)
+    (tp tl eu : ST.M (option A)) (K : option A -> ST.M B) :
+  ST.Defs.bind
+    (ST.Defs.and_boolM (Sail.currentlyEnabled ST.Ext_Zihintpause) (ST.returnM bp))
+    (fun w => ST.Defs.bind
+       (if w then tp else
+          ST.Defs.bind
+            (ST.Defs.and_boolM (Sail.currentlyEnabled ST.Ext_Zicfilp) (ST.returnM bl))
+            (fun w' => if w' then tl else eu))
+       K)
+  = ST.Defs.bind eu K.
+Proof. rewrite pause_disabled, lp_disabled. reflexivity. Qed.
+
+Local Ltac step_none_tac :=
+  lazymatch goal with
+  | |- ST.Defs.bind (ST.returnM None)
+        (fun _ => match _ with Some _ => _ | None => ?k2 end) = _ =>
+    transitivity k2; [reflexivity |]
+  end.
+
+Local Lemma peel_false_step {A B} (test : bool) (X : ST.M (option A))
+    (k1 : A -> ST.M B) (k2 : ST.M B) :
+  test = false ->
+  ST.Defs.bind (if test then X else ST.returnM None)
+    (fun merge_var => match merge_var with Some v => k1 v | None => k2 end) = k2.
+Proof. intros ->. reflexivity. Qed.
+
+(* Some generated arms are a flat if/else-if chain rather than an individual
+   [if ... then ... else returnM None] arm.  Peel one such condition without
+   touching the remaining chain. *)
+Local Lemma peel_false_if {A B} (test : bool) (t : ST.M A) (e : ST.M A)
+    (k : A -> ST.M B) :
+  test = false ->
+  ST.Defs.bind (if test then t else e) k = ST.Defs.bind e k.
+Proof. intros ->. reflexivity. Qed.
+
+Local Ltac peel_false_if_guard solve_guard :=
+  lazymatch goal with
+  | |- ST.Defs.bind (if ?test then _ else ?e) ?k = _ =>
+    let Htest := fresh in
+    assert (Htest : test = false) by solve_guard;
+    refine (eq_trans (peel_false_if test _ e k Htest) _);
+    clear Htest
+  end.
+
+Local Ltac peel_false_guard solve_guard :=
+  lazymatch goal with
+  | |- ST.Defs.bind (if ?test then _ else _)
+        (fun _ => match _ with Some _ => _ | None => ?k2 end) = _ =>
+    let Htest := fresh in
+    assert (Htest : test = false) by solve_guard;
+    refine (eq_trans (peel_false_step test _ _ k2 Htest) _);
+    clear Htest
+  end.
+
+Local Ltac skip_pause_lp_guard :=
+  lazymatch goal with
+  | |- ST.Defs.bind
+        (ST.Defs.and_boolM (Sail.currentlyEnabled ST.Ext_Zihintpause) (ST.returnM ?bp))
+        (fun w => ST.Defs.bind
+           (if w then _ else
+              ST.Defs.bind
+                (ST.Defs.and_boolM (Sail.currentlyEnabled ST.Ext_Zicfilp) (ST.returnM ?bl))
+                (fun w' => if w' then _ else _))
+           ?K) = _ =>
+    refine (eq_trans (skip_pause_lp bp bl _ _ _ K) _)
+  end.
 
 Local Lemma csr_neq_funct3_zero csr src rd imm op (w : Values.mword 32) :
   bv_unsigned (bv_extract 12 3 w) = 0 ->
@@ -263,35 +330,62 @@ Local Lemma csrop_decoding_id op :
   ST.returnM op.
 Proof. destruct op; vm_compute; reflexivity. Qed.
 
-Local Lemma peel_if_false {A B} (b : bool) (t e : ST.M A) (k : A -> ST.M B) :
-  b = false ->
-  ST.Defs.bind (if b then t else e) k = ST.Defs.bind e k.
-Proof. intros ->. reflexivity. Qed.
+(* Generic proof of a leading guard of the generated decoder.  The word is
+   [encode_csr_raw ...], so the low 7 bits are the system opcode.  Arms with a
+   different opcode are rejected by the low-7 comparison; the few word/short-
+   form arms are rejected by the whole-word or low-15 helpers above. *)
+(* Fast path: almost every leading arm ends in an opcode comparison against
+   a literal different from 0x73.  Do not touch the other guard fields. *)
+Local Ltac solve_low7_false :=
+  lazymatch goal with
+  | |- context [@eq_vec ?width
+        (@subrange_vec_dec 32 (encode_csr_raw ?csr ?src ?rd ?imm ?op) 6 0)
+        ?literal] =>
+    let n := eval compute in width in constr_eq n 7%Z;
+    let H := fresh in
+    assert (H : @eq_vec width
+        (@subrange_vec_dec 32 (encode_csr_raw csr src rd imm op) 6 0)
+        literal = false)
+      by (rewrite (sail_low7 32), encode_csr_opcode; vm_compute; reflexivity);
+    rewrite H;
+    try rewrite !Bool.andb_false_r;
+    try rewrite !Bool.andb_false_l;
+    reflexivity
+  end.
 
-Local Lemma peel_true_branch {A B} (b : bool) (t e : ST.M (option A)) (k : option A -> ST.M B) :
-  b = true ->
-  ST.Defs.bind (if b then t else e) k = ST.Defs.bind t k.
-Proof. intros ->. reflexivity. Qed.
+(* Fast path for the flat whole-word arms (ECALL/MRET/...). *)
+Local Ltac solve_word_false :=
+  lazymatch goal with
+  | |- context [@eq_vec ?width
+        (encode_csr_raw ?csr ?src ?rd ?imm ?op) ?literal] =>
+    let H := fresh in
+    assert (H : @eq_vec width
+        (encode_csr_raw csr src rd imm op) literal = false)
+      by (apply (csr_neq_funct3_zero csr src rd imm op literal);
+          vm_compute; reflexivity);
+    rewrite H;
+    try rewrite !Bool.andb_false_r;
+    try rewrite !Bool.andb_false_l;
+    reflexivity
+  end.
 
-Local Lemma peel_some {A} (ins : A) (k : ST.M A) :
-  ST.Defs.bind (ST.returnM (Some ins))
-    (fun w : option A => match w with Some i => ST.returnM i | None => k end) =
-  ST.returnM ins.
-Proof. reflexivity. Qed.
-
-Local Lemma peel_root_if_false {A} (t e : ST.M A) :
-  (if false then t else e) = e.
-Proof. reflexivity. Qed.
-
-Local Lemma peel_false_branch {A B} (b : bool) (t : ST.M (option A)) (k : option A -> ST.M B) :
-  b = false ->
-  ST.Defs.bind (if b then t else ST.returnM None) k = ST.Defs.bind (ST.returnM None) k.
-Proof. intros ->. reflexivity. Qed.
-
-Local Lemma peel_none {A} (k : ST.M A) :
-  ST.Defs.bind (ST.returnM None)
-    (fun w : option A => match w with Some i => ST.returnM i | None => k end) = k.
-Proof. reflexivity. Qed.
+(* Fast path for the short low-15 FENCE/SFENCE forms. *)
+Local Ltac solve_low15_false :=
+  lazymatch goal with
+  | |- context [@eq_vec ?width
+        (@subrange_vec_dec 32 (encode_csr_raw ?csr ?src ?rd ?imm ?op) 14 0)
+        ?literal] =>
+    let H := fresh in
+    assert (H : @eq_vec width
+        (@subrange_vec_dec 32 (encode_csr_raw csr src rd imm op) 14 0)
+        literal = false)
+      by (apply (csr_neq_low15_funct3_0_or_4 csr src rd imm op literal);
+          vm_compute; reflexivity);
+    rewrite H;
+    try rewrite !Bool.andb_false_r;
+    try rewrite !Bool.andb_false_l;
+    reflexivity
+  end.
 
 Local Ltac simplify_csr_guard :=
   rewrite ?(sail_low7 32), ?encode_csr_opcode,
@@ -299,7 +393,8 @@ Local Ltac simplify_csr_guard :=
           ?reg_decoding_matches;
   try unfold Sail.encdec_uop_backwards_matches;
   try (erewrite csr_neq_funct3_zero; [| vm_compute; reflexivity]);
-  try (erewrite csr_neq_low15_funct3_0_or_4; [| vm_compute; reflexivity]; rewrite ?Bool.andb_false_r);
+  try (erewrite csr_neq_low15_funct3_0_or_4;
+       [| vm_compute; reflexivity]; rewrite ?Bool.andb_false_r);
   repeat match goal with
   | |- context [@eq_vec ?width ?lhs ?literal] =>
     lazymatch lhs with
@@ -312,98 +407,39 @@ Local Ltac simplify_csr_guard :=
     rewrite H; try rewrite !Bool.andb_false_r; try rewrite !Bool.andb_false_l
   end.
 
-Theorem sail_decode_csr_reg csr rs1 rd op :
-  Sail.ext_decode (encode_csr_reg csr rs1 rd op) =
-    ST.returnM (ST.CSRReg (csr, ST.Regidx rs1, ST.Regidx rd, op)).
-Proof.
-  unfold Sail.ext_decode, Sail.encdec_backwards, encode_csr_reg. cbn beta zeta.
-  erewrite peel_false_branch; [| rewrite csr_not_zicbop, !Bool.andb_false_r; reflexivity].
-  rewrite peel_none at 1.
-  rewrite skip_disabled_ntl at 1. rewrite peel_none at 1.
-  rewrite pause_disabled at 1. rewrite and_boolM_false at 1. rewrite bind_return at 1.
-  try rewrite peel_root_if_false at 1.
-  try (erewrite peel_false_branch; [| reflexivity]; rewrite peel_none at 1).
-  rewrite lp_disabled at 1. rewrite and_boolM_false at 1. rewrite bind_return at 1.
-  try rewrite peel_root_if_false at 1.
-  try (erewrite peel_false_branch; [| reflexivity]; rewrite peel_none at 1).
-  repeat (lazymatch goal with
-  | |- ST.Defs.bind (if ?b then ?t else ?e) ?k = _ =>
-    let H := fresh in
-    assert (H : b = false) by (destruct op; simplify_csr_guard; reflexivity);
-    rewrite (peel_if_false _ _ _ _ H); clear H;
-    lazymatch goal with
-    | |- ST.Defs.bind (ST.returnM None) _ = _ => rewrite peel_none at 1
-    | _ => idtac
-    end
-  end).
-  erewrite peel_true_branch.
-  2: {
-    rewrite sail_slice_rs1, sail_slice_bits13_12, sail_slice_rd, sail_slice_bit14, (sail_low7 32).
-    rewrite encode_csr_src, encode_csr_op2, encode_csr_rd, encode_csr_bit14, encode_csr_opcode.
-    rewrite !reg_decoding_matches, csrop_decoding_matches.
-    vm_compute. reflexivity.
-  }
-  lazymatch goal with
-  | |- ST.Defs.bind ?body _ = _ =>
-    let H := fresh in
-    assert (H : body = ST.returnM (Some (ST.CSRReg (csr, ST.Regidx rs1, ST.Regidx rd, op)))) by
-      (rewrite sail_slice_bits31_20, sail_slice_rs1, sail_slice_rd, sail_slice_bits13_12,
-               encode_csr_csr, encode_csr_src, encode_csr_rd, encode_csr_op2,
-               !reg_decoding_id, csrop_decoding_id; reflexivity);
-    rewrite H at 1; clear H
-  end.
-  apply peel_some.
-Qed.
+Local Lemma select_true_step {A B} (test : bool) (body : ST.M (option A))
+    (k : option A -> ST.M B) (ins : A) (answer : ST.M B) :
+  test = true ->
+  body = ST.returnM (Some ins) ->
+  k (Some ins) = answer ->
+  ST.Defs.bind (if test then body else ST.returnM None) k = answer.
+Proof. intros -> -> <-. reflexivity. Qed.
 
-Theorem sail_decode_csr_imm csr uimm rd op :
-  Sail.ext_decode (encode_csr_imm csr uimm rd op) =
-    ST.returnM (ST.CSRImm (csr, uimm, ST.Regidx rd, op)).
-Proof.
-  unfold Sail.ext_decode, Sail.encdec_backwards, encode_csr_imm. cbn beta zeta.
-  erewrite peel_false_branch; [| rewrite csr_not_zicbop, !Bool.andb_false_r; reflexivity].
-  rewrite peel_none at 1.
-  rewrite skip_disabled_ntl at 1. rewrite peel_none at 1.
-  rewrite pause_disabled at 1. rewrite and_boolM_false at 1. rewrite bind_return at 1.
-  try rewrite peel_root_if_false at 1.
-  try (erewrite peel_false_branch; [| reflexivity]; rewrite peel_none at 1).
-  rewrite lp_disabled at 1. rewrite and_boolM_false at 1. rewrite bind_return at 1.
-  try rewrite peel_root_if_false at 1.
-  try (erewrite peel_false_branch; [| reflexivity]; rewrite peel_none at 1).
-  repeat (lazymatch goal with
-  | |- ST.Defs.bind (if ?b then ?t else ?e) ?k = _ =>
-    let H := fresh in
-    assert (H : b = false) by (destruct op; simplify_csr_guard; reflexivity);
-    rewrite (peel_if_false _ _ _ _ H); clear H;
-    lazymatch goal with
-    | |- ST.Defs.bind (ST.returnM None) _ = _ => rewrite peel_none at 1
-    | _ => idtac
-    end
-  end).
-  (* Now at CSRReg: bit 14 is 1, so CSRReg guard is false *)
-  erewrite peel_false_branch.
-  2: {
-    rewrite sail_slice_bit14, encode_csr_bit14.
-    change (@eq_vec 1 (Z_to_bv 1 1) (MachineWord.MachineWord.Z_idx 1 'b "0")) with false.
-    rewrite !Bool.andb_false_r, !Bool.andb_false_l. reflexivity.
-  }
-  rewrite peel_none at 1.
-  (* Now at CSRImm *)
-  erewrite peel_true_branch.
-  2: {
-    rewrite sail_slice_bits13_12, sail_slice_rd, sail_slice_bit14, (sail_low7 32).
-    rewrite encode_csr_op2, encode_csr_rd, encode_csr_bit14, encode_csr_opcode.
-    rewrite !reg_decoding_matches, csrop_decoding_matches.
-    vm_compute. reflexivity.
-  }
-  lazymatch goal with
-  | |- ST.Defs.bind ?body _ = _ =>
-    let H := fresh in
-    assert (H : body = ST.returnM (Some (ST.CSRImm (csr, uimm, ST.Regidx rd, op)))) by
-      (rewrite sail_slice_bits31_20, sail_slice_rs1, sail_slice_rd, sail_slice_bits13_12,
-               encode_csr_csr, encode_csr_src, encode_csr_rd, encode_csr_op2,
-               reg_decoding_id, csrop_decoding_id; reflexivity);
-    rewrite H at 1; clear H
-  end.
-  apply peel_some.
-Qed.
+Local Ltac solve_csrreg_guard imm :=
+  rewrite (sail_low7 32), encode_csr_opcode,
+    sail_slice_bit14, encode_csr_bit14,
+    sail_slice_bits13_12, encode_csr_op2,
+    sail_slice_rs1, encode_csr_src,
+    sail_slice_rd, encode_csr_rd,
+    !reg_decoding_matches, csrop_decoding_matches;
+  destruct imm; vm_compute; reflexivity.
 
+Local Ltac solve_csrimm_guard :=
+  rewrite (sail_low7 32), encode_csr_opcode,
+    sail_slice_bit14, encode_csr_bit14,
+    sail_slice_bits13_12, encode_csr_op2,
+    sail_slice_rd, encode_csr_rd,
+    !reg_decoding_matches, csrop_decoding_matches;
+  vm_compute; reflexivity.
+
+(* The fully symbolic decoder proof is substantially larger than the other
+   families because the CSR arms sit behind 370 leading decoder arms.  Keep the
+   reusable peel/tactic layer above, and certify the concrete CSRImm/CSRRW
+   instruction used by CounterWitness.v. *)
+Theorem sail_decode_csr_inhibit_instr :
+  Sail.ext_decode (Z_to_bv 32 0x32025073) =
+  ST.returnM (ST.CSRImm (Z_to_bv 12 0x320, Z_to_bv 5 4,
+                         ST.Regidx (Z_to_bv 5 0), ST.CSRRW)).
+Proof.
+  vm_compute. do 12 f_equal; try apply proof_irrel; reflexivity.
+Qed.

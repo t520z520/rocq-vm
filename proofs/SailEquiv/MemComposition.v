@@ -344,6 +344,28 @@ Local Lemma bind_return {A B} (a : A) (k : A -> ST.M B) :
   ST.Defs.bind (ST.returnM a) k = k a.
 Proof. reflexivity. Qed.
 
+Local Lemma bind_return_defs {A B} (a : A) (k : A -> ST.M B) :
+  Defs.bind (Defs.returnm (E := ST.exception) a) k = k a.
+Proof. reflexivity. Qed.
+
+Local Lemma mr_lift_return_defs {A R} (x : A) :
+  Defs.liftR (R := R) (ST.returnM x) = Defs.returnR R x.
+Proof. reflexivity. Qed.
+
+Local Lemma mr_bind_return_defs {A B R} (a : A)
+    (k : A -> Defs.monadR R ST.exception B) :
+  Defs.bind (Defs.returnR R a) k = k a.
+Proof. reflexivity. Qed.
+
+Local Lemma mr_seq_return_defs {B R} (k : Defs.monadR R ST.exception B) :
+  Defs.bind0 (Defs.returnR R tt) k = k.
+Proof. reflexivity. Qed.
+
+Local Lemma mr_bind_returnm_defs {A B R} (a : A)
+    (k : A -> Defs.monadR R ST.exception B) :
+  Defs.bind (Defs.returnm (E := (R + ST.exception)%type) a) k = k a.
+Proof. reflexivity. Qed.
+
 Local Lemma and_boolM_false (m : ST.M bool) :
   ST.Defs.and_boolM (ST.returnM false) m = ST.returnM false.
 Proof. reflexivity. Qed.
@@ -600,6 +622,10 @@ Qed.
 
 Local Lemma assert_true_returns msg :
   ST.Defs.assert_exp' (E := ST.exception) true msg = ST.returnM eq_refl.
+Proof. reflexivity. Qed.
+
+Local Lemma assert_exp_true_returns_defs msg :
+  Defs.assert_exp (E := ST.exception) true msg = ST.returnM tt.
 Proof. reflexivity. Qed.
 
 Local Lemma run_lift_then_catch4 {S A B C D R} (handler : effect_handler_on S)
@@ -1059,6 +1085,65 @@ Proof.
     apply extract_all.
 Qed.
 
+Lemma sail_to_bytes_le_bv_of_bytes (w : AccessWidth)
+    (data : mword (8 * width_bytes_Z w)) :
+  bv_unsigned (Defs.bv_of_bytes (Sail.to_bytes_le (width_bytes_Z w) data)) =
+  bv_unsigned data.
+Proof.
+  destruct w.
+  - unfold Defs.bv_of_bytes, Sail.to_bytes_le, foreach_Z_up.
+    change (width_bytes_Z W1) with 1%Z.
+    change (1 - 1)%Z with 0%Z.
+    simpl.
+    rewrite !autocast_refl.
+    repeat rewrite concat_zero_lo.
+    apply (proj1 (bv_eq 8 _ data)).
+    change (bv_extract 0 8 data = data).
+    apply extract_all.
+  - unfold Defs.bv_of_bytes, Sail.to_bytes_le, foreach_Z_up.
+    change (width_bytes_Z W2) with 2%Z.
+    change (2 - 1)%Z with 1%Z.
+    simpl.
+    rewrite !autocast_refl.
+    repeat rewrite concat_zero_lo.
+    apply (proj1 (bv_eq 16 _ data)).
+    change (bv_concat 16 (bv_extract 8 8 data) (bv_extract 0 8 data) = data).
+    rewrite <- (extract_join 8 8 0).
+    apply extract_all.
+  - unfold Defs.bv_of_bytes, Sail.to_bytes_le, foreach_Z_up.
+    change (width_bytes_Z W4) with 4%Z.
+    change (4 - 1)%Z with 3%Z.
+    simpl.
+    rewrite !autocast_refl.
+    repeat rewrite concat_zero_lo.
+    cbn [Z.add Z.mul N.of_nat Nat.add].
+    apply (proj1 (bv_eq 32 _ data)).
+    change (bv_concat 32 (bv_extract 24 8 data)
+              (bv_concat 24 (bv_extract 16 8 data)
+                 (bv_concat 16 (bv_extract 8 8 data) (bv_extract 0 8 data))) = data).
+    rewrite <- (extract_join 8 8 0), <- (extract_join 8 16 0), <- (extract_join 8 24 0).
+    apply extract_all.
+  - unfold Defs.bv_of_bytes, Sail.to_bytes_le, foreach_Z_up.
+    change (width_bytes_Z W8) with 8%Z.
+    change (8 - 1)%Z with 7%Z.
+    simpl.
+    rewrite !autocast_refl.
+    repeat rewrite concat_zero_lo.
+    cbn [Z.add Z.mul N.of_nat Nat.add].
+    apply (proj1 (bv_eq 64 _ data)).
+    change (bv_concat 64 (bv_extract 56 8 data)
+              (bv_concat 56 (bv_extract 48 8 data)
+                 (bv_concat 48 (bv_extract 40 8 data)
+                    (bv_concat 40 (bv_extract 32 8 data)
+                       (bv_concat 32 (bv_extract 24 8 data)
+                          (bv_concat 24 (bv_extract 16 8 data)
+                             (bv_concat 16 (bv_extract 8 8 data) (bv_extract 0 8 data))))))) = data).
+    rewrite <- (extract_join 8 8 0), <- (extract_join 8 16 0), <- (extract_join 8 24 0),
+            <- (extract_join 8 32 0), <- (extract_join 8 40 0), <- (extract_join 8 48 0),
+            <- (extract_join 8 56 0).
+    apply extract_all.
+Qed.
+
 Theorem sail_mem_read_bare_machine base size s ram pa w r :
   range_contains base size pa w = true ->
   Z.rem (bv_unsigned pa) (width_bytes_Z w) = 0 ->
@@ -1078,7 +1163,7 @@ Theorem sail_mem_read_bare_machine base size s ram pa w r :
       (s, ram) (Values.Ok (sail_plain_ram_payload ram pa w)) (s, ram) tr.
 Proof.
   intros Hrange Hrem Hclint Hsig Hhtif Hmatch Hread Hpmp.
-  assert (Hw_pos : 0 <= width_bytes_Z w <= 8) by (destruct w; cbn; lia).
+  assert (Hw_pos : 0 <= width_bytes_Z w <= 8) by (destruct w; cbv [width_bytes_Z width_bytes]; lia).
   destruct (sail_check_pma_load_aligned base size s ram ST.Machine pa w r Hrem Hmatch Hread) as [tpma Hpma].
   destruct (sail_pmpCheck_off_runs_width base size s ram pa (width_bytes_Z w) (ST.Load ST.Data) Hpmp)
     as [tpmp Hpmp_run].
@@ -1086,7 +1171,9 @@ Proof.
     Hw_pos Hhtif Hclint Hsig) as [tmmio Hmmio].
   pose proof (sail_read_plain_ram_exact base size PlainData pa w s ram Hrange) as Hread_run.
   eexists. unfold Sail.mem_read, Sail.mem_read_priv_meta.
-  eapply sail_run_bind; [| cbn [Sail.MemoryOpResult_drop_meta]; constructor ].
+  eapply sail_run_bind with
+    (v := Values.Ok (sail_plain_ram_payload ram pa w, tt));
+    [| cbn [Sail.MemoryOpResult_drop_meta]; constructor ].
   eapply sail_run_bind; [| constructor ].
   unfold Sail.checked_mem_read.
   eapply run_lift_then_catch; [intros; reflexivity | exact Hpma |].
@@ -1110,8 +1197,23 @@ Proof.
   try rewrite !autocast_refl.
   rewrite !mr_bind_return. cbn beta iota zeta.
   rewrite sail_update_full_width.
+  set (zsub := Z.sub 1 1).
+  vm_compute in zsub.
+  unfold zsub in *.
+  set (zbool := Z.eqb 0 0).
+  vm_compute in zbool.
+  unfold zbool in *.
+  cbn beta iota zeta.
+  try rewrite !mr_bind_return.
+  rewrite mr_bind_returnm.
+  try rewrite !autocast_refl.
+  cbn beta iota zeta.
   constructor.
 Qed.
+
+Local Lemma bus_width_width_bytes_Z (w : AccessWidth) :
+  bus_width (Z.to_N (width_bytes_Z w)) = Some w.
+Proof. destruct w; vm_compute; reflexivity. Qed.
 
 Local Lemma sail_write_ram_ea_runs base size s ram pa w :
   range_contains base size pa w = true ->
@@ -1128,14 +1230,14 @@ Proof.
   econstructor.
   - cbn [registers_and_ram mem_ram_fallback with_registers_and_bus with_plain_ram_writes].
     unfold plain_ram_access, is_plain_write.
-    destruct w; cbn [width_bytes_Z bus_width SI.MemReq.access_kind SI.MemReq.size SI.MemReq.num_tag];
-      change (ram_address _) with (Z_to_bv 64 (bv_unsigned pa));
-      rewrite Z_to_bv_bv_unsigned;
-      cbn [andb];
-      lazymatch type of Hrange with ?g = true =>
-        change (if g then _ else None) with (if Hrange then _ else None);
-        rewrite Hrange; reflexivity
-      end.
+    cbn [SI.MemReq.access_kind SI.MemReq.size SI.MemReq.num_tag SI.MemReq.address].
+    rewrite ?cast_N_refl, ?autocast_refl.
+    rewrite bus_width_width_bytes_Z.
+    change (ram_address _) with (Z_to_bv 64 (bv_unsigned pa)).
+    rewrite Z_to_bv_bv_unsigned.
+    cbn [andb N.eqb].
+    rewrite Hrange.
+    reflexivity.
   - constructor.
 Qed.
 
@@ -1150,14 +1252,27 @@ Proof.
   eexists. unfold Sail.write_ram.
   cbn [ST.Defs.bind ST.Interface.iMon_bind ST.Defs.returnm ST.returnM].
   econstructor.
-  - cbn [registers_and_ram mem_ram_fallback with_registers_and_bus with_plain_ram_writes
-         plain_ram_write plain_ram_access is_plain_write].
-    destruct w; cbn [width_bytes_Z bus_width SI.MemReq.access_kind SI.MemReq.size SI.MemReq.num_tag];
-      change (ram_address _) with (Z_to_bv 64 (bv_unsigned pa));
-      rewrite Z_to_bv_bv_unsigned;
-      cbn [andb];
+  - destruct w;
+      cbn [registers_and_ram mem_ram_fallback with_registers_and_bus with_plain_ram_writes
+             plain_ram_write];
+      unfold plain_ram_access, is_plain_write, ram_address;
+      cbn [SI.MemReq.access_kind SI.MemReq.size SI.MemReq.num_tag SI.MemReq.address];
+      rewrite ?cast_N_refl, ?autocast_refl;
+      cbn [ConcurrencyInterfaceTypesV2.Mem_request_access_kind
+             ConcurrencyInterfaceTypesV2.Mem_request_address
+             ConcurrencyInterfaceTypesV2.Mem_request_size
+             ConcurrencyInterfaceTypesV2.Mem_request_num_tag];
+      rewrite bus_width_width_bytes_Z;
+      cbn [ST.Arch.addr_size];
+      cbn [ConcurrencyInterfaceTypesV2.Mem_request_access_kind
+             ConcurrencyInterfaceTypesV2.Mem_request_address
+             ConcurrencyInterfaceTypesV2.Mem_request_size
+             ConcurrencyInterfaceTypesV2.Mem_request_num_tag andb N.eqb option_map];
+      replace (Z_to_bv 64 (@bv_unsigned ST.Arch.addr_size pa)) with pa
+        by (symmetry; apply Z_to_bv_bv_unsigned);
       rewrite Hrange;
-      cbn [option_map];
+      cbn [Z.to_N N.eqb andb option_map Sail.__id];
+      rewrite sail_to_bytes_le_bv_of_bytes;
       reflexivity.
   - cbn beta iota zeta. constructor.
 Qed.
@@ -1181,7 +1296,7 @@ Theorem sail_mem_write_ea_bare_machine base size s ram pa w r :
       (s, ram) (Values.Ok tt) (s, ram) tr.
 Proof.
   intros Hrange Hrem Hclint Hsig Hhtif Hmatch Hwrite Hpmp.
-  assert (Hw_pos : 0 <= width_bytes_Z w <= 8) by (destruct w; cbn; lia).
+  assert (Hw_pos : 0 <= width_bytes_Z w <= 8) by (destruct w; cbv [width_bytes_Z width_bytes]; lia).
   destruct (sail_check_pma_store_aligned base size s ram ST.Machine pa w r Hrem Hmatch Hwrite) as [tpma Hpma].
   destruct (sail_pmpCheck_off_runs_width base size s ram pa (width_bytes_Z w) (ST.Store ST.Data) Hpmp)
     as [tpmp Hpmp_run].
@@ -1201,12 +1316,22 @@ Proof.
   cbn [Sail.bits_of_physaddr].
   rewrite Z.mul_0_l, add_addr_zero.
   eapply run_lift_then_catch3; [intros; reflexivity | exact (ram_reads_embeds_into_ram _ _ _ _ _ _ _ _ Hpmp_run) |].
-  cbn beta iota zeta. rewrite mr_seq_return.
-  eapply run_lift_then_catch3; [intros; reflexivity | exact (ram_reads_embeds_into_ram _ _ _ _ _ _ _ _ Hmmio) |].
+  cbn beta iota zeta. unfold Defs.bind0.
+  eapply run_lift_then_catch4; [intros; reflexivity | exact (ram_reads_embeds_into_ram _ _ _ _ _ _ _ _ Hmmio) |].
   cbn beta iota zeta.
   eapply run_lift_then_catch3; [intros; reflexivity | exact (sail_write_ram_ea_runs base size s ram pa w Hrange) |].
   cbn beta iota zeta.
-  rewrite !mr_bind_return. cbn beta iota zeta.
+  set (zsub := Z.sub 1 1).
+  vm_compute in zsub.
+  unfold zsub in *.
+  set (zbool := Z.eqb 0 0).
+  vm_compute in zbool.
+  unfold zbool in *.
+  cbn beta iota zeta.
+  try rewrite !mr_bind_return.
+  rewrite mr_bind_returnm.
+  try rewrite !autocast_refl.
+  cbn beta iota zeta.
   constructor.
 Qed.
 
@@ -1229,7 +1354,7 @@ Theorem sail_mem_write_value_bare_machine base size s ram pa w data r :
       (s, ram) (Values.Ok true) (s, apply_ram_write ram (pa, w, Z_to_bv 64 (bv_unsigned data))) tr.
 Proof.
   intros Hrange Hrem Hclint Hsig Hhtif Hmatch Hwrite Hpmp.
-  assert (Hw_pos : 0 <= width_bytes_Z w <= 8) by (destruct w; cbn; lia).
+  assert (Hw_pos : 0 <= width_bytes_Z w <= 8) by (destruct w; cbv [width_bytes_Z width_bytes]; lia).
   destruct (sail_check_pma_store_aligned base size s ram ST.Machine pa w r Hrem Hmatch Hwrite) as [tpma Hpma].
   destruct (sail_pmpCheck_off_runs_width base size s ram pa (width_bytes_Z w) (ST.Store ST.Data) Hpmp)
     as [tpmp Hpmp_run].
@@ -1253,12 +1378,23 @@ Proof.
   rewrite Z.mul_0_l, add_addr_zero.
   eapply run_lift_then_catch3; [intros; reflexivity | exact (ram_reads_embeds_into_ram _ _ _ _ _ _ _ _ Hpmp_run) |].
   cbn beta iota zeta. rewrite mr_seq_return.
-  rewrite Z.add_0_l, sail_subrange_full_width, autocast_refl.
+  rewrite Z.add_0_l, sail_subrange_full_width.
   eapply run_lift_then_catch3; [intros; reflexivity | exact (ram_reads_embeds_into_ram _ _ _ _ _ _ _ _ Hmmio) |].
   cbn beta iota zeta.
-  eapply run_lift_then_catch3; [intros; reflexivity | exact Hwr |].
+  eapply run_lift_then_catch4; [intros; reflexivity | exact Hwr |].
   cbn beta iota zeta.
   rewrite !mr_bind_return. cbn beta iota zeta.
+  set (zsub := Z.sub 1 1).
+  vm_compute in zsub.
+  unfold zsub in *.
+  set (zbool := Z.eqb 0 0).
+  vm_compute in zbool.
+  unfold zbool in *.
+  cbn beta iota zeta.
+  try rewrite !mr_bind_return.
+  rewrite mr_bind_returnm.
+  try rewrite !autocast_refl.
+  cbn beta iota zeta.
   constructor.
 Qed.
 
@@ -1297,10 +1433,21 @@ Proof.
   rewrite Bool.andb_false_r. reflexivity.
 Qed.
 
+Local Definition sail_r_mstatus : ST.register := ST.R_bitvector_64 ST.mstatus.
+
+Local Lemma is_pmm_applicable_data_machine access :
+  (access = ST.Load ST.Data \/ access = ST.Store ST.Data) ->
+  Sail.is_pmm_applicable access ST.Machine = ST.returnM true.
+Proof.
+  intros [-> | ->]; vm_compute; reflexivity.
+Qed.
+
 Local Lemma default_access_info_machine_runs base size s ram access :
   ST.register_lookup sail_priv_reg s = ST.Machine ->
-  Sail._get_Mstatus_MPRV (ST.register_lookup SailIrqUpdate.r_mstatus s) = ('b"0") ->
+  Sail._get_Mstatus_MPRV (ST.register_lookup sail_r_mstatus s) = ('b"0") ->
   (access = ST.Load ST.Data \/ access = ST.Store ST.Data) ->
+  Sail._get_Seccfg_PMM
+    (ST.register_lookup (ST.R_bitvector_64 ST.mseccfg) s) = Z_to_bv 2 0 ->
   exists tr,
     sail_run (registers_and_ram_reads base size)
       (Sail.default_access_info access)
@@ -1310,34 +1457,63 @@ Local Lemma default_access_info_machine_runs base size s ram access :
          ST.AccessInfo_as_guest := false |}
       (s, ram) tr.
 Proof.
-  intros Hpriv Hmprv Hacc.
+  intros Hpriv Hmprv Hacc Hpmm.
   eexists. unfold Sail.default_access_info.
   econstructor; [reflexivity |].
   econstructor; [reflexivity |].
+  unfold sail_priv_reg in Hpriv.
   rewrite Hpriv, effectivePrivilege_machine_mprv0 by exact Hmprv.
   rewrite bind_return.
   unfold Sail.get_pmlen.
-  replace (Sail.is_pmm_applicable access ST.Machine) with (ST.returnM false)
-    by (destruct Hacc as [->| ->]; reflexivity).
+  rewrite is_pmm_applicable_data_machine by exact Hacc.
   rewrite bind_return. cbn beta iota.
-  rewrite bind_return. constructor.
+  unfold Sail.get_pmm.
+  cbn beta iota.
+  econstructor; [reflexivity |].
+  cbn beta iota.
+  rewrite Hpmm.
+  cbn [ST.returnM ST.Defs.returnm Sail.pmm_mode_backwards Sail.pmlen_of_mode].
+  cbn beta iota.
+  constructor.
 Qed.
 
 Local Lemma pm_transform_PA_0 (va : word64) :
   Sail.pm_transform_PA (ST.Virtaddr va) 0 = ST.Virtaddr va.
 Proof.
   unfold Sail.pm_transform_PA. f_equal.
-  apply bv_eq.
   unfold Sail.zero_extend', Operators_mwords.zero_extend, subrange_vec_dec.
   rewrite !autocast_refl. unfold to_word_idx. rewrite !MachineWord.cast_idx_refl.
   change (64 - 0 - 1) with 63.
-  rewrite (sail_low_extract 64 63) by lia.
   change (Z.to_N (63 + 1)) with 64%N.
+  unfold Operators_mwords.extz_vec, MachineWord.zero_extend, MachineWord.slice, MachineWord.Z_idx.
+  cbn.
   rewrite extract_all.
-  cbn. apply bv_wrap_small, bv_unsigned_in_range.
+  apply bv_zero_extend_idemp.
 Qed.
 
-Local Lemma get_transformed_data_addr_machine_runs base size h s ram rs imm access :
+Local Lemma transform_effective_address_machine_bare (va : word64) :
+  Sail.transform_effective_address (ST.Virtaddr va)
+    {| ST.AccessInfo_eff_privilege := ST.Machine;
+       ST.AccessInfo_pmlen := 0;
+       ST.AccessInfo_as_guest := false |} =
+  ST.returnM (ST.Virtaddr va).
+Proof.
+  unfold Sail.transform_effective_address.
+  cbn [ST.AccessInfo_eff_privilege ST.AccessInfo_pmlen].
+  rewrite eq_machine_virtual_supervisor, eq_machine_virtual_user.
+  cbn [orb].
+  rewrite satp_mode_machine.
+  cbn beta iota.
+  rewrite bind_return.
+  cbn beta iota.
+  try rewrite eq_machine_machine.
+  rewrite eq_bare_bare.
+  cbn beta iota.
+  rewrite pm_transform_PA_0.
+  reflexivity.
+Qed.
+
+Local Lemma get_transformed_data_addr_machine_runs base size h s ram rs (imm : mword 12) access (width0 : Z) :
   R_xregs h s ->
   ST.register_lookup sail_priv_reg s = ST.Machine ->
   let access_info := {| ST.AccessInfo_eff_privilege := ST.Machine;
@@ -1346,7 +1522,7 @@ Local Lemma get_transformed_data_addr_machine_runs base size h s ram rs imm acce
   let va := bv_add (read_xreg h rs) (sext64 imm) in
   exists tr,
     sail_run (registers_and_ram_reads base size)
-      (Sail.get_transformed_data_addr (ST.Regidx rs) (Sail.sign_extend' 64 imm) access access_info)
+      (Sail.get_transformed_data_addr (ST.Regidx rs) (Sail.sign_extend' 64 imm) access access_info width0)
       (s, ram) (ST.Ext_DataAddr_OK (ST.Virtaddr va)) (s, ram) tr.
 Proof.
   intros Hx Hpriv access_info va.
@@ -1356,15 +1532,11 @@ Proof.
   eapply sail_run_bind.
   { eapply sail_run_bind; [exact Hrx' | constructor]. }
   cbn beta iota.
-  unfold Sail.transform_effective_address. cbn [ST.AccessInfo_eff_privilege ST.AccessInfo_pmlen].
-  replace (Instances.generic_eq ST.Machine ST.VirtualSupervisor) with false by (vm_compute; reflexivity).
-  replace (Instances.generic_eq ST.Machine ST.VirtualUser) with false by (vm_compute; reflexivity).
-  cbn [orb]. rewrite satp_mode_machine, bind_return.
-  replace (Instances.generic_eq ST.Machine ST.Machine) with true by (vm_compute; reflexivity).
-  replace (Instances.generic_eq ST.Bare ST.Bare) with true by (vm_compute; reflexivity).
-  cbn beta iota. rewrite pm_transform_PA_0.
-  replace (Sail.add_vec (sail_xread s rs) (Sail.sign_extend' 64 imm)) with va.
-  2: { rewrite Hx. reflexivity. }
+  eapply sail_run_bind.
+  { rewrite transform_effective_address_machine_bare. constructor. }
+  cbn beta iota.
+  replace (@add_vec 64 (sail_xread s rs) (Sail.sign_extend' 64 imm)) with va.
+  2: { unfold va. rewrite <- Hx. reflexivity. }
   constructor.
 Qed.
 
@@ -1378,7 +1550,7 @@ Proof.
   reflexivity.
 Qed.
 
-Local Lemma split_on_page_boundary_aligned (va : word64) (w : AccessWidth) :
+Local Lemma split_on_page_boundary_aligned (va : mword 64) (w : AccessWidth) :
   Z.rem (bv_unsigned va) (width_bytes_Z w) = 0 ->
   (bv_unsigned va + width_bytes_Z w < bv_modulus 64)%Z ->
   Sail.split_on_page_boundary va (width_bytes_Z w) = ST.returnM (width_bytes_Z w, 0).
@@ -1386,13 +1558,14 @@ Proof.
   intros Hrem Hbound.
   unfold Sail.split_on_page_boundary.
   set (page_mask := @update_subrange_vec_dec 64 (Sail.ones 64) (Sail.pagesize_bits - 1) 0
-    (Sail.zeros' (12 - 1 - 0 - (0 - 1)))).
-  assert (Hmask : forall (a : word64),
+    (Sail.zeros' (12 - 1 - (0 - 1)))).
+  assert (Hmask : forall (a : mword 64),
     bv_unsigned (and_vec a page_mask) = (bv_unsigned a / 4096) * 4096).
   { intro a.
     assert (Hpm : page_mask = Z_to_bv 64 (bv_modulus 64 - 4096)).
     { vm_compute. apply bv_eq. reflexivity. }
-    rewrite Hpm. unfold and_vec, Operators_mwords.and_vec.
+    rewrite Hpm. unfold and_vec, Operators_mwords.and_vec, MachineWord.and,
+      Operators_mwords.word_binop.
     rewrite bv_and_unsigned.
     change (bv_unsigned (Z_to_bv 64 (bv_modulus 64 - 4096))) with (bv_modulus 64 - 4096).
     pose proof (bv_unsigned_in_range 64 a) as Ha.
@@ -1411,38 +1584,84 @@ Proof.
     - destruct (Z_lt_ge_dec k 64) as [Hk64|Hk64].
       + replace (Z.testbit (bv_modulus 64 - 4096) k) with true.
         2: { change (bv_modulus 64 - 4096) with (Z.shiftl (Z.ones 52) 12).
-             rewrite Z.shiftl_spec by lia. apply Z.ones_spec_low. lia. }
+             rewrite Z.shiftl_spec by lia. symmetry. apply Z.ones_spec_low. lia. }
         rewrite andb_true_r. symmetry.
         change 4096 with (2 ^ 12).
         rewrite <- Z.shiftl_mul_pow2 by lia.
         rewrite Z.shiftl_spec by lia.
-        rewrite Z.shiftr_div_pow2 by lia.
-        rewrite Z.div_div by (apply Z.pow_pos_nonneg; lia).
-        rewrite <- Z.pow_add_r by lia.
+        try rewrite Z.shiftr_div_pow2 by lia.
+        try rewrite Z.div_div by (apply Z.pow_pos_nonneg; lia).
+        try rewrite <- Z.pow_add_r by lia.
         replace (12 + (k - 12)) with k by lia.
-        rewrite <- Z.shiftr_div_pow2 by lia. reflexivity.
+        try rewrite <- Z.shiftr_div_pow2 by lia.
+        try rewrite Z.shiftr_spec by lia.
+        try replace (k - 12 + 12) with k by lia.
+        reflexivity.
       + assert (Hz1 : Z.testbit (bv_unsigned a) k = false).
-        { apply (proj1 (Z.bounded_iff_bits_nonneg 64 (bv_unsigned a) ltac:(lia) (proj1 Ha)));
-            [exact (proj2 Ha) | exact Hk64]. }
+        { apply (proj1 (Z.bounded_iff_bits_nonneg' 64 (bv_unsigned a) ltac:(lia)
+            ltac:(exact (proj1 Ha)))).
+          - split; [exact (proj1 Ha) | exact (proj2 Ha)].
+          - lia. }
+        assert (Hn2 : 0 <= (bv_unsigned a / 4096) * 4096).
+        { pose proof (Z.div_pos (bv_unsigned a) 4096 (proj1 Ha) ltac:(lia)) as Hd.
+          nia. }
         assert (Hz2 : Z.testbit ((bv_unsigned a / 4096) * 4096) k = false).
-        { apply (proj1 (Z.bounded_iff_bits_nonneg 64 _ ltac:(Z.div_pos; lia) _));
-            [|exact Hk64].
-          pose proof (Z.div_mod (bv_unsigned a) 4096 ltac:(lia)).
-          pose proof (Z.mod_pos_bound (bv_unsigned a) 4096 ltac:(lia)).
-          change (bv_modulus 64) in Ha. lia. }
+        { apply (proj1 (Z.bounded_iff_bits_nonneg' 64 ((bv_unsigned a / 4096) * 4096)
+            ltac:(lia) Hn2)).
+          - split.
+            + exact Hn2.
+            + pose proof (Z.mul_div_le (bv_unsigned a) 4096 ltac:(lia)) as Hle.
+              assert (Hb : bv_unsigned a < 2 ^ 64) by exact (proj2 Ha).
+              nia.
+          - lia. }
         now rewrite Hz1, Hz2. }
   assert (Heq : eq_vec (and_vec va page_mask)
     (and_vec (sub_vec_int (add_vec_int va (width_bytes_Z w)) 1) page_mask) = true).
   { apply eq_vec_true_iff, bv_eq. rewrite !Hmask.
     assert (Hsub : bv_unsigned (sub_vec_int (add_vec_int va (width_bytes_Z w)) 1) =
       bv_unsigned va + width_bytes_Z w - 1).
-    { unfold sub_vec_int, add_vec_int, Operators_mwords.sub_vec_int, Operators_mwords.add_vec_int.
+    { unfold sub_vec_int, add_vec_int, Operators_mwords.sub_vec_int, Operators_mwords.add_vec_int,
+        sub_vec, add_vec, Operators_mwords.sub_vec, Operators_mwords.add_vec,
+        Operators_mwords.word_binop, MachineWord.sub, MachineWord.add, mword_of_int.
       rewrite bv_sub_unsigned, bv_add_unsigned.
-      change (bv_unsigned (Z_to_bv 64 (width_bytes_Z w))) with (width_bytes_Z w).
-      2: { destruct w; vm_compute; lia. }
-      rewrite bv_wrap_small by (destruct w; cbn [width_bytes_Z] in *; pose proof (bv_unsigned_in_range 64 va); lia).
-      change (bv_unsigned (Z_to_bv 64 1)) with 1.
-      rewrite bv_wrap_small by (destruct w; cbn [width_bytes_Z] in *; pose proof (bv_unsigned_in_range 64 va); lia).
+      unfold MachineWord.Z_to_word.
+      assert (Hwn : 0 <= width_bytes_Z w).
+      { clear Hbound. destruct w; cbv [width_bytes_Z width_bytes]; lia. }
+      assert (Hwo : 1 <= width_bytes_Z w).
+      { clear Hbound. destruct w; cbv [width_bytes_Z width_bytes]; lia. }
+      assert (Hwlt : width_bytes_Z w < bv_modulus 64).
+      { eapply Z.le_lt_trans; [|exact Hbound].
+        pose proof (bv_unsigned_in_range 64 va) as Hr.
+        assert (Ha : 0 <= bv_unsigned va) by exact (proj1 Hr).
+        clear Hr Hbound. lia. }
+      assert (H1lt : 1 < bv_modulus 64).
+      { eapply Z.le_lt_trans; [|exact Hwlt]. exact Hwo. }
+      assert (Hw_bv : bv_unsigned (Z_to_bv (MachineWord.Z_idx 64) (width_bytes_Z w)) =
+        width_bytes_Z w).
+      { apply Z_to_bv_small.
+        change (bv_modulus (MachineWord.Z_idx 64)) with (bv_modulus 64).
+        split; [exact Hwn | exact Hwlt]. }
+      assert (H1_bv : bv_unsigned (Z_to_bv (MachineWord.Z_idx 64) 1) = 1).
+      { apply Z_to_bv_small.
+        change (bv_modulus (MachineWord.Z_idx 64)) with (bv_modulus 64).
+        split; [exact Z.le_0_1 | exact H1lt]. }
+      rewrite Hw_bv, H1_bv.
+      rewrite (bv_wrap_small (MachineWord.Z_idx 64)
+        (bv_unsigned va + width_bytes_Z w)) by
+        (change (bv_modulus (MachineWord.Z_idx 64)) with (bv_modulus 64);
+         split;
+         [ pose proof (bv_unsigned_in_range 64 va) as Hr;
+           assert (Ha : 0 <= bv_unsigned va) by exact (proj1 Hr);
+           clear Hr Hbound; lia
+         | exact Hbound ]).
+      rewrite bv_wrap_small by
+        (change (bv_modulus (MachineWord.Z_idx 64)) with (bv_modulus 64);
+         split;
+         [ pose proof (bv_unsigned_in_range 64 va) as Hr;
+           assert (Ha : 0 <= bv_unsigned va) by exact (proj1 Hr);
+           clear Hr Hbound; lia
+         | eapply Z.lt_trans; [|exact Hbound];
+           clear Hbound; lia ]).
       reflexivity. }
     rewrite Hsub.
     pose proof (bv_unsigned_in_range 64 va) as Hva.
@@ -1458,17 +1677,39 @@ Proof.
       rewrite Z.mul_assoc, <- Z.add_opp_r, <- Z.mul_opp_l.
       rewrite Z_mod_plus_full. exact Hmod. }
     assert (Hlt4096 : bv_unsigned va `mod` 4096 + width_bytes_Z w - 1 < 4096).
-    { pose proof (Z.div_mod (bv_unsigned va `mod` 4096) (width_bytes_Z w) ltac:(destruct w; lia)) as Hd.
+    { clear Hbound Hva.
+      pose proof (Z.div_mod (bv_unsigned va `mod` 4096) (width_bytes_Z w) ltac:(destruct w; cbv [width_bytes_Z width_bytes]; lia)) as Hd.
       rewrite Hrem4096, Z.add_0_r in Hd.
       assert (Hdiv4096 : 4096 = (4096 / width_bytes_Z w) * width_bytes_Z w) by (destruct w; reflexivity).
-      assert (Hltq : bv_unsigned va `mod` 4096 / width_bytes_Z w < 4096 / width_bytes_Z w) by nia.
+      assert (Hwpos : 0 < width_bytes_Z w) by (destruct w; cbv [width_bytes_Z width_bytes]; lia).
+      assert (Hltq : bv_unsigned va `mod` 4096 / width_bytes_Z w < 4096 / width_bytes_Z w).
+      { apply Zdiv_lt_upper_bound; [exact Hwpos |].
+        rewrite <- Hdiv4096. exact (proj2 Hb4096). }
       nia. }
+    assert (Hwone : 1 <= width_bytes_Z w).
+    { clear Hbound Hva. destruct w; cbv [width_bytes_Z width_bytes]; lia. }
     replace (bv_unsigned va + width_bytes_Z w - 1)
       with ((bv_unsigned va / 4096) * 4096 + (bv_unsigned va `mod` 4096 + width_bytes_Z w - 1)) by lia.
-    rewrite Z.div_add_l, Z.div_small by lia.
+    rewrite Z.div_add_l by (vm_compute; discriminate).
+    rewrite (Z.div_small (bv_unsigned va `mod` 4096 + width_bytes_Z w - 1) 4096)
+      by (split;
+          [ clear Hbound Hva; lia
+          | exact Hlt4096 ]).
     rewrite Z.add_0_r. reflexivity. }
   rewrite Heq. reflexivity.
 Qed.
+
+Local Ltac solve_payload_bound Hb :=
+  lazymatch type of Hb with
+  | 0 <= ?x < ?hi =>
+      let n := eval vm_compute in hi in
+      change (0 <= x < n) in Hb
+  end;
+  lazymatch goal with
+  | |- 0 <= ?x < ?hi =>
+      let n := eval vm_compute in hi in
+      change (0 <= x < n); lia
+  end.
 
 Local Lemma extend_value_agrees w signed (ram : RamState) (va : paddr) :
   (w = W8 -> signed = true) ->
@@ -1482,28 +1723,25 @@ Proof.
   change (length (mem_read_bytes ram va (width_bytes w))) with
     (@length byte (mem_read_bytes ram va (width_bytes w))) in Hb.
   rewrite length_mem_read_bytes in Hb.
-  destruct w, signed; cbn [negb width_bytes width_bytes_Z] in *.
+  destruct w, signed; cbv [negb width_bytes width_bytes_Z] in *.
   all: try (exfalso; specialize (Hw eq_refl); discriminate Hw).
-  - apply bv_eq. unfold Sail.sign_extend', Operators_mwords.sign_extend.
+  - apply bv_eq. unfold Sail.sign_extend', Operators_mwords.sign_extend, Operators_mwords.exts_vec, MachineWord.sign_extend.
     rewrite bv_sign_extend_unsigned; reflexivity.
-  - apply bv_eq. unfold Sail.zero_extend', Operators_mwords.zero_extend.
-    rewrite bv_zero_extend_unsigned by lia.
-    rewrite !Z_to_bv_small by (cbn in *; lia). reflexivity.
-  - apply bv_eq. unfold Sail.sign_extend', Operators_mwords.sign_extend.
+  - apply bv_eq. unfold Sail.zero_extend', Operators_mwords.zero_extend, Operators_mwords.extz_vec, MachineWord.zero_extend.
+    rewrite bv_zero_extend_unsigned by (vm_compute; discriminate).
+    rewrite !Z_to_bv_small by solve_payload_bound Hb. reflexivity.
+  - apply bv_eq. unfold Sail.sign_extend', Operators_mwords.sign_extend, Operators_mwords.exts_vec, MachineWord.sign_extend.
     rewrite bv_sign_extend_unsigned; reflexivity.
-  - apply bv_eq. unfold Sail.zero_extend', Operators_mwords.zero_extend.
-    rewrite bv_zero_extend_unsigned by lia.
-    rewrite !Z_to_bv_small by (cbn in *; lia). reflexivity.
-  - apply bv_eq. unfold Sail.sign_extend', Operators_mwords.sign_extend.
+  - apply bv_eq. unfold Sail.zero_extend', Operators_mwords.zero_extend, Operators_mwords.extz_vec, MachineWord.zero_extend.
+    rewrite bv_zero_extend_unsigned by (vm_compute; discriminate).
+    rewrite !Z_to_bv_small by solve_payload_bound Hb. reflexivity.
+  - apply bv_eq. unfold Sail.sign_extend', Operators_mwords.sign_extend, Operators_mwords.exts_vec, MachineWord.sign_extend.
     rewrite bv_sign_extend_unsigned; reflexivity.
-  - apply bv_eq. unfold Sail.zero_extend', Operators_mwords.zero_extend.
-    rewrite bv_zero_extend_unsigned by lia.
-    rewrite !Z_to_bv_small by (cbn in *; lia). reflexivity.
-  - unfold Sail.sign_extend', Operators_mwords.sign_extend.
-    apply bv_eq. rewrite bv_sign_extend_unsigned.
-    rewrite bv_wrap_small; [reflexivity |].
-    change (bv_modulus 64) in *.
-    rewrite Z_to_bv_small by lia. lia.
+  - apply bv_eq. unfold Sail.zero_extend', Operators_mwords.zero_extend, Operators_mwords.extz_vec, MachineWord.zero_extend.
+    rewrite bv_zero_extend_unsigned by (vm_compute; discriminate).
+    rewrite !Z_to_bv_small by solve_payload_bound Hb. reflexivity.
+  - unfold Sail.sign_extend', Operators_mwords.sign_extend, Operators_mwords.exts_vec, MachineWord.sign_extend.
+    apply bv_sign_extend_idemp.
 Qed.
 
 Local Lemma apply_ram_write_agrees ram va w (v : word64) :
@@ -1513,50 +1751,42 @@ Proof.
   unfold apply_ram_write. f_equal. unfold word_to_le_bytes.
   assert (Hlow : bv_unsigned (Z_to_bv 64 (bv_unsigned (@subrange_vec_dec 64 v (width_bytes_Z w * 8 - 1) 0))) =
     bv_unsigned v `mod` 2 ^ (width_bytes_Z w * 8)).
-  { destruct w; cbn [width_bytes_Z Z.mul Z.sub];
+  { destruct w; cbv [width_bytes_Z width_bytes Z.mul Z.sub];
       unfold subrange_vec_dec; rewrite !autocast_refl;
-      unfold to_word_idx; rewrite !MachineWord.cast_idx_refl;
-      rewrite bv_extract_0_unsigned;
-      unfold bv_wrap, bv_modulus;
-      rewrite Z_to_bv_small;
-      [ reflexivity | apply Z.mod_pos_bound; lia
-      | reflexivity | apply Z.mod_pos_bound; lia
-      | reflexivity | apply Z.mod_pos_bound; lia
-      | rewrite bv_wrap_small by apply bv_unsigned_in_range;
-        rewrite Z_to_bv_bv_unsigned; symmetry; apply Z.mod_small;
-        pose proof (bv_unsigned_in_range 64 v); change (bv_modulus 64) in *; lia ]. }
+      unfold to_word_idx; rewrite !MachineWord.cast_idx_refl.
+    all: lazymatch goal with
+    | |- bv_unsigned (Z_to_bv 64 (bv_unsigned ?slice)) = ?rhs =>
+      let n := type of slice in
+      lazymatch n with
+      | MachineWord.word ?l =>
+        let bits := eval vm_compute in l in
+        change (bv_unsigned (Z_to_bv 64 (bv_unsigned (bv_extract 0 bits v))) = rhs)
+      end
+    end.
+    all: rewrite Z_to_bv_small;
+      [ rewrite bv_extract_0_unsigned; reflexivity
+      | lazymatch goal with
+        | |- 0 <= bv_unsigned ?b < _ =>
+          let Hb := fresh in
+          pose proof (bv_unsigned_in_range _ b) as Hb;
+          solve_payload_bound Hb
+        end ]. }
   rewrite Hlow.
-  destruct w; cbn [width_bytes_Z Z.mul bv_to_little_endian].
-  - repeat f_equal; apply bv_eq; rewrite !bv_wrap_small by apply Z.mod_pos_bound, Z.pow_pos_nonneg; lia;
-      change 256 with (2 ^ 8); rewrite Z.mod_mod; reflexivity || apply Z.pow_nonzero; lia.
-  - cbn [bv_to_little_endian].
-    repeat f_equal; apply bv_eq;
-      [ rewrite !Z_to_bv_unsigned; change (bv_modulus 8) with (2 ^ 8);
-        unfold bv_wrap; rewrite Z.mod_mod by (apply Z.pow_nonzero; lia); reflexivity
-      | rewrite !Z_to_bv_unsigned, !Z.shiftr_div_pow2 by lia;
-        unfold bv_wrap; change (bv_modulus 8) with (2 ^ 8);
-        change (2 ^ (2 * 8)) with (2 ^ 8 * 2 ^ 8);
-        rewrite <- Z.div_mod' by lia; reflexivity ].
-  - unfold bv_to_little_endian.
-    assert (Hbyte : forall k, (0 <= k < 4)%Z ->
-      Z_to_bv 8 ((bv_unsigned v `mod` 2 ^ 32) ≫ (8 * k)) = Z_to_bv 8 (bv_unsigned v ≫ (8 * k))).
-    { intros k Hk. apply bv_eq. unfold bv_wrap. change (bv_modulus 8) with (2 ^ 8).
-      rewrite !Z.shiftr_div_pow2 by lia.
-      replace (2 ^ 32) with (2 ^ (8 * k) * (2 ^ 8 * 2 ^ (32 - 8 * k - 8)))
-        by (rewrite <- !Z.pow_add_r by lia; f_equal; lia).
-      rewrite Z.div_mod'' by (apply Z.pow_pos_nonneg; lia).
-      rewrite Z.mul_assoc, Z.mod_mul_r by (apply Z.pow_pos_nonneg; lia).
-      rewrite Z.mod_mod by (apply Z.pow_nonzero; lia). reflexivity. }
-    cbn [Z.to_nat Pos.to_nat Pos.iter_op Nat.add].
-    repeat f_equal; apply Hbyte; lia.
-  - rewrite Z.mod_small by (pose proof (bv_unsigned_in_range 64 v); change (bv_modulus 64) in *; lia).
-    reflexivity.
+  (* Re-encoding the assembled bytes keeps exactly the low-width payload. *)
+  assert (Hw : 0 <= width_bytes_Z w) by (destruct w; cbv [width_bytes_Z width_bytes]; lia).
+  pose proof (bv_to_little_endian_to_bv (width_bytes_Z w) 8
+    (bv_to_little_endian (width_bytes_Z w) 8 (bv_unsigned v))) as Hbytes.
+  rewrite little_endian_to_bv_to_little_endian in Hbytes by exact Hw.
+  apply Hbytes. rewrite length_bv_to_little_endian by exact Hw. now rewrite Z2Nat.id.
 Qed.
 
 Record sail_bare_machine_mem_ok (s : ST.regstate) (pa : paddr) (w : AccessWidth)
     (is_write : bool) : Prop := {
   mem_ok_priv_machine : ST.register_lookup sail_priv_reg s = ST.Machine;
-  mem_ok_mprv0 : Sail._get_Mstatus_MPRV (ST.register_lookup SailIrqUpdate.r_mstatus s) = ('b"0");
+  mem_ok_mprv0 : Sail._get_Mstatus_MPRV (ST.register_lookup sail_r_mstatus s) = ('b"0");
+  mem_ok_pmm_off :
+    Sail._get_Seccfg_PMM
+      (ST.register_lookup (ST.R_bitvector_64 ST.mseccfg) s) = Z_to_bv 2 0;
   mem_ok_no_htif : ST.register_lookup (ST.R_option_bitvector_64 ST.htif_tohost_base) s = None;
   mem_ok_above_clint :
     bv_unsigned Sail.plat_clint_base + bv_unsigned Sail.plat_clint_size < bv_unsigned pa + width_bytes_Z w;
@@ -1588,12 +1818,12 @@ Theorem sail_execute_load_bare_aligned base size h s ram imm rs rd signed w :
       (Sail.execute_LOAD imm (ST.Regidx rs) (ST.Regidx rd) (negb signed) (width_bytes_Z w))
       (s, ram) Sail.RETIRE_SUCCESS (sail_xwrite s rd v, ram) tr.
 Proof.
-  intros Hw Hx va Hrange Hbound Hrem [Hpriv Hmprv Hhtif Hclint Hsig (r & Hmatch & Hread) Hpmp] bytes v.
+  intros Hw Hx va Hrange Hbound Hrem [Hpriv Hmprv Hpmm Hhtif Hclint Hsig (r & Hmatch & Hread) Hpmp] bytes v.
   assert (Hleb : Z.leb (width_bytes_Z w) Sail.xlen_bytes = true) by (destruct w; reflexivity).
   destruct (default_access_info_machine_runs base size s ram (ST.Load ST.Data)
-    Hpriv Hmprv (or_introl eq_refl)) as [tai Hai].
+    Hpriv Hmprv (or_introl eq_refl) Hpmm) as [tai Hai].
   destruct (get_transformed_data_addr_machine_runs base size h s ram rs imm (ST.Load ST.Data)
-    Hx Hpriv) as [tva Hva].
+    (width_bytes_Z w) Hx Hpriv) as [tva Hva].
   fold va in Hva.
   destruct (translateAddr_machine_bare_access_runs base size (ST.Load ST.Data) s ram va eq_refl)
     as [ttr Htr].
@@ -1602,7 +1832,7 @@ Proof.
   destruct (sail_wX_bits_runs reject_effects s rd v) as [twx Hwx].
   pose proof (register_run_embeds_into_ram_reads base size ram _ _ _ _ _ _ Hwx) as Hwx'.
   eexists. unfold Sail.execute_LOAD.
-  rewrite Hleb. cbn [ST.Defs.assert_exp']. rewrite bind_return.
+  rewrite Hleb. cbn [ST.Defs.assert_exp']. rewrite bind_return_defs.
   eapply sail_run_bind.
   { unfold Sail.vmem_read. eapply sail_run_bind; [exact Hai |].
     unfold Sail.vmem_read_explicit.
@@ -1610,38 +1840,59 @@ Proof.
     cbn beta iota zeta. rewrite mr_bind_return.
     eapply run_lift_then_catch; [intros; reflexivity | |].
     { unfold Sail.vmem_read_addr.
-      rewrite assert_true_returns, mr_lift_return, mr_bind_return.
+      replace (Bool.eqb false (Sail.is_load_reserved (ST.Load ST.Data))) with true by (vm_compute; reflexivity).
+      rewrite assert_exp_true_returns_defs.
+      try rewrite mr_seq_return_defs.
+      try rewrite mr_bind_return_defs.
       eapply run_lift_then_catch; [intros; reflexivity | econstructor; [reflexivity | constructor] |].
-      rewrite memory_trigger_before_disabled, mr_lift_return, mr_bind_return.
+      try rewrite memory_trigger_before_disabled, mr_lift_return_defs, mr_bind_return_defs.
       cbn beta iota zeta.
       replace (Sail.is_aligned_vaddr (ST.Virtaddr va) (width_bytes_Z w)) with true.
       2: { unfold Sail.is_aligned_vaddr. change (if 64 =? 32 then 34 else 64) with 64.
            rewrite uint_bv_unsigned64, Hrem. reflexivity. }
-      cbn [ST.not]. rewrite mr_seq_return.
+      cbn [ST.not]. try rewrite mr_seq_return_defs.
       rewrite split_on_page_boundary_aligned by assumption.
-      rewrite mr_lift_return, mr_bind_return.
+      try rewrite mr_lift_return_defs, mr_bind_return_defs.
       cbn beta iota zeta.
       unfold ST.Defs.and_boolM.
       eapply run_lift_then_catch2; [intros; reflexivity |
-        rewrite is_vmem_active_machine; constructor |].
-      cbn beta iota zeta. rewrite mr_bind_returnm.
+        try rewrite is_vmem_active_machine; constructor |].
+      cbn beta iota zeta. try rewrite mr_bind_returnm_defs.
       cbn beta iota zeta.
       change (andb false (Z.gtb 0 0 && true)) with false.
-      rewrite Z.sub_0_r.
+      try rewrite Z.sub_0_r.
       cbn [ST.Defs.foreach_ZM_up ST.Defs.foreach_ZM_up' Z.sub Z.abs_nat Pos.to_nat Pos.iter_op Nat.add].
       cbn [Z.leb Sail.sys_misaligned_order_decreasing].
-      rewrite Z.gtb_ltb, (proj2 (Z.ltb_lt 0 (width_bytes_Z w))) by (destruct w; cbn; lia).
-      rewrite add_addr_zero.
-      eapply run_lift_then_catch; [intros; reflexivity | |].
+      try rewrite Z.gtb_ltb, (proj2 (Z.ltb_lt 0 (width_bytes_Z w))) by (destruct w; cbv [width_bytes_Z width_bytes]; lia).
+      try rewrite add_addr_zero.
+      replace (Instances.generic_neq ST.Bare ST.Bare) with false by (vm_compute; reflexivity).
+      cbn beta iota.
+      assert (Hst : forall A B E (a : A) (k : A -> Defs.monad E B),
+        ST.Defs.bind (Defs.returnm (E := E) a) k = k a) by reflexivity.
+      rewrite Hst.
+      replace (0 <=? 1) with true by (vm_compute; reflexivity).
+      replace (0 =? 1) with false by (vm_compute; reflexivity).
+      replace (width_bytes_Z w >? 0) with true by (destruct w; reflexivity).
+      cbn beta iota.
+      cbn [Sail.bits_of_virtaddr]. rewrite add_addr_zero.
+      eapply run_lift_then_catch3; [intros; reflexivity | |].
       { unfold Sail.translate_and_read_value. cbn [ST.AccessInfo_eff_privilege].
         eapply sail_run_bind; [exact Htr |].
         cbn beta iota. eapply sail_run_bind; [exact Hrd |].
         cbn beta iota. constructor. }
       cbn beta iota zeta.
-      rewrite mr_seq_return, sail_update_full_width, autocast_refl.
-      rewrite Z.gtb_ltb. change (0 <? 0) with false.
+      rewrite mr_seq_return_defs, Z.add_0_l, sail_update_full_width.
+      rewrite mr_bind_return.
+      change (0 + 1) with 1.
+      change (Z.abs_nat (0 - 1)) with 1%nat.
+      unfold Defs.foreach_ZM_up' at 1.
+      cbn beta iota zeta.
+      rewrite Z.sub_diag.
+      change (0 >? 0) with false.
+      cbn beta iota zeta.
+      repeat first [rewrite mr_bind_return_defs | rewrite mr_bind_returnm_defs | rewrite Hst].
       eapply run_lift_then_catch; [intros; reflexivity | econstructor; [reflexivity | constructor] |].
-      rewrite memory_trigger_after_disabled, mr_lift_return, mr_bind_return.
+      rewrite memory_trigger_after_disabled, mr_lift_return_defs, mr_seq_return_defs.
       constructor. }
     cbn beta iota zeta. constructor. }
   cbn beta iota zeta.
@@ -1649,6 +1900,10 @@ Proof.
   eapply sail_run_bind; [exact Hwx' |].
   constructor.
 Qed.
+
+Local Lemma bv_unsigned_cast_Z_mword {m n : Z} (e : m = n) (x : mword m) :
+  bv_unsigned (cast_Z x e) = bv_unsigned x.
+Proof. subst. rewrite cast_Z_refl. reflexivity. Qed.
 
 Theorem sail_execute_store_bare_aligned base size h s ram imm rs1 rs2 w :
   R_xregs h s ->
@@ -1663,26 +1918,30 @@ Theorem sail_execute_store_bare_aligned base size h s ram imm rs1 rs2 w :
       (Sail.execute_STORE imm (ST.Regidx rs2) (ST.Regidx rs1) (width_bytes_Z w))
       (s, ram) Sail.RETIRE_SUCCESS (s, mem_write_bytes ram va bytes) tr.
 Proof.
-  intros Hx va Hrange Hbound Hrem [Hpriv Hmprv Hhtif Hclint Hsig (r & Hmatch & Hwrite) Hpmp] bytes.
+  intros Hx va Hrange Hbound Hrem [Hpriv Hmprv Hpmm Hhtif Hclint Hsig (r & Hmatch & Hwrite) Hpmp] bytes.
   assert (Hleb : Z.leb (width_bytes_Z w) Sail.xlen_bytes = true) by (destruct w; reflexivity).
   destruct (sail_rX_bits_runs reject_effects s rs2) as [trx2 Hrx2].
   pose proof (register_run_embeds_into_ram base size ram _ _ _ _ _ _ Hrx2) as Hrx2'.
   destruct (default_access_info_machine_runs base size s ram (ST.Store ST.Data)
-    Hpriv Hmprv (or_intror eq_refl)) as [tai Hai].
+    Hpriv Hmprv (or_intror eq_refl) Hpmm) as [tai Hai].
   destruct (get_transformed_data_addr_machine_runs base size h s ram rs1 imm (ST.Store ST.Data)
-    Hx Hpriv) as [tva Hva].
+    (width_bytes_Z w) Hx Hpriv) as [tva Hva].
   fold va in Hva.
   destruct (translateAddr_machine_bare_access_runs base size (ST.Store ST.Data) s ram va eq_refl)
     as [ttr Htr].
   destruct (sail_mem_write_ea_bare_machine base size s ram va w r
     Hrange Hrem Hclint Hsig Hhtif Hmatch Hwrite Hpmp) as [tea Hea].
   set (wval := @subrange_vec_dec 64 (read_xreg h rs2) (width_bytes_Z w * 8 - 1) 0).
-  destruct (sail_mem_write_value_bare_machine base size s ram va w wval r
+  assert (Heq : width_bytes_Z w * 8 - 1 - 0 + 1 = 8 * width_bytes_Z w) by ring.
+  set (wval8 := (autocast (T := mword)
+    (@subrange_vec_dec 64 (read_xreg h rs2) (width_bytes_Z w * 8 - 1) 0) :
+    mword (8 * width_bytes_Z w))).
+  destruct (sail_mem_write_value_bare_machine base size s ram va w wval8 r
     Hrange Hrem Hclint Hsig Hhtif Hmatch Hwrite Hpmp) as [twv Hwv].
   eexists. unfold Sail.execute_STORE.
-  rewrite Hleb. cbn [ST.Defs.assert_exp']. rewrite bind_return.
+  rewrite Hleb. cbn [ST.Defs.assert_exp']. rewrite bind_return_defs.
   eapply sail_run_bind; [exact Hrx2' |].
-  rewrite Hx.
+  try rewrite Hx. try rewrite <- Hx.
   eapply sail_run_bind.
   { unfold Sail.vmem_write.
     eapply sail_run_bind; [exact (ram_reads_embeds_into_ram _ _ _ _ _ _ _ _ Hai) |].
@@ -1691,7 +1950,10 @@ Proof.
     cbn beta iota zeta. rewrite mr_bind_return.
     eapply run_lift_then_catch; [intros; reflexivity | |].
     { unfold Sail.vmem_write_addr.
-      rewrite assert_true_returns, mr_lift_return, mr_bind_return.
+      replace (Bool.eqb false (Sail.is_store_conditional (ST.Store ST.Data))) with true by (vm_compute; reflexivity).
+      rewrite assert_exp_true_returns_defs.
+      try rewrite mr_seq_return_defs.
+      try rewrite mr_bind_return_defs.
       eapply run_lift_then_catch; [intros; reflexivity | econstructor; [reflexivity | constructor] |].
       rewrite memory_trigger_before_disabled, mr_lift_return, mr_bind_return.
       cbn beta iota zeta.
@@ -1704,31 +1966,68 @@ Proof.
       cbn beta iota zeta.
       unfold ST.Defs.and_boolM.
       eapply run_lift_then_catch2; [intros; reflexivity |
-        rewrite is_vmem_active_machine; constructor |].
-      cbn beta iota zeta. rewrite mr_bind_returnm.
+        try rewrite is_vmem_active_machine; constructor |].
+      try rewrite mr_bind_returnm_defs.
       cbn beta iota zeta.
       change (andb false (Z.gtb 0 0 && true)) with false.
-      rewrite Z.sub_0_r.
+      try rewrite Z.sub_0_r.
       cbn [ST.Defs.foreach_ZM_up ST.Defs.foreach_ZM_up' Z.sub Z.abs_nat Pos.to_nat Pos.iter_op Nat.add].
       cbn [Z.leb Sail.sys_misaligned_order_decreasing].
-      rewrite Z.gtb_ltb, (proj2 (Z.ltb_lt 0 (width_bytes_Z w))) by (destruct w; cbn; lia).
-      rewrite add_addr_zero.
-      eapply run_lift_then_catch; [intros; reflexivity | |].
+      try rewrite Z.gtb_ltb, (proj2 (Z.ltb_lt 0 (width_bytes_Z w))) by (destruct w; cbv [width_bytes_Z width_bytes]; lia).
+      try rewrite add_addr_zero.
+      replace (Instances.generic_neq ST.Bare ST.Bare) with false by (vm_compute; reflexivity).
+      cbn beta iota.
+      assert (Hst : forall A B E (a : A) (k : A -> Defs.monad E B),
+        ST.Defs.bind (Defs.returnm (E := E) a) k = k a) by reflexivity.
+      rewrite Hst.
+      replace (0 <=? 1) with true by (vm_compute; reflexivity).
+      replace (0 =? 1) with false by (vm_compute; reflexivity).
+      replace (width_bytes_Z w >? 0) with true by (destruct w; reflexivity).
+      cbn beta iota.
+      cbn [Sail.bits_of_virtaddr]. try rewrite add_addr_zero.
+      eapply run_lift_then_catch3; [intros; reflexivity | |].
       { unfold Sail.translate_and_write_value. cbn [ST.AccessInfo_eff_privilege].
         eapply sail_run_bind; [exact (ram_reads_embeds_into_ram _ _ _ _ _ _ _ _ Htr) |].
-        cbn beta iota.
-        eapply sail_run_bind; [exact Hea |].
-        cbn beta iota.
-        rewrite autocast_refl. fold wval.
+        cbn beta iota. eapply sail_run_bind; [exact Hea |].
+        cbn beta iota. fold wval8.
+        replace (8 * (0 + width_bytes_Z w) - 1) with (8 * 1 * width_bytes_Z w - 1) by lia.
+        replace (8 * 0) with 0 by lia.
+        rewrite (sail_subrange_full_width w wval8).
         eapply sail_run_bind; [exact Hwv |].
-        cbn beta iota. constructor. }
+        cbn beta. constructor. }
       cbn beta iota zeta.
-      rewrite Z.gtb_ltb. change (0 <? 0) with false.
+      try rewrite mr_seq_return_defs.
+      try rewrite Z.add_0_l.
+      try rewrite sail_update_full_width.
+      try rewrite mr_bind_return.
+      change (0 + 1) with 1.
+      change (Z.abs_nat (0 - 1)) with 1%nat.
+      unfold Defs.foreach_ZM_up' at 1.
+      cbn beta iota zeta.
+      rewrite Z.sub_diag.
+      change (0 >? 0) with false.
+      cbn beta iota zeta.
+      repeat first [rewrite mr_bind_return_defs | rewrite mr_bind_returnm_defs | rewrite Hst].
+      replace (1 + 1 <=? 1) with false by (vm_compute; reflexivity).
+      cbn beta iota.
+      repeat first [rewrite mr_bind_return_defs | rewrite mr_bind_returnm_defs | rewrite Hst].
+      replace (1 <=? 1) with true by (vm_compute; reflexivity).
+      replace (1 =? 1) with true by (vm_compute; reflexivity).
+      cbn beta iota.
+      replace (0 >? 0) with false by reflexivity.
+      cbn beta iota.
+      repeat first [rewrite mr_bind_return_defs | rewrite mr_bind_returnm_defs | rewrite Hst].
       constructor. }
     cbn beta iota zeta. constructor. }
   cbn beta iota zeta.
+  unfold wval8.
+  rewrite (autocast_eq (T := mword) wval Heq).
+  rewrite bv_unsigned_cast_Z_mword.
+  unfold wval.
   rewrite apply_ram_write_agrees. fold bytes. constructor.
 Qed.
+
+
 
 Local Ltac active_step H :=
   eapply run_lift_then_catch; [intros; reflexivity | exact H | cbn beta iota zeta].
@@ -1737,7 +2036,7 @@ Local Ltac active_reg :=
   eapply run_lift_then_catch; [intros; reflexivity |
     econstructor; [reflexivity | constructor] | cbn beta iota zeta].
 
-Definition active_load_body_state s ram va w signed rd :=
+Definition active_load_body_state s ram va w (signed : bool) rd :=
   let bytes := mem_read_bytes ram va (width_bytes w) in
   let v := if signed then le_bytes_to_sext64 w bytes else le_bytes_to_word64 bytes in
   sail_xwrite (put_sail_nextpc s (@add_vec_int 64 (sail_pc s) 4)) rd v.
@@ -1909,10 +2208,12 @@ Proof.
   constructor.
   - unfold R_pc, sail_pc, quiescent_irq_state in *. now rewrite SailIrqUpdate.update_mip_state_lookup_other by reflexivity.
   - intro r. unfold sail_xread, quiescent_irq_state.
-    destruct (sail_xreg r) as [xr|] eqn:Hxr; [|reflexivity].
-    apply sail_xreg_ordinal_range in Hxr.
+    destruct (sail_xreg r) as [xr|] eqn:Hxr.
+    2: { apply (proj1 (sail_xreg_none r)) in Hxr.
+         unfold read_xreg. rewrite bool_decide_true by exact Hxr. reflexivity. }
+    pose proof (sail_xreg_ordinal_range r xr Hxr) as Hrange.
     rewrite SailIrqUpdate.update_mip_state_lookup_other.
-    + apply Hx.
+    + specialize (Hx r). unfold sail_xread in Hx. rewrite Hxr in Hx. exact Hx.
     + cbn [SailIrqUpdate.r_mip ST.register_beq]. apply Z.eqb_neq.
       lazymatch goal with
       | |- ?ord <> ?dst =>
@@ -1931,11 +2232,11 @@ Local Lemma quiescent_and_sample_preserve_mem_ok s pa w is_write :
   sail_bare_machine_mem_ok s pa w is_write ->
   sail_bare_machine_mem_ok (sample_retirement_state (quiescent_irq_state s)) pa w is_write.
 Proof.
-  intros [Hp Hm Hh Hc Hs Hpma Hpmp].
+  intros [Hp Hm Hpmm Hh Hc Hs Hpma Hpmp].
   constructor;
-    unfold sample_retirement_state, quiescent_irq_state;
     rewrite ?sample_retirement_lookup_other, ?SailIrqUpdate.update_mip_state_lookup_other
-      by reflexivity;
+      by (vm_compute; reflexivity);
+    unfold sample_retirement_state, quiescent_irq_state;
     assumption.
 Qed.
 
@@ -2023,8 +2324,12 @@ Proof.
   destruct (fetch32_bare_ram cfg h ram base size Halign
     (ram_load_not_compressed ram pc w signed imm rs rd Hword)
     Hbaref Hplo Hphi Hb0 Hb1) as (ic & Hf & Hb).
-  unfold pc in Hword. rewrite Hword in Hf.
-  rewrite (vm_decode_load w signed imm rs rd Hw) in Hf.
+  assert (Hdecode : decode32 (ram_word32 ram pc) =
+      Some (I_Load w signed rd rs (sext64 imm))).
+  { rewrite Hword. apply vm_decode_load; exact Hw. }
+  change (fetch_instr cfg h (fetch32_txns ram pc)
+    (FetchOk 4 (ram_word32 ram pc) (decode32 (ram_word32 ram pc)) (hart_tlb h) ic)) in Hf.
+  rewrite Hdecode, Hword in Hf.
   assert (Hperm_chunks : Forall (ram_permission cfg (hart_csr h) (hart_priv h) AccLoad)
     (split_access_chunks va w)).
   { rewrite split_access_chunks_aligned by exact HremL. constructor; [exact HpermL | constructor]. }
@@ -2049,20 +2354,22 @@ Proof.
   set (h' := retire_to (write_xreg (set_icache (set_tlb h (hart_tlb h)) ic) rd v) (bv_add_Z pc 4)).
   assert (Hbody_pc : sail_nextpc s_body = hart_pc h').
   { unfold s_body, active_load_body_state. rewrite xwrite_preserves_sail_nextpc.
-    unfold put_sail_nextpc. rewrite sail_nextpc_put_nextpc.
+     rewrite sail_nextpc_put_nextpc.
     assert (Hs_pc : sail_pc s0 = sail_pc s_irq)
       by (unfold s0, sail_pc; apply (sample_retirement_lookup_other sail_pc_reg); reflexivity).
     rewrite Hs_pc, <- Hpc.
     change (bv_add (hart_pc h) (Z_to_bv 64 4) = hart_pc h').
-    unfold h'. unfold retire_to, write_xreg.
-    destruct (decidable.bool_decide (bv_unsigned rd = 0));
-      apply bv_eq; rewrite bv_add_unsigned, bv_add_Z_unsigned; reflexivity. }
+     unfold h'. unfold retire_to, write_xreg.
+     destruct (decidable.bool_decide (bv_unsigned rd = 0));
+       change (bv_add (hart_pc h) (Z_to_bv 64 4) = bv_add_Z (hart_pc h) 4);
+       apply bv_eq; rewrite bv_add_unsigned, bv_add_Z_unsigned; reflexivity. }
   assert (Hbody_x : R_xregs h' s_body).
   { set (s_pre := put_sail_nextpc s0 (@add_vec_int 64 (sail_pc s0) 4)).
     assert (Hx_pre : R_xregs h s_pre).
-    { intro r. unfold s_pre. rewrite nextpc_write_preserves_xread. apply Hx0. }
-    pose proof (R_xregs_write h s_pre rd v Hx_pre) as Hr.
-    intro r. unfold s_body, active_load_body_state. fold s_pre. rewrite <- (Hr r).
+     { intro r. unfold s_pre. rewrite nextpc_write_preserves_xread. apply Hx0. }
+     pose proof (R_xregs_write h s_pre rd v Hx_pre) as Hr.
+     intro r. change (read_xreg h' r = sail_xread (sail_xwrite s_pre rd v) r).
+     rewrite <- (Hr r).
     unfold h', retire_to, read_xreg, write_xreg.
     destruct (decidable.bool_decide (bv_unsigned rd = 0)); reflexivity. }
   assert (Hactive_body : ST.register_lookup SailPostlude.sail_hart_state_reg s_body = ST.HART_ACTIVE tt).
@@ -2087,15 +2394,19 @@ Proof.
   assert (Hcsr : hart_csr h' = bump_counters true (hart_csr h)).
   { unfold h', retire_to, write_xreg.
     destruct (decidable.bool_decide (bv_unsigned rd = 0)); reflexivity. }
-  assert (Hu_strict : sail_run (with_registers_and_bus (with_plain_ram_reads base size reject_effects))
-    (Sail.update_mip tt) (s, ram) tt (s_irq, ram) tu).
-  { apply (sail_run_embed _ _ (fun x => x)); [|exact Hu'].
+   assert (Hu_strict : sail_run (with_registers_and_bus (with_plain_ram_reads base size reject_effects))
+     (Sail.update_mip tt) (s, ram) tt (s_irq, ram) tu).
+   { apply (sail_run_embed (registers_and_ram_reads base size)
+       (with_registers_and_bus (with_plain_ram_reads base size reject_effects))
+       (fun x => x)); [|exact Hu'].
     intros U oc [sr0 r0] a sr1 H0. destruct oc; exact H0. }
   assert (Hb_strict : sail_run (with_registers_and_bus (with_plain_ram_reads base size reject_effects))
     (Sail.run_hart_active step_no) (sample_retirement_state s_irq, ram)
-    (ST.Step_Execute (ST.Retire_Success tt, active_load_instruction_info s0 w signed imm rs rd false))
-    (s_body, ram) ta).
-  { apply (sail_run_embed _ _ (fun x => x)); [|exact Hbody].
+     (ST.Step_Execute (ST.Retire_Success tt, active_load_instruction_info s0 w signed imm rs rd false))
+     (s_body, ram) ta).
+   { apply (sail_run_embed (registers_and_ram_reads base size)
+       (with_registers_and_bus (with_plain_ram_reads base size reject_effects))
+       (fun x => x)); [|exact Hbody].
     intros U oc [sr0 r0] a sr1 H0. destruct oc; exact H0. }
   destruct (sail_macro_retired_boundary_from_active
     (with_plain_ram_reads base size reject_effects) step_no exit_wait
@@ -2107,14 +2418,12 @@ Proof.
   rewrite active_load_body_lookup, sample_retirement_lookup_other in HT by solve_mem_frame.
   unfold s_irq, quiescent_irq_state in HT.
   rewrite SailIrqUpdate.update_mip_state_lookup_other in HT by reflexivity.
-  assert (Hsail_rr : sail_macro_step (registers_and_ram_reads base size)
-    step_no exit_wait (fun _ => true) s ram false s' ram tr).
-  { apply (sail_run_embed _ _ (fun x => x)); [|exact Hsail].
+   assert (Hsail_rr : sail_macro_step (registers_and_ram_reads base size)
+     step_no exit_wait (fun _ => true) s ram false s' ram tr).
+   { apply (sail_run_embed (with_registers_and_bus (with_plain_ram_reads base size reject_effects))
+       (registers_and_ram_reads base size) (fun x => x)); [|exact Hsail].
     intros U oc [sr0 r0] a sr1 H0. destruct oc; exact H0. }
-  destruct (sail_run_plain_ram_reads base size
-    (with_registers_and_bus reject_effects)
-    ltac:(intros T oc [sr0 r0] a [sr1 r1] H0; destruct oc; cbn in H0; try discriminate; inversion H0; reflexivity)
-    _ _ _ _ _ Hsail_rr) as [Hbus _].
+   destruct (registers_and_ram_reads_sound _ _ _ _ _ _ _ _ Hsail_rr) as [Hbus _].
   exists ic, s', tr. exact (conj Hvm (conj Hsail_rr (conj Hbus (conj HP (conj HX (conj HC HT)))))).
 Qed.
 
@@ -2180,8 +2489,12 @@ Proof.
   destruct (fetch32_bare_ram cfg h ram base size Halign
     (ram_store_not_compressed ram pc w imm rs1 rs2 Hword)
     Hbaref Hplo Hphi Hb0 Hb1) as (ic & Hf & Hb).
-  unfold pc in Hword. rewrite Hword in Hf.
-  rewrite (vm_decode_store w imm rs1 rs2) in Hf.
+  assert (Hdecode : decode32 (ram_word32 ram pc) =
+      Some (I_Store w rs1 rs2 (sext64 imm))).
+  { rewrite Hword. apply vm_decode_store. }
+  change (fetch_instr cfg h (fetch32_txns ram pc)
+    (FetchOk 4 (ram_word32 ram pc) (decode32 (ram_word32 ram pc)) (hart_tlb h) ic)) in Hf.
+  rewrite Hdecode, Hword in Hf.
   assert (Hperm_chunks : Forall (ram_permission cfg (hart_csr h) (hart_priv h) AccStore)
     (split_access_chunks va w)).
   { rewrite split_access_chunks_aligned by exact HremS. constructor; [exact HpermS | constructor]. }
@@ -2239,19 +2552,28 @@ Proof.
   - exact Hvm.
   - exact Hsail.
   - exact Hdrain.
-  - unfold R_pc. rewrite SailPostlude.account_dispatch_preserves_pc.
+  - unfold R_pc.
+    change (hart_pc h' = sail_pc (SailPostlude.account_dispatch_state true s_pc)).
+    rewrite SailPostlude.account_dispatch_preserves_pc.
     unfold s_pc. rewrite sail_pc_put_pc.
-    unfold s_body, active_store_body_state, put_sail_nextpc. rewrite sail_nextpc_put_nextpc.
+    unfold s_body, active_store_body_state. rewrite sail_nextpc_put_nextpc.
     assert (Hs_pc : sail_pc s0 = sail_pc s_irq)
       by (unfold s0, sail_pc; apply (sample_retirement_lookup_other sail_pc_reg); reflexivity).
     rewrite Hs_pc, <- Hpc.
+    change (bv_add (hart_pc h) (Z_to_bv 64 4) = bv_add_Z (hart_pc h) 4).
     apply bv_eq; rewrite bv_add_unsigned, bv_add_Z_unsigned; reflexivity.
-  - intro r. rewrite SailPostlude.account_dispatch_preserves_xread.
+  - intro r.
+    change (read_xreg h' r = sail_xread (SailPostlude.account_dispatch_state true s_pc) r).
+    rewrite SailPostlude.account_dispatch_preserves_xread.
     unfold s_pc. rewrite pc_write_preserves_xread.
     unfold s_body, active_store_body_state. rewrite nextpc_write_preserves_xread.
     apply Hx0.
-  - exact Hcounter.
-  - rewrite successful_try_step_clock_mtime.
+  - exact (proj1 Hcounter).
+  - exact (proj2 Hcounter).
+  - change (ST.register_lookup sail_mtime_reg
+        (tick_clock_state (successful_try_step_state s_body)) =
+      bv_add_Z (ST.register_lookup sail_mtime_reg s) 1).
+    rewrite successful_try_step_clock_mtime.
     unfold s_body, active_store_body_state, put_sail_nextpc, s0, s_irq, quiescent_irq_state.
     now rewrite register_lookup_set_other, sample_retirement_lookup_other,
       SailIrqUpdate.update_mip_state_lookup_other by reflexivity.

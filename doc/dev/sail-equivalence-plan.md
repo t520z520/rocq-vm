@@ -89,3 +89,21 @@ To allow parallel or incremental proof development without monolithic scripts:
 3. **Pure Subsystems (`PmpEquiv.v`, `CsrEquiv.v`, `Sv39Equiv.v`)**: Standalone equivalence lemmas for 16-entry PMP matching, CSR masks/views (`Sstc`, `Priv 1.12`), and Sv39 PTE checks.
 4. **Per-Family Instruction Simulation (`ExecEquiv_*.v`)**: One file per instruction family (`IntALU` incl. `B`, `BranchJump`, `MemAtomics`, `Float`, `SystemPriv`), matching each constructor of `hart_step` against `Riscv.sail_riscv.execute`.
 5. **Top-Level Assembly (`StepEquiv.v`)**: Combines fetch, interrupt check, decode, and per-family execution lemmas into Theorems 1 and 2.
+
+The [checked status](sail-equivalence-status.md) tracks which of these
+layers have been composed. The quiescent, 4-byte-aligned Bare RAM macros
+derive a successful Sail fetch, execute the actual `try_step`, and add one
+clock tick. They provide instruction-family results, not full `R_hart`
+preservation or either top-level theorem. The arithmetic core is instantiated
+for ITYPE, RTYPE, RTYPEW, SHIFTIOP, SHIFTIWOP, and ADDIW; the upper-immediate,
+branch, and jump families have separate full macros. The register and immediate
+CSR forms share a dispatcher composition, but generic Sail CSR decode and
+the general `doCSR`/handwritten CSR semantics bridge remain separate
+obligations. The write-only machine-mode `mcountinhibit` body is now
+proved for `CSRRW` and `CSRRWI` with `rd = x0`. The immediate form also
+composes from fetch through the clock tick in the Bare quiescent profile
+for all 32 immediates, including Sail decode and the projected RAM trace.
+Aligned integer loads and stores now compose actual fetch, instruction
+execution, retirement, and tick under the Bare RAM profile with pointer
+masking disabled. They compare final RAM and account for store-buffer
+drains; they do not equate Sail wide writes and handwritten byte-drain traces.

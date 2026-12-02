@@ -425,15 +425,17 @@ Proof.
   unfold Sail.ext_decode, Sail.encdec_backwards.
   cbn beta zeta.
   rewrite skip_disabled_prefetch at 1.
-  rewrite bind_option_none at 1.
-  skip_decoder_arm ltac:(
+  reduce_return.
+  select_decoder_guard false ltac:(
     rewrite not_ntl_by_opcode by (rewrite encode_addiw_opcode; intro H; apply (f_equal bv_unsigned) in H; discriminate H);
     rewrite !Bool.andb_false_r; reflexivity).
+  reduce_return.
   rewrite pause_disabled at 1. rewrite and_boolM_false at 1. reduce_return.
   rewrite lp_disabled at 1. rewrite and_boolM_false at 1. reduce_return.
-  skip_decoder_arm ltac:(rewrite (sail_low7 32), encode_addiw_opcode,
+  select_decoder_guard false ltac:(rewrite (sail_low7 32), encode_addiw_opcode,
     reg_decoding_matches; vm_compute; reflexivity).
-  repeat (skip_opcode encode_addiw_opcode).
+  reduce_return.
+  repeat (select_decoder_guard false ltac:(simplify_opcode_with encode_addiw_opcode; reflexivity); reduce_return).
   select_decoder_guard true ltac:(
     simplify_opcode_with encode_addiw_opcode;
     rewrite sail_slice_funct3, encode_addiw_funct3, !reg_decoding_matches;
@@ -448,8 +450,7 @@ Proof.
        change (Sail.xlen =? 64) with true; cbn iota; reflexivity);
     rewrite H at 1; reflexivity
   end.
-  Set Printing Depth 20. Show.
-Abort.
+Qed.
 
 Local Ltac solve_shiftimm32_guard :=
   rewrite (sail_low7 32), encode_shiftimm32_opcode,
@@ -476,34 +477,38 @@ Proof.
   unfold Sail.ext_decode, Sail.encdec_backwards.
   cbn beta zeta.
   rewrite skip_disabled_prefetch at 1.
-  rewrite bind_option_none at 1.
-  skip_decoder_arm ltac:(
+  reduce_return.
+  select_decoder_guard false ltac:(
     rewrite not_ntl_by_opcode by (rewrite encode_shiftimm32_opcode; intro H; apply (f_equal bv_unsigned) in H; discriminate H);
     rewrite !Bool.andb_false_r; reflexivity).
+  reduce_return.
   rewrite pause_disabled at 1. rewrite and_boolM_false at 1. reduce_return.
   rewrite lp_disabled at 1. rewrite and_boolM_false at 1. reduce_return.
-  skip_decoder_arm ltac:(rewrite (sail_low7 32), encode_shiftimm32_opcode,
+  select_decoder_guard false ltac:(rewrite (sail_low7 32), encode_shiftimm32_opcode,
     reg_decoding_matches; vm_compute; reflexivity).
-  repeat (skip_opcode encode_shiftimm32_opcode).
+  reduce_return.
+  repeat (select_decoder_guard false ltac:(simplify_opcode_with encode_shiftimm32_opcode; reflexivity); reduce_return).
   (* ADDIW: opcode matches 0x1B, funct3 is 1 or 5 != 0 *)
-  skip_decoder_arm ltac:(
+  select_decoder_guard false ltac:(
     simplify_opcode_with encode_shiftimm32_opcode;
     rewrite sail_slice_funct3, encode_shiftimm32_funct3;
     destruct op; vm_compute; reflexivity).
+  reduce_return.
   (* RTYPEW: ADDW, SUBW, SLLW, SRLW, SRAW (opcode 0x3B) *)
-  repeat (skip_opcode encode_shiftimm32_opcode).
+  repeat (select_decoder_guard false ltac:(simplify_opcode_with encode_shiftimm32_opcode; reflexivity); reduce_return).
   (* SLLIW *)
   select_decoder_guard (match op with ST.SLLIW => true | _ => false end)
     ltac:(destruct op; solve_shiftimm32_guard).
   destruct op.
   - cbn beta iota zeta. finish_shiftimm32.
-  - cbn beta iota zeta. rewrite bind_option_none at 1.
+  - cbn beta iota zeta. reduce_return.
     (* SRLIW *)
     select_decoder_guard true ltac:(solve_shiftimm32_guard).
     finish_shiftimm32.
-  - cbn beta iota zeta. rewrite bind_option_none at 1.
+  - cbn beta iota zeta. reduce_return.
     (* SRLIW false, then SRAIW true *)
-    skip_decoder_arm ltac:(solve_shiftimm32_guard).
+    select_decoder_guard false ltac:(solve_shiftimm32_guard).
+    reduce_return.
     select_decoder_guard true ltac:(solve_shiftimm32_guard).
     finish_shiftimm32.
 Qed.

@@ -165,6 +165,22 @@ Local Lemma step_none' {A B} (k1 : A -> ST.M B) (k2 : ST.M B) :
     match merge_var with Some v => k1 v | None => k2 end) = k2.
 Proof. reflexivity. Qed.
 
+(* Collapse the disabled PAUSE and Zicfilp arms together in one rewrite.
+   Rewriting the whole continuation is far too slow on the generated
+   decoder. *)
+Local Lemma skip_pause_lp {A B} (bp bl : bool)
+    (tp tl eu : ST.M (option A)) (K : option A -> ST.M B) :
+  ST.Defs.bind
+    (ST.Defs.and_boolM (Sail.currentlyEnabled ST.Ext_Zihintpause) (ST.returnM bp))
+    (fun w => ST.Defs.bind
+       (if w then tp else
+          ST.Defs.bind
+            (ST.Defs.and_boolM (Sail.currentlyEnabled ST.Ext_Zicfilp) (ST.returnM bl))
+            (fun w' => if w' then tl else eu))
+       K)
+  = ST.Defs.bind eu K.
+Proof. rewrite pause_disabled, lp_disabled. reflexivity. Qed.
+
 Local Lemma if_false {A} (t e : A) :
   (if false then t else e) = e.
 Proof. reflexivity. Qed.
@@ -181,30 +197,49 @@ Local Ltac step_false_if_tac :=
     transitivity k2; [reflexivity |]
   end.
 
+Local Lemma peel_false_step {A B} (test : bool) (X : ST.M (option A))
+    (k1 : A -> ST.M B) (k2 : ST.M B) :
+  test = false ->
+  ST.Defs.bind (if test then X else ST.returnM None)
+    (fun merge_var => match merge_var with Some v => k1 v | None => k2 end) = k2.
+Proof. intros ->. reflexivity. Qed.
+
 Local Ltac peel_false_guard solve_guard :=
   lazymatch goal with
-  | |- ST.Defs.bind (if ?test then _ else _) (fun _ => match _ with Some _ => _ | None => ?k2 end) = _ =>
+  | |- ST.Defs.bind (if ?test then _ else _)
+        (fun _ => match _ with Some _ => _ | None => ?k2 end) = _ =>
     let Htest := fresh in
     assert (Htest : test = false) by solve_guard;
-    transitivity k2; [rewrite Htest at 1; reflexivity |]; clear Htest
+    refine (eq_trans (peel_false_step test _ _ k2 Htest) _);
+    clear Htest
   end.
 
-Local Ltac select_opw_guard flag solve_guard :=
+Local Ltac skip_pause_lp_guard :=
   lazymatch goal with
-  | |- ?bind (if ?test then _ else _) _ = _ =>
-    let Htest := fresh in
-    assert (Htest : test = flag) by solve_guard;
-    rewrite Htest at 1; clear Htest; cbn beta iota zeta
+  | |- ST.Defs.bind
+        (ST.Defs.and_boolM (Sail.currentlyEnabled ST.Ext_Zihintpause) (ST.returnM ?bp))
+        (fun w => ST.Defs.bind
+           (if w then _ else
+              ST.Defs.bind
+                (ST.Defs.and_boolM (Sail.currentlyEnabled ST.Ext_Zicfilp) (ST.returnM ?bl))
+                (fun w' => if w' then _ else _))
+           ?K) = _ =>
+    refine (eq_trans (skip_pause_lp bp bl _ _ _ K) _)
   end.
 
 Local Ltac simplify_opcode :=
   rewrite (sail_low7 32), encode_opw_opcode;
+  (* Target the concrete opcode comparison specifically.  A generic
+     [context] pattern can otherwise pick the operation-dependent funct7
+     comparison first, and [vm_compute] on that stuck slice is extremely
+     expensive. *)
   match goal with
-  | |- context [@eq_vec ?width ?opcode ?literal] =>
+  | |- context [@eq_vec ?width (Z_to_bv 7 0x3B) ?literal] =>
     let n := eval compute in width in constr_eq n 7%Z;
-    let flag := eval vm_compute in (@eq_vec width opcode literal) in
+    let flag := eval vm_compute in (@eq_vec width (Z_to_bv 7 0x3B) literal) in
     let H := fresh in
-    assert (H : @eq_vec width opcode literal = flag) by (vm_compute; reflexivity);
+    assert (H : @eq_vec width (Z_to_bv 7 0x3B) literal = flag)
+      by (vm_compute; reflexivity);
     rewrite H; try rewrite !Bool.andb_false_r
   end.
 
@@ -213,23 +248,32 @@ Local Ltac solve_rtypew_guard :=
     sail_slice_funct3, sail_slice_funct7, encode_opw_funct3, encode_opw_funct7,
     !reg_decoding_matches; vm_compute; reflexivity.
 
-Local Ltac finish_rtypew :=
-  lazymatch goal with
-  | |- ST.Defs.bind ?body _ = ST.returnM ?ins =>
-    let H := fresh in
-    assert (H : body = ST.returnM (Some ins)) by
-      (rewrite sail_slice_rs2, sail_slice_rs1, sail_slice_rd,
-         encode_opw_rs2, encode_opw_rs1, encode_opw_rd, !reg_decoding_id; reflexivity);
-    rewrite H at 1; reflexivity
-  end.
+Local Lemma select_true_step {A B} (test : bool) (body : ST.M (option A))
+    (k : option A -> ST.M B) (ins : A) (answer : ST.M B) :
+  test = true ->
+  body = ST.returnM (Some ins) ->
+  k (Some ins) = answer ->
+  ST.Defs.bind (if test then body else ST.returnM None) k = answer.
+Proof. intros -> -> <-. reflexivity. Qed.
 
 Local Ltac select_rtypew_arm op wanted :=
-  let flag := constr:(ST.ropw_beq op wanted) in
-  select_opw_guard flag ltac:(destruct op; solve_rtypew_guard);
-  let Heq := fresh in
-  destruct (ST.ropw_beq op wanted) eqn:Heq;
-    [ apply ST.ropw_beq_iff in Heq; subst op; cbn beta iota zeta; finish_rtypew
-    | step_none_tac ].
+  lazymatch goal with
+  | |- ST.Defs.bind (if ?test then _ else _) _ = _ =>
+    let Htest := fresh in
+    let Heq := fresh in
+    assert (Htest : test = ST.ropw_beq op wanted)
+      by (destruct op; solve_rtypew_guard);
+    destruct (ST.ropw_beq op wanted) eqn:Heq;
+    [ apply ST.ropw_beq_iff in Heq; subst op;
+      lazymatch goal with
+      | |- ST.Defs.bind (if ?guard then ?body else _) ?k = ST.returnM ?ins =>
+        refine (select_true_step guard body k ins _ Htest _ eq_refl);
+        rewrite sail_slice_rs2, sail_slice_rs1, sail_slice_rd,
+          encode_opw_rs2, encode_opw_rs1, encode_opw_rd, !reg_decoding_id;
+        reflexivity
+      end
+    | peel_false_guard ltac:(exact Htest); clear Htest ]
+  end.
 
 Theorem sail_decode_opw op rs1 rs2 rd :
   Sail.ext_decode (encode_opw op rs1 rs2 rd) =
@@ -238,13 +282,17 @@ Proof.
   unfold Sail.ext_decode, Sail.encdec_backwards. cbn beta zeta.
   peel_false_guard ltac:(rewrite opw_not_zicbop, !Bool.andb_false_r; reflexivity).
   rewrite skip_disabled_ntl at 1; step_none_tac.
-  rewrite pause_disabled at 1; rewrite and_boolM_false at 1; rewrite bind_return at 1; step_none_tac.
-  rewrite lp_disabled at 1; rewrite and_boolM_false at 1; rewrite bind_return at 1; step_none_tac.
+  skip_pause_lp_guard.
   peel_false_guard ltac:(rewrite (sail_low7 32), encode_opw_opcode,
     reg_decoding_matches; vm_compute; reflexivity).
-  do 17 (peel_false_guard ltac:(simplify_opcode; reflexivity)).
-  lazymatch goal with
-  | |- _ (if ?test then _ else _) _ = _ => idtac test
-  | |- ?g => idtac "other"
-  end.
-  Abort.
+  repeat (peel_false_guard ltac:(simplify_opcode; reflexivity)).
+  select_rtypew_arm op ST.ADDW.
+  select_rtypew_arm op ST.SUBW.
+  select_rtypew_arm op ST.SLLW.
+  select_rtypew_arm op ST.SRLW.
+  select_rtypew_arm op ST.SRAW.
+  (* All five decoders reject the word only if [op] is none of the five
+     constructors, which is impossible.  [exfalso] drops the large decoder
+     continuation before destructing [op]. *)
+  exfalso. destruct op; cbn in *; congruence.
+Qed.
