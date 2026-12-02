@@ -36,6 +36,74 @@ Definition with_plain_ram_reads base size
     | eff => fallback _ eff
     end.
 
+(* A common handler for register-only proofs and ordinary executable RAM
+   fetches. Other effects must be modeled explicitly, not treated as faults. *)
+Definition registers_and_ram_reads base size : effect_handler_on (ST.regstate * RamState) :=
+  with_plain_ram_reads base size (with_registers_and_bus reject_effects).
+
+Lemma register_run_embeds_into_ram_reads base size ram A (m : ST.M A) s v s' tr :
+  sail_run (with_registers reject_effects) m s v s' tr ->
+  sail_run (registers_and_ram_reads base size) m (s, ram) v (s', ram) tr.
+Proof.
+  apply (sail_run_embed _ _ (fun sr => (sr, ram))).
+  intros U oc p a p' H. destruct oc; cbn [with_registers reject_effects] in H;
+    try discriminate; inversion H; reflexivity.
+Qed.
+
+Definition ram_read_run_ignores_register (r : ST.register) (ev : SailEvent) : Prop :=
+  match ev with
+  | SI.IEvent (SI.RegRead q _) _ => ST.register_beq q r = false
+  | SI.IEvent (SI.RegWrite _ _ _) _ => False
+  | _ => True
+  end.
+
+(* A read-only fetch witness can be reused after installing an unrelated
+   register value, once its exact trace shows the register was not read.
+   The unchanged trace includes the typed memory responses. *)
+Lemma register_override_preserves_ram_read_run base size r value A (m : ST.M A)
+    sr v sr' tr :
+  sail_run (registers_and_ram_reads base size) m sr v sr' tr ->
+  Forall (ram_read_run_ignores_register r) tr ->
+  let override := fun '(s, ram) => (ST.register_set r value s, ram) in
+  sail_run (registers_and_ram_reads base size) m (override sr) v (override sr') tr.
+Proof.
+  set (override := fun '(s, ram) => (ST.register_set r value s, ram)).
+  induction 1 as [|T oc k st a st1 res st2 trace Heffect Hrun IH]; intro Hall.
+  - constructor.
+  - inversion Hall as [|? ? Hhead Htail]; subst.
+    econstructor; [|exact (IH Htail)].
+    destruct st as [s ram].
+    destruct oc; cbn [registers_and_ram_reads with_plain_ram_reads
+      with_registers_and_bus reject_effects] in Heffect; try discriminate.
+    + inversion Heffect; subst. cbn [ram_read_run_ignores_register] in Hhead.
+      cbn [override registers_and_ram_reads with_plain_ram_reads with_registers_and_bus].
+      now rewrite register_lookup_set_other.
+    + exact (False_rect _ Hhead).
+    + destruct (plain_ram_read_access base size mr) as [[[pa w] kind]|] eqn:Hreq;
+        [|discriminate].
+      inversion Heffect; subst.
+      cbn [override registers_and_ram_reads with_plain_ram_reads]. now rewrite Hreq.
+Qed.
+
+Definition sail_event_not_register_write (ev : SailEvent) : bool :=
+  match ev with SI.IEvent (SI.RegWrite _ _ _) _ => false | _ => true end.
+
+Lemma register_ram_read_trace_preserves_state base size A (m : ST.M A) sr v sr' tr :
+  sail_run (registers_and_ram_reads base size) m sr v sr' tr ->
+  forallb sail_event_not_register_write tr = true ->
+  sr' = sr.
+Proof.
+  induction 1 as [|T oc k st a st1 res st2 trace Hhandle Hrun IH]; intro Hall.
+  - reflexivity.
+  - apply andb_true_iff in Hall as [Hhead Htail].
+    rewrite (IH Htail). destruct st as [s ram].
+    destruct oc; cbn [registers_and_ram_reads with_plain_ram_reads
+      with_registers_and_bus reject_effects] in Hhandle; try discriminate.
+    + now inversion Hhandle.
+    + destruct (plain_ram_read_access base size mr) as [[[pa w] kind]|];
+        now inversion Hhandle.
+Qed.
+
 Definition event_ram_reads base size (ev : SailEvent) : list BusTxn :=
   match ev with
   | SI.IEvent (SI.MemRead mr) (inl (data, _)) =>
@@ -131,3 +199,14 @@ Section Sound.
       + rewrite Hsame. eapply ram_read_frame; exact Hhandle.
   Qed.
 End Sound.
+
+Corollary registers_and_ram_reads_sound A base size (m : ST.M A) sr v sr' tr :
+  sail_run (registers_and_ram_reads base size) m sr v sr' tr ->
+  bus_txns_step (ram_bus_step base size) (ram_reads base size tr) (snd sr) (snd sr') /\
+  snd sr' = snd sr.
+Proof.
+  unfold registers_and_ram_reads. apply sail_run_plain_ram_reads.
+  intros T oc [s ram] v0 sr0 H.
+  destruct oc; cbn [with_registers_and_bus reject_effects] in H;
+    inversion H; reflexivity.
+Qed.

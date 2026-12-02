@@ -3,12 +3,11 @@ From stdpp Require Import numbers bitvector.definitions.
 
 Open Scope Z_scope.
 
-Lemma concat_unsigned_add n m (hi : bv n) (lo : bv m) :
-  bv_unsigned (bv_concat (n + m) hi lo) =
-    bv_unsigned hi * 2 ^ Z.of_N m + bv_unsigned lo.
+Lemma lor_shift_add m (hi : Z) (lo : bv m) :
+  Z.lor (Z.shiftl hi (Z.of_N m)) (bv_unsigned lo) =
+    hi * 2 ^ Z.of_N m + bv_unsigned lo.
 Proof.
-  rewrite bv_concat_unsigned by reflexivity.
-  assert (Hdisjoint : Z.land (Z.shiftl (bv_unsigned hi) (Z.of_N m)) (bv_unsigned lo) = 0).
+  assert (Hdisjoint : Z.land (Z.shiftl hi (Z.of_N m)) (bv_unsigned lo) = 0).
   { apply Z.bits_inj. intro k. rewrite Z.land_spec, Z.testbit_0_l.
     destruct (Z_lt_ge_dec k 0) as [Hneg|Hnonneg].
     - now rewrite (Z.testbit_neg_r _ _ Hneg).
@@ -20,9 +19,16 @@ Proof.
           apply (proj1 (Z.bounded_iff_bits_nonneg (Z.of_N m) (bv_unsigned lo)
             (N2Z.is_nonneg m) Hlo)); [exact Hbnd | lia]. }
         now rewrite Hz, Bool.andb_false_r. }
-  pose proof (Z.add_lor_land (Z.shiftl (bv_unsigned hi) (Z.of_N m)) (bv_unsigned lo)) as H.
+  pose proof (Z.add_lor_land (Z.shiftl hi (Z.of_N m)) (bv_unsigned lo)) as H.
   rewrite Hdisjoint, Z.add_0_r in H.
   rewrite H, Z.shiftl_mul_pow2 by lia. reflexivity.
+Qed.
+
+Lemma concat_unsigned_add n m (hi : bv n) (lo : bv m) :
+  bv_unsigned (bv_concat (n + m) hi lo) =
+    bv_unsigned hi * 2 ^ Z.of_N m + bv_unsigned lo.
+Proof.
+  rewrite bv_concat_unsigned by reflexivity. apply lor_shift_add.
 Qed.
 
 Lemma extract_concat_high n m w (hi : bv n) (lo : bv m) :

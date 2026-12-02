@@ -127,15 +127,31 @@ Lemma sample_retirement_latch s :
   retire_gate s (ST.register_lookup sail_priv_reg s).
 Proof. unfold sample_retirement_state. apply register_lookup_set_same. Qed.
 
+Lemma sample_retirement_lookup_other r s :
+  ST.register_beq r sail_minstret_increment_reg = false ->
+  ST.register_lookup r (sample_retirement_state s) = ST.register_lookup r s.
+Proof. apply register_lookup_set_other. Qed.
+
+Lemma sample_retirement_preserves_xread s r :
+  sail_xread (sample_retirement_state s) r = sail_xread s r.
+Proof.
+  unfold sail_xread. destruct (sail_xreg r); [|reflexivity].
+  apply (sample_retirement_lookup_other (ST.R_bitvector_64 r0)). reflexivity.
+Qed.
+
 (* This is the counter-only fragment of the active-hart try_step epilogue.
    The latch is read from the post-execution state: CSR writes can clear it. *)
+Definition sail_retire_counter_enabled retired : ST.M bool :=
+  ST.Defs.and_boolM (ST.returnM retired) (ST.Defs.read_reg sail_minstret_increment_reg).
+
+Definition sail_retire_counter_write (inc : bool) : ST.M unit :=
+  if inc then
+    ST.Defs.bind (ST.Defs.read_reg sail_minstret_reg) (fun v =>
+      ST.Defs.write_reg sail_minstret_reg (@add_vec_int 64 v 1))
+  else ST.returnM tt.
+
 Definition sail_retire_counter (retired : bool) : ST.M unit :=
-  ST.Defs.bind (ST.Defs.and_boolM (ST.returnM retired)
-    (ST.Defs.read_reg sail_minstret_increment_reg)) (fun inc =>
-    if inc then
-      ST.Defs.bind (ST.Defs.read_reg sail_minstret_reg) (fun v =>
-        ST.Defs.write_reg sail_minstret_reg (@add_vec_int 64 v 1))
-    else ST.returnM tt).
+  ST.Defs.bind (sail_retire_counter_enabled retired) sail_retire_counter_write.
 
 Definition retire_counter_state retired (s : ST.regstate) :=
   if retired && ST.register_lookup sail_minstret_increment_reg s then
@@ -143,15 +159,31 @@ Definition retire_counter_state retired (s : ST.regstate) :=
       (bv_add_Z (ST.register_lookup sail_minstret_reg s) 1) s
   else s.
 
+Lemma sail_retire_counter_enabled_exact fallback retired s :
+  exists tr, sail_run (with_registers fallback) (sail_retire_counter_enabled retired)
+    s (retired && ST.register_lookup sail_minstret_increment_reg s)%bool s tr.
+Proof.
+  destruct retired; eexists; eapply run_sail_sound with (fuel := 3%nat);
+    unfold sail_retire_counter_enabled; unfold_clock; reflexivity.
+Qed.
+
+Lemma sail_retire_counter_write_exact fallback retired s :
+  exists tr, sail_run (with_registers fallback)
+    (sail_retire_counter_write (retired && ST.register_lookup sail_minstret_increment_reg s)%bool)
+    s tt (retire_counter_state retired s) tr.
+Proof.
+  unfold retire_counter_state. destruct (_ && _)%bool;
+    eexists; eapply run_sail_sound with (fuel := 4%nat);
+    unfold sail_retire_counter_write; unfold_clock; rewrite ?add_one; reflexivity.
+Qed.
+
 Lemma sail_retire_counter_exact fallback retired s :
   exists tr, sail_run (with_registers fallback) (sail_retire_counter retired)
     s tt (retire_counter_state retired s) tr.
 Proof.
-  unfold retire_counter_state.
-  destruct retired, (ST.register_lookup sail_minstret_increment_reg s) eqn:Hi;
-    eexists; eapply run_sail_sound with (fuel := 5%nat);
-    unfold sail_retire_counter; unfold_clock; rewrite ?Hi; unfold_clock;
-    rewrite ?add_one; reflexivity.
+  destruct (sail_retire_counter_enabled_exact fallback retired s) as [te He].
+  destruct (sail_retire_counter_write_exact fallback retired s) as [tw Hw].
+  exists (te ++ tw)%list. unfold sail_retire_counter. eapply sail_run_bind; eassumption.
 Qed.
 
 Definition R_counters (cs : CsrState) (s : ST.regstate) : Prop :=
@@ -301,13 +333,7 @@ Lemma counter_suffix_preserves_xread retired s r :
 Proof.
   unfold counter_suffix_state, sail_xread.
   destruct (sail_xreg r) as [x|] eqn:Hx; [|reflexivity].
-  assert (Hxrange : 20 <= ST.num_of_register_bitvector_64 x <= 50).
-  { pose proof (bv_unsigned_in_range 5 r) as Hr.
-    change (0 <= bv_unsigned r < 32) in Hr.
-    assert (bv_unsigned r <> 0) as Hnz.
-    { intro Hz. apply sail_xreg_none in Hz. congruence. }
-    apply sail_xreg_ordinal in Hx.
-    lia. }
+  pose proof (sail_xreg_ordinal_range r x Hx) as Hxrange.
   rewrite tick_clock_lookup_other, retire_counter_lookup_other; [reflexivity | ..].
   all: cbn [sail_mtime_reg sail_mcycle_reg sail_minstret_reg ST.register_beq];
     apply Z.eqb_neq;

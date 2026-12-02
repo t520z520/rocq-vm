@@ -59,6 +59,14 @@ Lemma sail_slice_rs1 (x : mword 32) :
   subrange_vec_dec x 19 15 = bv_extract 15 5 x.
 Proof. solve_low_slice. Qed.
 
+Lemma sail_slice_rs2 (x : mword 32) :
+  subrange_vec_dec x 24 20 = bv_extract 20 5 x.
+Proof. solve_low_slice. Qed.
+
+Lemma sail_slice_funct7 (x : mword 32) :
+  subrange_vec_dec x 31 25 = bv_extract 25 7 x.
+Proof. solve_low_slice. Qed.
+
 Lemma sail_slice_imm12 (x : mword 32) :
   subrange_vec_dec x 31 20 = bv_extract 20 12 x.
 Proof. solve_low_slice. Qed.

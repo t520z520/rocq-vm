@@ -1,5 +1,6 @@
 From Stdlib Require Import List ZArith Lia.
 From stdpp Require Import bitvector.definitions.
+From SailStdpp Require Import Operators_mwords.
 From RocqVM.Base Require Import Types.
 From RocqVM.ISA Require Import Hart.
 From RocqVMProofs.SailEquiv Require Import SailBridge SailRun XRegBridge.
@@ -75,6 +76,24 @@ Lemma sail_get_arch_pc_runs fallback s :
   exists tr, sail_run (with_registers fallback) (Sail.get_arch_pc tt)
     s (sail_pc s) s tr.
 Proof. eexists. econstructor; [reflexivity | constructor]. Qed.
+
+(* The 32-bit success path in [run_hart_active] writes PC + 4 to nextPC.
+   This fragment factors out that register update from fetch and metadata. *)
+Definition sail_prepare_fallthrough32 : ST.M unit :=
+  ST.Defs.bind (Sail.get_arch_pc tt) (fun pc =>
+    ST.Defs.write_reg sail_nextpc_reg (@add_vec_int 64 pc 4)).
+
+Lemma sail_prepare_fallthrough32_exact fallback s :
+  exists tr, sail_run (with_registers fallback) sail_prepare_fallthrough32
+    s tt (put_sail_nextpc s (bv_add_Z (sail_pc s) 4)) tr.
+Proof.
+  assert (Hv : @add_vec_int 64 (sail_pc s) 4 = bv_add_Z (sail_pc s) 4).
+  { change (bv_add (sail_pc s) (Z_to_bv 64 4) = bv_add_Z (sail_pc s) 4).
+    apply bv_eq. rewrite bv_add_unsigned, bv_add_Z_unsigned. reflexivity. }
+  unfold sail_prepare_fallthrough32. destruct (sail_get_arch_pc_runs fallback s) as [tr Hpc].
+  eexists. eapply sail_run_bind; [exact Hpc |].
+  rewrite Hv. econstructor; [reflexivity | constructor].
+Qed.
 
 Lemma sail_tick_pc_runs fallback s :
   exists tr, sail_run (with_registers fallback) (Sail.tick_pc tt)

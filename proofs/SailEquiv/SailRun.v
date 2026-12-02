@@ -87,6 +87,22 @@ Proof.
   econstructor; [eassumption | now apply IHHrun].
 Qed.
 
+(* Lift a computation to a larger state space using agreement on its
+   successful effects only. The larger handler may handle extra effects. *)
+Lemma sail_run_embed {S T A} (small : effect_handler_on S)
+    (large : effect_handler_on T) (embed : S -> T)
+    (agree : forall U oc s v s',
+      small U oc s = Some (v, s') ->
+      large U oc (embed s) = Some (v, embed s'))
+    (m : ST.M A) s v s' tr :
+  sail_run small m s v s' tr -> sail_run large m (embed s) v (embed s') tr.
+Proof.
+  induction 1 as [|U oc k s0 answer s1 r s2 trace Hhandle Hrun IH]; [constructor |].
+  econstructor; [exact (agree _ _ _ _ _ Hhandle) | exact IH].
+Qed.
+
+Definition reject_effects {S} : effect_handler_on S := fun _ _ _ => None.
+
 Definition observe_run {A S Tr O E} (observe : A -> S -> Tr -> option O)
     (run : (A * S * Tr) + E) :=
   match run with inl (r, s, tr) => observe r s tr | inr _ => None end.

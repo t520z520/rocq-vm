@@ -1,6 +1,6 @@
 # Sail-RISC-V Golden-Model Equivalence & Proof Plan
 
-> **Status**: Checked results include concrete `try_step` comparisons for `C.NOP`, a counter-control CSR write, aligned RAM `sw`, and misaligned RAM `lw`. The six `ITYPE` operations have symbolic decoder agreement and a factored proof through execution, PC commit, and counter accounting. That proof starts from a common fetched word and explicit Sail prelude premises, not raw `try_step`. See [results and remaining obligations](sail-equivalence-status.md); full `R_hart` and both general theorems remain open.
+> **Status**: Alongside the concrete witnesses, `opimm_bare_quiescent_macro` compares actual `try_step` plus one tick against the RocqVM macro for the six `ITYPE` operations under an explicit quiescent Bare RAM profile. The remaining Sail run premise is a successful, state-preserving `fetch` returning the common instruction word. The physical-read fragment is checked separately. See [results and remaining obligations](sail-equivalence-status.md); full `R_hart` and both general theorems remain open.
 
 ---
 

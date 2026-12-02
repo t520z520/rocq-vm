@@ -94,6 +94,26 @@ Proof.
   unfold sail_xreg. xreg_cases r; intro H; inversion H; reflexivity.
 Qed.
 
+Lemma sail_xreg_ordinal_range r x :
+  sail_xreg r = Some x -> 20 <= ST.num_of_register_bitvector_64 x <= 50.
+Proof.
+  intro Hx. pose proof (bv_unsigned_in_range 5 r) as Hr.
+  change (0 <= bv_unsigned r < 32) in Hr.
+  assert (bv_unsigned r <> 0) as Hnz.
+  { intro Hz. apply sail_xreg_none in Hz. congruence. }
+  apply sail_xreg_ordinal in Hx. lia.
+Qed.
+
+Lemma sail_xwrite_lookup_other s r v q :
+  (forall x, sail_xreg r = Some x ->
+    ST.register_beq q (ST.R_bitvector_64 x) = false) ->
+  ST.register_lookup q (sail_xwrite s r v) = ST.register_lookup q s.
+Proof.
+  intro H. unfold sail_xwrite.
+  destruct (sail_xreg r) eqn:Hx; [|reflexivity].
+  now apply register_lookup_set_other, H.
+Qed.
+
 Lemma sail_xread_write_same s r v :
   sail_xread (sail_xwrite s r v) r =
   if bool_decide (bv_unsigned r = 0) then Z_to_bv 64 0 else v.

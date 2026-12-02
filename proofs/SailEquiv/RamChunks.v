@@ -1,5 +1,5 @@
 From Stdlib Require Import List ZArith Lia Bool.
-From stdpp Require Import bitvector.definitions.
+From stdpp Require Import base bitvector.definitions.
 From RocqVM.Base Require Import Types BitOps Platform.
 From RocqVM.Bus Require Import Interface RAM.
 From RocqVM.ISA Require Import CSR Hart Sv39 PMP.
@@ -162,27 +162,37 @@ Definition ram_read_txn ram (kind : ReadKind) (chunk : paddr * AccessWidth) : Bu
 Definition addressed_bytes pa bs : list (paddr * byte) :=
   map (fun e => (sb_addr e, sb_byte e)) (sbuf_enqueue_bytes_aux pa bs).
 
-Definition data_read_bytes (t : BusTxn) : list (paddr * byte) :=
+Definition read_bytes_of_kind (kind : ReadKind) (t : BusTxn) : list (paddr * byte) :=
   match t with
-  | (BusLoad pa w RData, BusOk d) => addressed_bytes pa (word_to_le_bytes w d)
+  | (BusLoad pa w k, BusOk d) =>
+    if decide (k = kind) then addressed_bytes pa (word_to_le_bytes w d) else []
   | _ => []
   end.
 
-(* Projection of legal data reads on one unchanged RAM. This says nothing
+Definition data_read_bytes := read_bytes_of_kind RData.
+
+(* Projection of legal reads on one unchanged RAM. This says nothing
    about whether a particular partition passes PMP/PMA or bus-range checks. *)
-Theorem partition_read_bytes ram pa n chunks :
+Theorem partition_read_bytes_of_kind ram kind pa n chunks :
   access_partition pa n chunks ->
-  flat_map data_read_bytes (map (ram_read_txn ram RData) chunks) =
+  flat_map (read_bytes_of_kind kind) (map (ram_read_txn ram kind) chunks) =
     addressed_bytes pa (mem_read_bytes ram pa n).
 Proof.
   induction 1 as [pa|pa w n chunks Hparts IH].
   - reflexivity.
-  - cbn [map flat_map ram_read_txn data_read_bytes].
+  - cbn [map flat_map ram_read_txn read_bytes_of_kind].
+    destruct (decide (kind = kind)); [|contradiction].
     rewrite bytes_word_roundtrip by apply length_mem_read_bytes.
     rewrite IH, mem_read_bytes_append.
     unfold addressed_bytes. rewrite enqueue_aux_append, map_app.
     now rewrite length_mem_read_bytes.
 Qed.
+
+Theorem partition_read_bytes ram pa n chunks :
+  access_partition pa n chunks ->
+  flat_map data_read_bytes (map (ram_read_txn ram RData) chunks) =
+    addressed_bytes pa (mem_read_bytes ram pa n).
+Proof. apply partition_read_bytes_of_kind. Qed.
 
 Local Lemma overlay_empty pa bs : sbuf_overlay_bytes [] pa bs = bs.
 Proof. revert pa. induction bs; intro pa; cbn; congruence. Qed.

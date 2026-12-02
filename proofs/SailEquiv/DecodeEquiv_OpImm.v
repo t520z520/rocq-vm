@@ -33,6 +33,14 @@ Proof.
   apply extract_all.
 Qed.
 
+Lemma encode_opimm_low_two op imm rs rd :
+  bv_extract 0 2 (encode_opimm op imm rs rd) = Z_to_bv 2 3.
+Proof.
+  unfold encode_opimm.
+  low_concat 12%N 20%N. low_concat 5%N 15%N. low_concat 3%N 12%N. low_concat 5%N 7%N.
+  apply bv_eq. reflexivity.
+Qed.
+
 Lemma encode_opimm_rd op imm rs rd :
   bv_extract 7 5 (encode_opimm op imm rs rd) = rd.
 Proof.
