@@ -1,5 +1,7 @@
 # Sail equivalence: checked results and next proof obligations
 
+> **Multi-agent coordination & live work queue:** See [`sail-equivalence-handoff.md`](sail-equivalence-handoff.md) for file-locking rules, proven tactic patterns, and the `READY`/`CLAIMED` task board.
+
 The [proof plan](sail-equivalence-plan.md) compares instruction-boundary
 macro-steps. The checked examples now run the real Sail `try_step` and
 exercise both macro-step definitions. Both `C.NOP` and
@@ -66,7 +68,24 @@ From RocqVMProofs.SailEquiv Require Import DecodedBaseALU BareMemMacro
 From RocqVMProofs.SailEquiv Require Import DecodeEquiv_OpW RegALUWComposition
   ShiftImmComposition UpperBranchComposition JumpComposition CsrExecCore
   CsrComposition CsrBodyMcountinhibit CsrDecodeMcountinhibit CsrMacroMcountinhibit
-  MemComposition MemFetchComposition.
+  CsrRegMcountinhibit MemComposition MemFetchComposition MemMisaligned BareRamRefinement
+  MacroSchedule JumpAlignment HalfwordJumpComposition HalfwordJumpCompositionJalr
+  HalfwordBranchComposition IrqEquivSelect IrqEquivTimer IrqEquivTimerDispatch
+  IrqEquivTimerProfile IrqEquivActive IrqEquivTryStep IrqEquivTrapBoundary
+  IrqEquivMtiComposition
+  MulEquiv_Op MulEquiv_Macro
+  MulEquiv_Decode MulEquiv_Div MulEquiv_DivW MulEquiv_DivMacro MulEquiv_Active
+  Sv39Equiv Sv39EquivValidity Sv39EquivSuperpage PmpEquiv PmpEquivTor
+  TrapEquivEntry WfiEquiv WfiEquivWake
+  RvcDecode RvcFetch RvcComposition RvcFullComposition RvcAddiComposition RvcAddiFullComposition
+  RvcFetchPhysical2 RvcHalfwordComposition RvcFetchBaseHalfwordPC RvcBaseHalfwordComposition
+  RvcBaseHalfwordFamilies RvcJumpHalfwordPC RvcMemHalfwordPC
+  MachineRegisterEquiv PmpEquivTorDeny PmpEquivTorComplete PmpEquivTorIndexed
+  Sv39EquivAddress Sv39EquivPtw TrapEquivRegisters TrapEquivProjection TrapEquivMtiRun
+  HartStateEquiv CsrEquiv_PlainRw
+  FloatEquiv_Freg FloatEquiv_Dirty FloatEquiv_Rel FloatEquiv_Op FloatEquiv_Unary FloatEquiv_MinMax
+  MulEquiv_DecodeFull MulEquiv_FullComposition
+  AmoEquiv_Op AmoEquivRam AmoEquivEffects StepEquiv.
 Print Assumptions hart_step_halfword_fetch.
 Print Assumptions hart_seq_macro_step_sound.
 Print Assumptions ram_store_and_drains_same_memory.
@@ -108,10 +127,61 @@ Print Assumptions doCSR_csrrw_x0_mcountinhibit_exact.
 Print Assumptions csrrwi_x0_mcountinhibit_macro_from_matching_fetch.
 Print Assumptions csrrwi_x0_mcountinhibit_bare_quiescent_macro.
 Print Assumptions csrrwi_x0_mcountinhibit_bare_quiescent_4.
+Print Assumptions sail_decode_csrrw_mcountinhibit_reg.
+Print Assumptions csrrw_x0_mcountinhibit_bare_quiescent_macro.
 Print Assumptions load_bare_quiescent_macro.
 Print Assumptions store_bare_quiescent_macro.
 Print Assumptions load_bare_quiescent_macro_full.
 Print Assumptions store_bare_quiescent_macro_full.
+Print Assumptions mem_misaligned_w2_odd_reads_match_hart.
+Print Assumptions bare_ram_store_realizes_sail.
+Print Assumptions bare_ram_load_realizes_sail.
+Print Assumptions realize_sail_schedule.
+Print Assumptions sail_halfword_jump_runs.
+Print Assumptions jump_bare_quiescent_macro_full_jal_halfword.
+Print Assumptions jump_bare_quiescent_macro_full_jalr_halfword.
+Print Assumptions branch_bare_quiescent_macro_full_halfword.
+Print Assumptions select_pending_interrupt_matches_sail_dispatch_mti.
+Print Assumptions update_mip_timer_matches_vm_selection.
+Print Assumptions update_mip_timer_dispatch_runs.
+Print Assumptions update_mip_timer_dispatch_profile.
+Print Assumptions update_mip_timer_active_mti_short_circuit.
+Print Assumptions hart_seq_macro_step_mti_empty.
+Print Assumptions sampled_run_hart_active_mti_short_circuit.
+Print Assumptions sail_macro_machine_interrupt_from_inner.
+Print Assumptions paired_mti_macro_from_inner.
+Print Assumptions sail_fetch_halfword_bare_machine_physical.
+Print Assumptions c_addi_bare_quiescent_macro_full_halfword.
+Print Assumptions sail_fetch_base_halfword_bare_machine_physical.
+Print Assumptions addi_bare_quiescent_macro_halfword.
+Print Assumptions base_alu_bare_quiescent_macro_halfword_encoded.
+Print Assumptions jump_bare_quiescent_macro_full_jalr_halfword_pc2.
+Print Assumptions branch_bare_quiescent_macro_full_halfword_pc2.
+Print Assumptions sail_pmpCheck_tor0_partial_high_runs.
+Print Assumptions eval_mulop_agreement.
+Print Assumptions decoded_mul_hart_and_sail.
+Print Assumptions vm_decode_mul.
+Print Assumptions eval_sail_div_agreement.
+Print Assumptions eval_sail_rem_agreement.
+Print Assumptions sail_amo_stored_aw4_low.
+Print Assumptions sail_amo_return_agrees.
+Print Assumptions decoded_div_hart_and_sail.
+Print Assumptions mul_macro_from_matching_fetch.
+Print Assumptions Sv39Equiv.pte_leaf_eq.
+Print Assumptions Sv39EquivValidity.sail_invalid_profile_core_eq.
+Print Assumptions pmp_all_off_agrees.
+Print Assumptions pmp_check_tor0_sail_unlocked.
+Print Assumptions sail_legalize_xepc_agrees.
+Print Assumptions wfi_no_pending_pc_disagrees.
+Print Assumptions sail_run_hart_waiting_forced_supervisor_tw.
+Print Assumptions sail_decode_c_addi_runs.
+Print Assumptions sail_fetch_decode_c_nop_bare_machine.
+Print Assumptions c_nop_macro_from_bare_fetch.
+Print Assumptions c_nop_bare_quiescent_macro_full.
+Print Assumptions sail_run_hart_active_c_addi.
+Print Assumptions c_addi_bare_quiescent_macro_full.
+Print Assumptions machine_csrs_sail_setup.
+Print Assumptions related_misa_c.
 Print Assumptions SailFloatOps.
 ```
 
@@ -137,6 +207,15 @@ does it mean a theorem specialized to `SailFloatOps` has no axioms.
 | `SeqMacro.v` | `hart_seq_macro_step` pairs one architectural action and its FIFO drains with accepted bus transitions. `hart_seq_macro_step_sound` embeds it into the paired hart/bus closure and proves that the ending buffer is empty. TLB/cache invariants and instruction-outcome matching are separate obligations. |
 | `FetchWidth.v` | On every `hart_step`, including fault and background rules, all `BusLoad` requests of kind `RFetch` have width `W2`. Translation uses its own `RPTW` kind. |
 | `FetchWitness.v` | `c_nop_macro_boundary_agreement` uses the same RAM image at `0x80000000`. The handwritten side takes the 2-byte fetch; Sail takes the 4-byte fetch, retires `C.NOP`, then ticks. Both end with `PC = 0x80000002`, `mcycle = minstret = 1`, and unchanged RAM. The standalone width mismatch remains checked. |
+| `RvcDecode.v`, `RvcFetch.v` | With `misa.C` set, symbolic `C.NOP` and `C.ADDI` proofs execute the actual effectful Sail fetch, compressed decode, and instruction body under the stated Bare aligned profile. Decode results need the stated instruction-field facts. |
+| `RvcComposition.v`, `RvcFullComposition.v` | Executes actual `F_RVC` `run_hart_active`, `try_step` and tick for canonical `0x0001` C.NOP over symbolic states. The full macro derives the Sail fetch and the handwritten W2 fetch from RAM, and constructs the quiescent interrupt and setup runs. It checks PC advance by two, GPR/counter/RAM agreement and the projected bus reads. |
+| `RvcAddiComposition.v`, `RvcAddiFullComposition.v` | Symbolic C.ADDI (nonzero `rd`) executes the actual Sail active step, including decoding, `ExecuteAs` re-dispatch and the GPR result. The full macro derives both RAM fetches and the quiescent setup, then relates PC, GPRs, counters, unchanged RAM and `mtime + 1`. The supported fetch here still starts from a 4-byte-aligned PC. |
+| `RvcFetchHalfwordPC.v`, `RvcFetchPhysical2.v` | The generated non-wide fetch at PC `2 mod 4` returns `F_RVC` via the actual `misa.C` check and 2-byte path. The physical `fetch_bytes` run is derived from the Bare, PMA-executable, PMP-off and range premises; the sequence also composes with canonical C.NOP decoding. |
+| `RvcHalfwordComposition.v` | Full canonical C.NOP and symbolic nonzero-`rd` C.ADDI macros at PC `2 mod 4`, deriving both W2 fetches, actual compressed decode, and the quiescent setup. The result relates PC/GPRs/counters/RAM and the Sail clock tick. |
+| `RvcFetchBaseHalfwordPC.v`, `RvcBaseHalfwordComposition.v` | A noncompressed 32-bit instruction at PC `2 mod 4` takes two W2 reads in the actual Sail fetch and yields the same packed `ram_word32` as RocqVM. The theorem requires a non-wrapping second address and independent width-2 protection/range premises for both halves. A generic matching-decode base ALU macro and the full ADDI instance use this fetch. |
+| `RvcBaseHalfwordFamilies.v` | A single encoding classifier proves both decoders and non-compression for all six `BaseALU` families. The full halfword-PC macro derives these facts from the instruction in RAM, without caller-supplied decoder premises. |
+| `RvcJumpHalfwordPC.v` | Full JAL, JALR and base conditional branch macros from PC `2 mod 4` and halfword-aligned targets. The two W2 fetches derive decode inputs; JAL and branch target alignment follows from the encoded displacement, and JALR clears its low bit. `misa.C` is required for the non-wide fetch. |
+| `RvcMemHalfwordPC.v` | Full aligned load and store macros from PC `2 mod 4` under `misa.C` using two W2 fetches. |
 | `StoreBuffer.v` | A successful RAM store chunk with a nonempty payload enqueues bytes even when starting with an empty buffer; the chunk's bus trace is only its translation trace. `drain_buffer` constructs a sequence of actual `Step_SbufDrain` transitions that empties the buffer and emits `W1` writes in FIFO order. It does not assert that a bus slave accepts them. |
 | `RamDrain.v` | For an in-range, non-wrapping RAM access, writing the original word and draining the associated little-endian bytes give exactly the same RAM byte map. `ram_store_and_drains_same_memory` validates both traces against `ram_bus_step`; it does not assert MMIO, reservation-snooping, or concurrency equivalence. |
 | `RamWriteAdapter.v` | The effect handler accepts only in-range, untagged `Write_plain` data stores of 1, 2, 4, or 8 bytes. `sail_run_ram_writes` proves the RAM map changes exactly by folding the projected writes in trace order, assuming the fallback does not modify RAM. `sail_ram_writes_refine_to_byte_drains` realizes the projected wide writes and their byte-drain expansion via `ram_bus_step`, with the same final map for a non-wrapping RAM region. |
@@ -145,15 +224,53 @@ does it mean a theorem specialized to `SailFloatOps` has no axioms.
 | `RamReadAdapter.v`, `LoadWitness.v` | The typed adapter validates plain untagged fetch/data reads and proves their projected requests and responses are a valid, RAM-preserving `ram_bus_step` trace. A trace with no register writes frames the whole paired state; a read-only trace also transports across an override of a register it never reads. `lw_macro_boundary_agreement` uses a misaligned signed `lw` at `0x80000011`: Sail reads `1+1+1+1` bytes and Hart reads `1+2+1`. The ordered addressed bytes, register result `0xffffffff89abcdef`, PC, counters, and final RAM all agree. |
 | `MemComposition.v` | Symbolic natural-alignment integer load and store macros for all legal 1/2/4/8-byte variants under the quiescent Bare RAM profile with `mseccfg.PMM = 00`. They take a framed Sail base fetch as a premise, compose actual `try_step` plus tick with Hart retirement (and FIFO drains for stores), and relate PC, GPRs, counters, RAM, and Sail `mtime + 1`. Loads validate the projected Sail RAM reads; stores relate the Sail wide write to the handwritten byte drains by final RAM equality, not by trace equality. |
 | `MemFetchComposition.v` | `load_bare_quiescent_macro_full` and `store_bare_quiescent_macro_full` derive the Sail fetch from `sail_bare_fetch_profile` and a 4-byte-aligned in-range instruction word, without changing the data-access restrictions or the macro observations. |
+| `MemMisaligned.v` | Symbolic split agreement for an odd-address halfword under the `CanSplit` profile. A successful two-byte Sail `read_ram` sequence projects the same addressed bytes as the handwritten W1+W1 chunks. The generated checked-read loop and full misaligned macro are not yet composed. |
+| `MemMisalignedChecked.v` | Proves the two per-byte check/read/update stages for an odd-address halfword, using actual Sail PMP, MMIO-gate and read subprograms. This does not yet identify their composition with the entire generated `checked_mem_read` loop. |
+| `BareRamRefinement.v` | Lifts a matched macro witness to every successful Sail outcome under the same handler and clock policy, via run determinism and the Hart macro soundness theorem. For aligned Bare loads and stores, `bare_ram_load_realizes_sail` and `bare_ram_store_realizes_sail` construct actual paired Hart/bus steps for every such Sail run, with an empty ending buffer and matched observations and final RAM. These are local inclusion results, not a proof over arbitrary instructions or schedules. |
+| `MacroSchedule.v` | Given a matching-macro theorem that preserves a chosen relation, `realize_sail_schedule` lifts it to every boundary of a finite Sail schedule, retaining the actual Hart/bus chunks and observation at each boundary. External interrupts, time and the tick policy may vary between scheduled steps. The matching-macro hypothesis is still needed; this is not a full instruction-set inclusion result. |
 | `XRegBridge.v`, `PCBridge.v` | `R_xregs` relates all 32 architecturally visible GPRs. The bridge verifies generated `rX_bits` and `wX_bits`, including discarded writes to x0, and proves `tick_pc` commits `nextPC` without affecting GPRs. `R_pc` is the architectural PC relation; it does not identify `nextPC` with PC in all intermediate states. |
 | `ExecEquiv_OpImm.v`, `ExecEquiv_Op.v`, `ExecEquiv_ShiftImm.v`, `DecodedBaseALU.v` | Symbolic base integer ALU proofs for ITYPE, RTYPE, RTYPEW, immediate shifts, and ADDIW, over arbitrary source/destination indices and operands. `decoded_base_alu_hart_and_sail` pairs an actual Hart macro-step with Sail `execute` plus `tick_pc` and preserves `R_pc` and `R_xregs`. The fetched instruction/AST and initial Sail `nextPC` are premises. |
+| `MulEquiv_Op.v`, `MulEquiv_Macro.v` | Symbolic evaluator and actual instruction-body agreement for MUL, MULH, MULHSU, MULHU, and MULW, over arbitrary operands and register indices. With decoded instructions and a prepared Sail `nextPC`, the Hart macro matches Sail `execute` plus PC commit. Decoder equivalence and the `try_step`/clock macro are separate. |
+| `MulEquiv_Decode.v` | Symbolic register fields, RocqVM decode, and the Sail encoder body for the four 64-bit MUL shapes. The full Sail `ext_decode` (including runtime extension gating) is still open. |
+| `MulEquiv_Active.v` | Given real matching fetch and effectful Sail decode runs, pairs the MUL/MULW macro with actual Sail `run_hart_active`, `try_step` and tick. One MUL encoding has a checked fuel-bounded Sail decode fixture; a general symbolic decode theorem remains open. |
+| `MulEquiv_DecodeRun.v` | An actual state-preserving decode proof for `mul x3, x1, x2` at a fixed `misa` value and arbitrary remaining register state, plus a checked Bare RAM `try_step` macro fixture for that encoding. Symbolic register-index decoding remains open. |
+| `AmoEquiv_Op.v` | For the nine shared Zaamo operations, the stored-value expression from Sail `execute_AMO` agrees with `eval_amo` for both 32- and 64-bit widths; the old-value GPR return has the same sign extension. This is value-level agreement, not a run of `execute_AMO`, an atomic-trace result, or a proof for CAS/LR/SC. |
+| `AmoEquivRam.v`, `AmoEquivEffects.v` | On sequential RAM, `BusAMO` (W4/W8) agrees with Sail read-modify-write and fault characterization, and `AmoEquivEffects.v` adapts actual `sail_mem_read`/`sail_mem_write` effects under an explicit AMO envelope (without claiming concurrent atomicity or general reservation sets). |
+| `MulEquiv_Div.v`, `MulEquiv_DivW.v`, `MulEquiv_DivMacro.v` | Symbolic arithmetic and actual Sail execution-body agreement for all 64-bit and word division/remainder forms, including zero divisors, signed overflow, and 32-bit result sign extension. With matched decoded instructions and a prepared Sail `nextPC`, the Hart macro matches Sail execute and PC commit. Decode and `try_step`/clock composition are separate. |
+| `Sv39Equiv.v` | Relates all eight PTE flags, PPN, all `satp` fields, reserved upper bits and the leaf classification on valid shapes to actual Sail accessors. `pte_is_valid_shape` alone is not Sail's full validity predicate: the handwritten walk rejects non-leaf A/D/U bits separately. This is a field and classification result, not page-walk equivalence. |
+| `Sv39EquivValidity.v` | Combines shape and the separate non-leaf A/D/U rejection into a pure validity predicate and proves agreement with the Sail profile's pure check after extension gates. Unsupported upper RSW bits 60:59 are rejected; standard software bits 9:8 remain accepted. The actual generated `pte_is_invalid` run and page walk are separate. |
+| `Sv39EquivValidityRun.v` | Checks the extension-word partition and the pure decision tree of the current profile, as well as `menvcfg` gate subprograms. The full generated `pte_is_invalid` run is still a premise, not derived. |
+| `Sv39EquivSuperpage.v` | The generated leaf PPN alignment test agrees with `pte_superpage_aligned` for 1 GiB, 2 MiB and 4 KiB pages (18, 9 and zero low PPN bits respectively). This checks alignment, not page-walk execution or final address assembly. |
+| `Sv39EquivAddress.v` | For 1 GiB, 2 MiB, and 4 KiB pages, `Sail.tlb_get_ppn` plus offset concatenation equals `pte_compose_paddr`. |
+| `Sv39EquivPtw.v` | Proves the full `sail_run` of `Sail.pte_is_invalid` under `with_registers reject_effects` for the Sv39 profile, and classifies PTW step outcomes and next-table PPNs against `Sv39.sv39_ptw`. |
+| `PmpEquiv.v` | Actual generated `pmpCheck` matches the handwritten all-OFF table decision for arbitrary width and ordinary privilege/access kind: M-mode bypasses; S/U deny with the corresponding access fault. The theorem relates separately all-OFF tables, not yet active entries. |
+| `PmpEquivTor.v` | Relates a non-empty unlocked TOR entry at index 0 and OFF neighbors to Sail's table state. The handwritten decision agrees with the actual Sail range/overlap and permission functions over arbitrary addresses and widths. The generated full-table Sail run with this active entry is separate. |
+| `PmpEquivTorRun.v`, `PmpEquivTorDeny.v` | Runs the actual generated PMP loop for the one-active-entry TOR profile: whole-fit permitted access succeeds, partial overlap faults, and whole-fit S/U access with false permission bits faults. The no-match suffix and M-mode unlocked bypass are separate. |
+| `PmpEquivTorComplete.v`, `PmpEquivTorIndexed.v` | Full `pmpCheck` run and iff equivalence with `pmp_check` for entry 0 TOR (including no-match and M unlocked bypass), and for entry 0 OFF (non-zero `pmpaddr0`) + entry 1 TOR. |
 | `ExecEquiv_Upper.v`, `ExecEquiv_Branch.v` | Symbolic LUI/AUIPC bodies and all six base branch predicates. Taken branches are proved through `jump_to` and PC commit for 4-byte-aligned targets; the not-taken path preserves the pre-installed fall-through PC. Two-byte target alignment with the `Ext_Zca` check and trap paths are not covered. |
+| `JumpAlignment.v`, `HalfwordJumpComposition*.v`, `HalfwordBranchComposition.v` | With `misa.C` set in this Sail export, the actual `currentlyEnabled Ext_Zca` read is state-preserving and `jump_to` succeeds on every halfword-aligned target. The full JAL, JALR, and six conditional branch macros use this path and derive target alignment from the encoded displacement plus aligned PC or from the JALR target mask. A branch that falls through needs no `misa.C` assumption. The instruction fetch still requires a 4-byte-aligned PC; the disabled-C trap path is separate. |
 | `Bitfield.v`, `DecodeEquiv_OpImm.v`, `DecodeEquiv_Op.v` | Reusable concatenation/slice lemmas. Both decoders agree symbolically for the six ITYPE and ten RTYPE operations, and Sail's forward encoder gives the same word. ORI can overlap Zicbop, and ADD can overlap NTL. Matching hint encodings are shown to decode safely and fall through with those extensions disabled. |
 | `ClockBridge.v` | Symbolic interpretation of the generated retirement gate, its pre-execution latch write, and complete `tick_clock`, including unconditional `mtime + 1`. The factored active-hart counter epilogue plus clock preserves PC and GPRs. The CSR counter corollary assumes the pre-write IR / explicit-write suppression latch relation and disabled privilege filtering, then proves agreement with `retire_csr_to` on both counters. It does not derive the latch relation from an arbitrary CSR body. |
 | `CounterCsrWrite.v` | `sail_counter_csr_write_and_account_agrees` uses actual Sail `write_CSR` dispatch and matching handwritten machine-mode `csr_write` for `0x320` and `0xB02`. It verifies pre-write IR sampling, the configured `mcountinhibit` mask, suppression on a `minstret` write, and cycle accounting from post-write CY, for arbitrary values and initially related counters/inhibit. CSR instruction access checks, destination register, and PC effects are outside this theorem. |
 | `SailPostlude.v` | `sail_check_active_retirement_exact` verifies the successful-retirement active-state and instruction-count-trigger check for this Sdtrig-disabled export. `sail_postlude_dispatch_exact` executes event dispatch, event-index clearing, and trigger updates with `written_trigger_index = None`; the only register change is clearing `written_event_index`. `sail_counter_dispatch_suffix_agrees` composes that postlude between retirement accounting and the external clock tick. |
 | `TryStepSuccess.v` | `sail_try_step_success_from_active` constructs a run of the actual generated `try_step`, including retirement sampling, active-state assertions, PC commit, and event/trigger housekeeping. It takes actual `update_mip` and successful `run_hart_active` runs as premises and returns `false` (not waiting). `sail_macro_retired_boundary_from_active` adds one external clock tick and relates PC, GPRs, `mcycle`, and `minstret` from related execution-body outputs. The Sail handler threads an arbitrary bus state; the boundary corollary restricts the two assumed runs to leave it unchanged. |
 | `SailIrqUpdate.v` | Actual `update_mip` runs with unchanged register lookups when MIP and both software sources are clear, the machine timer has not expired, and STCE is off. Actual `dispatchInterrupt` short-circuits on `mie = 0`. Configured `prevent_reentrance` returns `false` without reading state. This is not a general pending-interrupt or delegation proof. |
+| `IrqEquivSelect.v` | With M-mode interrupts enabled, a related pending word, and no higher-priority MEI/MSI or delegation in the stated profile, the handwritten selector and actual Sail `dispatchInterrupt` both select the machine timer interrupt. The Sail run preserves state. The proof does not yet derive the pending word from the platform or compare trap entry. |
+| `IrqEquivTimer.v`, `IrqEquivTimerDispatch.v`, `IrqEquivTimerProfile.v` | Under the expired CLINT timer profile, the actual Sail timer update and `read_mip` materialize MTI and the actual dispatcher returns a machine timer interrupt. The proof derives the relevant priority bits rather than requiring pending-word equality. The full profile discharges the input read runs, including the actual `misa.S` check, and pairs Sail selection with the related RocqVM timer pin/MTI selection. The full active-step and trap entry remain separate. |
+| `IrqEquivActive.v`, `IrqEquivTryStep.v` | A real Sail active step short-circuits to `Step_Pending_Interrupt` before fetching when the timer profile selects MTI, including on the retirement-sampled state used by `try_step`. On the handwritten side a selected MTI at an empty-buffer boundary constructs the macro with no bus transactions. |
+| `IrqEquivTrapBoundary.v` | A real run of `trap_handler_inner` now suffices for the machine-interrupt path through `handle_interrupt`, `try_step` and one clock tick with the stated active/trigger premises. The shell commits the handler's destination PC, leaves the handler's `minstret` unchanged, and advances its `mtime` by one. Relating the inner-handler effects to the handwritten trap remains open. |
+| `IrqEquivMtiComposition.v` | Combines the related, expired-timer profile with both actual macros and related final PC. `paired_mti_macro_from_inner` takes the inner Sail trap-handler run as a premise; `paired_mti_macro` discharges it via `TrapEquivMtiRun` and proves post-trap `mcause`, `mtval`, `cur_privilege`, `mstatus.MPIE/MIE/MPP`, and `mepc` (when `legalize_epc` is a no-op). |
+| `TrapEquivEntry.v` | Agrees on machine trap vector and `mcause` for MTI and illegal instruction, including direct/vectored `mtvec`, actual Sail `mtvec` reading, and symbolic agreement on EPC legalization. The full Sail trap-entry register writes and counter schedule are separate. |
+| `TrapEquivRegisters.v` | Checks the extracted machine MTI register-write fragment and the actual generated `track_trap` run. It does not derive a run of the whole trap handler or match the final CSR values. |
+| `TrapEquivProjection.v` | Projects `mcause`, `mstatus` (`MPIE`/`MIE`/`MPP`), `mepc`, `mtval`, and `cur_privilege` from the MTI write fragment and relates them to `take_trap` (noting Sail writes `mepc = pc` and `MPV`/`GVA`, while RocqVM writes `legalize_epc pc` and does not write `MPV`/`GVA`). |
+| `TrapEquivMtiRun.v` | Proves the full `sail_run` of `Sail.trap_handler_inner ST.Machine (ST.Interrupt ST.I_M_Timer) pc` under `with_registers reject_effects`, equates its post-state to `trap_machine_post_state`, and derives the `TrapEquivProjection` and frame lemmas. |
+| `WfiEquiv.v`, `WfiEquivWake.v` | Checked WFI entry and wake primitives and wake-gate correspondence given a related pending read. Sail leaves PC on WFI during wait and commits on wake; the handwritten model advances at entry. For S-mode `TW=1`, Sail's forced exit checks TW, while the handwritten model faults immediately. A phase-aware PC bridge reaches agreement at the post-wake commit; a unified counter/trap schedule is still open. |
+| `MachineRegisterEquiv.v` | Defines a typed privilege and machine CSR slice for trap/interrupt composition, preserved by quiescent IRQ update, retirement sampling, and installing Sail `nextPC`. It relates runtime `misa.C` and `mstatus.MIE/TW` to RocqVM bits. Synthesized pending values are deliberately not identified with a raw stored CSR; this is not full `R_hart`. |
+| `HartStateEquiv.v` | Defines full `R_hart` combining `R_pc`, `R_xregs`, `R_privilege`, `R_machine_csrs`, `R_counters`, `R_counter_inhibit`, supervisor CSRs, remaining machine CSRs, `R_fregs`/`R_fcsr`, all 16 PMP entries, WFI `R_wait`, and clean boundary invariants, with projection lemmas. |
+| `FloatEquiv_Freg.v`, `FloatEquiv_Dirty.v`, `FloatEquiv_Rel.v`, `FloatEquiv_Op.v`, `FloatEquiv_Unary.v`, `FloatEquiv_MinMax.v` | Proves instruction-body equivalence for RV64F/D binary arithmetic (`FADD`/`FSUB`/`FMUL`/`FDIV`), square-root (`FSQRT.S`/`FSQRT.D`), and `FMIN`/`FMAX` (`S`/`D`, with explicit `Heval` premise where `Sail.fle_{S,D}` vs `riscv_f{32,64}Lt_quiet` differ) between `Sail.execute` and `Hart.v` with `SailFloatOps`, including `dirty_fd_context`, `accrue_fflags`, and the `fflags` bit-slice equivalence `R_fcsr_accrue_bridge_holds`. |
+| `CsrEquiv_PlainRw.v` | Proves `read_CSR`, `write_CSR`, and factored `doCSR` (`CSRRW`/`CSRRS`/`CSRRC`) for `mscratch` (`0x340`) in machine mode under `with_registers reject_effects`, preserving `R_machine_extra_csrs` and `R_xregs`. |
+| `MulEquiv_DecodeFull.v`, `MulEquiv_FullComposition.v` | Proves symbolic `Sail.ext_decode` and `decode32` for all 13 RV64M instructions (`MUL`/`MULH`/`MULHSU`/`MULHU`/`DIV`/`DIVU`/`REM`/`REMU`/`MULW`/`DIVW`/`DIVUW`/`REMW`/`REMUW`) for arbitrary `rs1`, `rs2`, `rd` and `misa.M = 1`, and composes `mul_bare_quiescent_macro_full`, `mulw_bare_quiescent_macro_full`, `mul_bare_step`, and `mulw_bare_step` from `R_bare_boundary`. |
+| `StepEquiv.v` | Defines `R_bare_core`, `R_bare_boundary`, and `R_bare_mti_boundary` on top of `R_hart`, bridging to `opimm`/`op`/`opw`/`shiftimm`/`shiftimm32`/`addiw`/`upper`/`branch`/`jal`/`jalr`/`load`/`store`/`mti` (`*_bare_step`). |
 | `SailFetchBridge.v` | Actual `fetch_bytes` at the aligned executable RAM fixture address succeeds for arbitrary RAM, returns the Sail-assembled word, emits a single validated width-4 fetch, and leaves state and RAM unchanged. This physical-read theorem alone does not establish the control, translation, or width/classification gates in `Sail.fetch`. |
 | `OpImmComposition.v` | `opimm_after_fetch_agrees` proves the fall-through PC and retirement latch from an initial PC/GPR/counter/inhibit relation with both privilege filters clear. `opimm_bare_ram_after_fetch_agrees` constructs the handwritten fetch and bus witnesses from a Bare RAM image. `opimm_with_framed_fetch_agrees` inserts a supplied Sail fetch run with unchanged registers and RAM, and validates the whole projected Sail RAM read trace. Separately, `opimm_word_dispatch_suffix_agrees` composes actual Sail event dispatch and the disabled-trigger update with decoded execution and counter accounting. These factored ITYPE programs are not themselves a proof of `run_hart_active`. |
 | `ActiveOpImm.v` | `base_alu_macro_from_matching_fetch` works for the proved decoded base ALU family on the actual active-step and `try_step` dispatcher, given matching fetched/decoded instructions, no-interrupt/reentrance runs, and the explicit state premises. `base_alu_bare_quiescent_macro` discharges the interrupt runs and constructs the Hart fetch from the RAM image. `opimm_bare_quiescent_macro` supplies the two ITYPE decoders. Callers still supply the Sail fetch. `R_opimm_initial` is a partial relation, not the general `R_hart`. |
@@ -163,6 +280,7 @@ does it mean a theorem specialized to `SailFloatOps` has no axioms.
 | `CsrComposition.v`, `CsrExecCore.v` | Handwritten CSR register/immediate decode and retirement, plus an axiom-free Sail decode certificate for `csrrwi x0, mcountinhibit, 4` (`0x32025073`). The shared `sail_csr_macro_from_execution` composes real Sail `run_hart_active`, `try_step`, and a clock tick for both forms given the relevant decode/execution and body/boundary premises. General Sail CSR decode and `doCSR` correspondence remain open. |
 | `CsrBodyMcountinhibit.v` | For machine-mode CSRRW/CSRRWI with `rd = x0` and CSR `0x320`, proves the actual Sail `doCSR` body and its `execute` wrappers. This covers the access check and write-only path, matches the handwritten `csr_write` on counters and inhibit bits, and preserves GPRs, PC, and the sampled retirement latch. It is an instruction-body result, not a fetch-to-tick theorem; the body proof depends on Sail's existing `get_16_random_bits` axiom. |
 | `CsrDecodeMcountinhibit.v`, `CsrMacroMcountinhibit.v` | A certified finite check proves Sail decoding for all 32 immediates of `csrrwi x0, mcountinhibit, imm`, without axioms. The Bare quiescent macro derives both fetches and decodes, interrupt runs, and retirement sampling, then composes RocqVM `Step_CSR` with Sail `try_step` plus tick. It validates the projected Sail RAM reads and relates PC, GPRs, counters, unchanged RAM, and Sail `mtime + 1`. The result applies to all immediates and all initial states satisfying the profile. |
+| `CsrRegMcountinhibit.v` | The analogous Bare machine-mode `csrrw x0, mcountinhibit, rs1` macro, with symbolic source register and value. The finite decode check covers all 32 choices of `rs1`; the macro derives both fetches and decodes and proves the architectural observations and legal projected Sail RAM reads. |
  | `CounterWitness.v` | `inhibit_write_macro_agreement` witnesses both sides executing `csrrwi x0, mcountinhibit, 4` from matching PC and counter values, on the same initial RAM. After updating `Step_CSR` (`retire_csr_to`) in `src/ISA/Hart.v` and `src/Exec/Runner.v` to sample pre-write `mcountinhibit.IR` and suppress `minstret` auto-increment when writing `0xB02`, both sides end with `PC = 0x80000004`, `mcycle = 1`, `minstret = 1`, and unchanged RAM. |
 
 `fetch_state` is an explicit test fixture, **not** the result of Sail

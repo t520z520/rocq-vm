@@ -4,7 +4,8 @@ From SailStdpp Require Import Values Operators_mwords.
 From RocqVM.Base Require Import Types BitOps Platform.
 From RocqVM.Bus Require Import Interface RAM.
 From RocqVM.ISA Require Import CSR PMP Sv39 Hart Decode.
-From RocqVMProofs.SailEquiv Require Import SailBridge SailRun RamWriteAdapter RamReadAdapter FetchWitness BareFetch.
+From RocqVMProofs.SailEquiv Require Import SailBridge SailRun RamWriteAdapter RamReadAdapter
+  FetchWitness BareFetch PCBridge SailFetchControl.
 
 Import ListNotations.
 Open Scope Z_scope.
@@ -139,3 +140,29 @@ Proof. vm_compute. reflexivity. Qed.
 Lemma sf_entry_aligned :
   Sail.is_aligned_vaddr (ST.Virtaddr (@to_sail_word 64 entry)) 4 = true.
 Proof. vm_compute. reflexivity. Qed.
+
+(* The fixture PC is the Sail word for the executable base. *)
+Lemma sf_sail_pc_fixture : sail_pc fetch_state = @to_sail_word 64 entry.
+Proof. vm_compute. reflexivity. Qed.
+
+(* Actual [Sail.fetch] F_Base control at the fixture, via the checked
+   [SailFetchControl.sail_fetch_aligned_base_from_bytes] wrapper around the
+   real Ziccif path.  The remaining fetch-control premise is the exact Sail
+   [isRVC] result for the assembled word. *)
+Theorem sail_fetch_base_from_physical (ram : RamState)
+    (Hbase : Sail.isRVC
+      (@subrange_vec_dec 32 (sf_sail_word ram entry) 15 0) = ST.returnM false) :
+  exists tr,
+    sail_run (registers_and_ram_reads 0x80000000 0x1000)
+      (Sail.fetch tt) (fetch_state, ram)
+      (ST.F_Base (sf_sail_word ram entry)) (fetch_state, ram) tr.
+Proof.
+  destruct (sail_fetch_bytes_framed ram) as (trb & Hread & _).
+  apply (sail_fetch_aligned_base_from_bytes 0x80000000 0x1000
+    fetch_state fetch_state ram (sf_sail_word ram entry) trb).
+  - rewrite sf_sail_pc_fixture. apply sf_entry_bit0.
+  - rewrite sf_sail_pc_fixture. apply sf_entry_bit1.
+  - rewrite sf_sail_pc_fixture. apply sf_entry_aligned.
+  - exact Hbase.
+  - exact Hread.
+Qed.

@@ -1,6 +1,6 @@
 # Sail-RISC-V Golden-Model Equivalence & Proof Plan
 
-> **Status**: Alongside the concrete witnesses, `opimm_bare_quiescent_macro` compares actual `try_step` plus one tick against the RocqVM macro for the six `ITYPE` operations under an explicit quiescent Bare RAM profile. The remaining Sail run premise is a successful, state-preserving `fetch` returning the common instruction word. The physical-read fragment is checked separately. See [results and remaining obligations](sail-equivalence-status.md); full `R_hart` and both general theorems remain open.
+> **Status**: See [`sail-equivalence-handoff.md`](sail-equivalence-handoff.md) for the live multi-agent work queue and current snapshot (~60%–65%), and [`sail-equivalence-status.md`](sail-equivalence-status.md) for the full checked module inventory. Full `R_hart` (`HartStateEquiv.v`) and initial Bare `StepEquiv.v` assembly now exist; general `R_hart` preservation and both top-level theorems remain open.
 
 ---
 
@@ -100,10 +100,25 @@ branch, and jump families have separate full macros. The register and immediate
 CSR forms share a dispatcher composition, but generic Sail CSR decode and
 the general `doCSR`/handwritten CSR semantics bridge remain separate
 obligations. The write-only machine-mode `mcountinhibit` body is now
-proved for `CSRRW` and `CSRRWI` with `rd = x0`. The immediate form also
-composes from fetch through the clock tick in the Bare quiescent profile
-for all 32 immediates, including Sail decode and the projected RAM trace.
+proved for `CSRRW` and `CSRRWI` with `rd = x0`. Both forms compose from
+fetch through the clock tick in the Bare quiescent profile for all 32
+source registers or immediates, including Sail decode and the projected RAM trace.
 Aligned integer loads and stores now compose actual fetch, instruction
 execution, retirement, and tick under the Bare RAM profile with pointer
 masking disabled. They compare final RAM and account for store-buffer
 drains; they do not equate Sail wide writes and handwritten byte-drain traces.
+For aligned loads and stores the fixed-handler Sail-to-Hart direction also reaches
+actual paired steps for every successful Sail outcome in that profile.
+`MacroSchedule.v` lifts a relation-preserving one-step match to finite
+schedules with varying clock and interrupt inputs. The general
+relation-preserving match remains open.
+JAL, JALR and taken base branches compose with halfword-aligned targets
+when `misa.C` is set, from both classes of halfword-aligned instruction
+PCs in the stated Bare profiles. Disabled-C alignment traps remain open.
+For the M extension, symbolic multiplication now reaches decoded execution
+and PC commit for MUL, MULH, MULHSU, MULHU, and MULW. Both XLEN and word
+division/remainder forms also reach decoded execution and PC commit,
+including their exceptional arithmetic cases.
+Canonical compressed `C.NOP` and symbolic `C.ADDI` with nonzero destination
+have full Bare quiescent macros, including both instruction fetches and the
+actual `F_RVC` active step at both `PC = 0 mod 4` and `PC = 2 mod 4`.

@@ -1,0 +1,222 @@
+From Stdlib Require Import List ZArith Lia.
+From stdpp Require Import bitvector.definitions.
+From SailStdpp Require Import Operators_mwords Values MachineWord TypeCasts.
+From RocqVM.Base Require Import Types BitOps Platform.
+From RocqVM.Bus Require Import Interface RAM.
+From RocqVM.ISA Require Import Ast CSR PMP Sv39 Hart Decode FloatOps IntArith.
+From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailEarlyReturn
+  SailWordOps Bitfield RamChunks BareFetch FetchWordAgreement SailFetchControl
+  SailFetchPhysical SailBareTranslate SailCheckedRamRead PCBridge ClockBridge
+  RamReadAdapter JumpAlignment DecodedBaseALU RvcDecode RvcFetch RvcComposition
+  RvcFullComposition XRegBridge SailPostlude SailMacro TryStepSuccess SeqMacro
+  StoreBuffer SailIrqUpdate ActiveOpImm HalfwordJumpComposition.
+
+Import ListNotations.
+Open Scope Z_scope.
+
+Local Lemma pending_trigger_disabled p :
+  Sail.find_highest_priority_pending_trigger p = ST.returnM None.
+Proof.
+  unfold Sail.find_highest_priority_pending_trigger.
+  rewrite SailPostlude.sail_sdtrig_disabled. reflexivity.
+Qed.
+
+Local Lemma memory_trigger_disabled p payload gva :
+  Sail.match_memory_trigger_before p payload gva = ST.returnM None.
+Proof.
+  unfold Sail.match_memory_trigger_before.
+  rewrite SailPostlude.sail_sdtrig_disabled. reflexivity.
+Qed.
+
+Local Ltac active_step H :=
+  eapply run_lift_then_catch; [intros; reflexivity | exact H | cbn beta iota zeta].
+
+Local Ltac active_reg :=
+  eapply run_lift_then_catch; [intros; reflexivity |
+    econstructor; [reflexivity | constructor] | cbn beta iota zeta].
+
+(* ------------------------------------------------------------------ *)
+(* Symbolic C.ADDI body state and instruction info.                    *)
+(* ------------------------------------------------------------------ *)
+
+Definition active_c_addi_body_state h s imm rd : ST.regstate :=
+  sail_xwrite (put_sail_nextpc s (@add_vec_int 64 (sail_pc s) 2)) rd
+    (base_alu_value (BaseImm ST.ADDI (@Sail.sign_extend' 6 12 imm) rd) h).
+
+Definition active_c_addi_instruction_info h s imm rd reentrant : ST.instr_info :=
+  {| ST.instr_info_fetch_privilege := ST.register_lookup sail_priv_reg s;
+     ST.instr_info_fetch_trigger_reentrance := reentrant;
+     ST.instr_info_fetched_instruction := ST.C_ADDI (imm, ST.Regidx rd);
+     ST.instr_info_executed_instruction := Some
+       (ST.ITYPE (@Sail.sign_extend' 6 12 imm, ST.Regidx rd, ST.Regidx rd, ST.ADDI));
+     ST.instr_info_instbits := @Sail.zero_extend' 16 32 h;
+     ST.instr_info_compressed := true |}.
+
+(* ------------------------------------------------------------------ *)
+(* Actual F_RVC C.ADDI path through run_hart_active.                   *)
+(* The first execute returns ExecuteAs (ITYPE ...), which the active   *)
+(* step re-dispatches to the second execute.                            *)
+(* ------------------------------------------------------------------ *)
+
+Theorem sail_run_hart_active_c_addi base size hs s ram step_no half imm rd reentrant
+    t_irq t_reenter t_fetch :
+  R_xregs hs s ->
+  sail_misa_c_enabled s ->
+  rvc_ci_fields half imm rd ->
+  ST.Regidx rd <> ST.Regidx rvc_x0 ->
+  sail_run (registers_and_ram_reads base size)
+    (Sail.dispatchInterrupt (ST.register_lookup sail_priv_reg s))
+    (s, ram) None (s, ram) t_irq ->
+  sail_run (registers_and_ram_reads base size)
+    (Sail.prevent_reentrance ST.TA_Breakpoint (ST.register_lookup sail_priv_reg s))
+    (s, ram) reentrant (s, ram) t_reenter ->
+  sail_run (registers_and_ram_reads base size) (Sail.fetch tt)
+    (s, ram) (ST.F_RVC half) (s, ram) t_fetch ->
+  ST.register_lookup (ST.R_bitvector_1 ST.elp) s = ('b"0") ->
+  exists tr, sail_run (registers_and_ram_reads base size) (Sail.run_hart_active step_no)
+    (s, ram)
+    (ST.Step_Execute (ST.Retire_Success tt,
+       active_c_addi_instruction_info half s imm rd reentrant))
+    (active_c_addi_body_state hs s imm rd, ram) tr.
+Proof.
+  intros Hx Hc Hfields Hrd Hirq Hreenter Hfetch Help.
+  destruct (sail_decode_c_addi_runs reject_effects s half imm rd Hc Hfields Hrd)
+    as [td Hd].
+  pose proof (register_run_embeds_into_ram_reads base size ram _ _ _ _ _ _ Hd)
+    as Hdec.
+  destruct (sail_zca_check_runs reject_effects s Hc) as [tz Hz].
+  pose proof (register_run_embeds_into_ram_reads base size ram _ _ _ _ _ _ Hz)
+    as Hzca.
+  set (s_pc := put_sail_nextpc s (@add_vec_int 64 (sail_pc s) 2)).
+  assert (Hx_pc : R_xregs hs s_pc).
+  { intro r. unfold s_pc. rewrite nextpc_write_preserves_xread. exact (Hx r). }
+  assert (Hlanding : exists tr, sail_run (registers_and_ram_reads base size)
+    (Sail.is_landing_pad_expected tt) (s, ram) false (s, ram) tr).
+  { eexists. unfold Sail.is_landing_pad_expected.
+    econstructor; [reflexivity |]. cbn beta. rewrite Help. constructor. }
+  destruct Hlanding as [tlp Hlp].
+  assert (Hpure : exists tp, sail_run (registers_and_ram_reads base size)
+    (Sail.execute (ST.C_ADDI (imm, ST.Regidx rd))) (s_pc, ram)
+    (ST.ExecuteAs (ST.ITYPE (@Sail.sign_extend' 6 12 imm, ST.Regidx rd,
+       ST.Regidx rd, ST.ADDI))) (s_pc, ram) tp).
+  { eexists. rewrite sail_execute_c_addi. apply SailRunRet. }
+  destruct Hpure as [tp Htp].
+  destruct (execute_base_alu_body reject_effects
+    (BaseImm ST.ADDI (@Sail.sign_extend' 6 12 imm) rd) hs s_pc rd Hx_pc) as [tb Hb].
+  pose proof (register_run_embeds_into_ram_reads base size ram _ _ _ _ _ _ Hb)
+    as Hbody.
+  unfold Sail.run_hart_active.
+  eexists.
+  active_reg.
+  rewrite pending_trigger_disabled, mr_lift_return, mr_bind_return.
+  cbn beta iota zeta. try rewrite mr_seq_return.
+  active_reg. active_step Hirq.
+  try rewrite mr_seq_return.
+  active_reg. active_reg. unfold Sail.inVirtualPrivilege.
+  active_reg.
+  rewrite memory_trigger_disabled, mr_lift_return, mr_bind_return.
+  cbn beta iota zeta. try rewrite mr_seq_return.
+  active_reg. active_step Hreenter. active_step Hfetch.
+  cbn [Sail.ext_fetch_hook Sail.sail_instr_announce Sail.fetch_callback].
+  active_reg. active_reg. active_reg.
+  unfold Sail.inVirtualPrivilege. active_reg.
+  rewrite memory_trigger_disabled, mr_lift_return, mr_bind_return.
+  cbn beta iota zeta. try rewrite mr_seq_return.
+  active_step Hdec.
+  cbn [Sail.get_config_print_instr]. repeat rewrite mr_seq_return.
+  active_step Hlp.
+  cbn beta iota zeta.
+  active_step Hzca.
+  cbn beta iota zeta.
+  active_reg.
+  eapply run_lift_then_catch2; [intros; reflexivity | |].
+  { econstructor; [reflexivity | constructor]. }
+  cbn beta iota zeta.
+  active_step Htp.
+  cbn beta iota zeta.
+  eapply run_lift_then_catch2; [intros; reflexivity | exact Hbody |].
+  cbn beta iota zeta.
+  constructor.
+Qed.
+
+(* ------------------------------------------------------------------ *)
+(* Value and fetch bridge for the Hart C.ADDI step.                    *)
+(* ------------------------------------------------------------------ *)
+
+Lemma sext64_sign_extend12 (imm : bv 6) :
+  sext64 imm = sext64 (@Sail.sign_extend' 6 12 imm).
+Proof.
+  change (sext64 imm = sext64 (bv_sign_extend 12 imm)).
+  unfold sext64.
+  apply bv_eq.
+  rewrite !bv_sign_extend_unsigned.
+  rewrite (bv_sign_extend_signed 12 imm).
+  all: try reflexivity.
+  all: change (6 <= 12)%N; lia.
+Qed.
+
+Lemma rvc_fields_compressed (half : word16) (imm : bv 6) (rd : reg_id) :
+  rvc_ci_fields half imm rd -> is_compressed half = true.
+Proof.
+  intros [Hq _ _ _]. unfold is_compressed. rewrite Hq.
+  vm_compute. reflexivity.
+Qed.
+
+Local Lemma fetch_half_bare_addi cfg cs tlb ic priv pa ram :
+  translation_active cs (effective_priv cs priv AccFetch) = false ->
+  fetch_permission cfg cs priv pa ->
+  fetch_half cfg cs tlb ic priv pa [ram_read_txn ram RFetch (pa, W2)]
+    (HalfOk (ram_half ram pa) tlb (icache_insert_half ic pa (ram_half ram pa))).
+Proof.
+  intros Hbare [Hpmp Hpma]. eapply FetchHalf_BusOk with (txns := []).
+  - now apply Trans_Bare.
+  - exact Hpmp.
+  - exact Hpma.
+Qed.
+
+Lemma fetch_c_addi_bare_ram cfg h ram base size (half : word16) (imm : bv 6) (rd : reg_id) :
+  let pc := hart_pc h in
+  let cs := hart_csr h in
+  let priv := hart_priv h in
+  bv_bit pc 0 = false ->
+  ram_half ram pc = half ->
+  rvc_ci_fields half imm rd ->
+  translation_active cs (effective_priv cs priv AccFetch) = false ->
+  fetch_permission cfg cs priv pc ->
+  range_contains base size pc W2 = true ->
+  exists ic,
+    fetch_instr cfg h [ram_read_txn ram RFetch (pc, W2)]
+      (FetchOk 2 (BitOps.zext32 half)
+        (Some (I_OpImm AluADD rd rd (sext64 imm))) (hart_tlb h) ic) /\
+    bus_txns_step (ram_bus_step base size)
+      [ram_read_txn ram RFetch (pc, W2)] ram ram.
+Proof.
+  intros pc cs priv Halign Hhalf Hfields Hbare Hperm Hrange.
+  eexists. split.
+  - rewrite <- (vm_decode_c_ci half imm rd Hfields).
+    rewrite <- Hhalf.
+    eapply Fetch_Compressed; [exact Halign | |].
+    + eapply fetch_half_bare_addi; [exact Hbare | exact Hperm].
+    + rewrite Hhalf. apply (rvc_fields_compressed half imm rd Hfields).
+  - cbn [ram_read_txn]. econstructor; [now apply Ram_Load | constructor].
+Qed.
+
+Definition retire_c_addi h tlb ic (imm : bv 6) (rd : reg_id) : HartState :=
+  retire_to
+    (write_xreg (set_icache (set_tlb h tlb) ic) rd
+      (eval_alu64 AluADD (read_xreg h rd) (sext64 imm)))
+    (bv_add_Z (hart_pc h) 2).
+
+Lemma hart_c_addi_step `{FloatOps} cfg irqs mtime h tlb ic txns (half : word16) (imm : bv 6) (rd : reg_id) :
+  hart_wait h = false ->
+  select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
+  fetch_instr cfg h txns
+    (FetchOk 2 (BitOps.zext32 half)
+      (Some (I_OpImm AluADD rd rd (sext64 imm))) tlb ic) ->
+  hart_step cfg irqs mtime h (HBus txns) (retire_c_addi h tlb ic imm rd).
+Proof.
+  intros Hw Hint Hf.
+  eapply Step_IntALU; [exact Hw | exact Hint | exact Hf |].
+  left. exists AluADD, rd, (sext64 imm). split; [reflexivity |].
+  reflexivity.
+Qed.
