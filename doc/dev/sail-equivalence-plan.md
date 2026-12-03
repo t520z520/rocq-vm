@@ -94,7 +94,9 @@ The [checked status](sail-equivalence-status.md) tracks which of these
 layers have been composed. The quiescent, 4-byte-aligned Bare RAM macros
 derive a successful Sail fetch, execute the actual `try_step`, and add one
 clock tick. They provide instruction-family results, not full `R_hart`
-preservation or either top-level theorem. The arithmetic core is instantiated
+preservation in general or either top-level theorem. The six base-ALU
+corollaries in `StepEquiv_OpImmRHart.v` and `StepEquiv_RegALURHart.v` preserve
+the full relation for their quiescent aligned Bare profile. The arithmetic core is instantiated
 for ITYPE, RTYPE, RTYPEW, SHIFTIOP, SHIFTIWOP, and ADDIW; the upper-immediate,
 branch, and jump families have separate full macros. The register and immediate
 CSR forms share a dispatcher composition, but generic Sail CSR decode and
@@ -118,7 +120,9 @@ PCs in the stated Bare profiles. Disabled-C alignment traps remain open.
 For the M extension, symbolic multiplication now reaches decoded execution
 and PC commit for MUL, MULH, MULHSU, MULHU, and MULW. Both XLEN and word
 division/remainder forms also reach decoded execution and PC commit,
-including their exceptional arithmetic cases.
+including their exceptional arithmetic cases. `div_bare_step` and
+`divw_bare_step` compose all eight division/remainder forms from the
+quiescent Bare boundary through the actual Sail `try_step` and clock tick.
 Canonical compressed `C.NOP` and symbolic `C.ADDI` with nonzero destination
 have full Bare quiescent macros, including both instruction fetches and the
 actual `F_RVC` active step at both `PC = 0 mod 4` and `PC = 2 mod 4`.
