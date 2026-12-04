@@ -59,7 +59,7 @@ Proof.
   cbn. apply Z2N.id, bv_unsigned_in_range.
 Qed.
 
-Local Lemma sail_split_misaligned_aligned8 (pa : paddr) exp spl :
+Lemma sail_split_misaligned_aligned8 (pa : paddr) exp spl :
   Z.rem (bv_unsigned pa) 8 = 0 ->
   Sail.split_misaligned (ST.Physaddr pa) 8 exp spl = ST.returnM (1, 8).
 Proof.
@@ -122,7 +122,7 @@ Qed.
 
 (** [checked_mem_read] at width 8 with [Load PageTableEntry], the supervisor
     access profile, PBMT for ordinary memory, and a successful aligned read. *)
-Theorem sail_checked_mem_read8_pte_from_checks base size pa s ram info
+Local Lemma sail_checked_mem_read8_pte_exact base size pa s ram info
     t_pma t_pmp t_mmio :
   let access := ST.Load ST.PageTableEntry in
   let addr := ST.Physaddr pa in
@@ -136,14 +136,14 @@ Theorem sail_checked_mem_read8_pte_from_checks base size pa s ram info
     (s, ram) None (s, ram) t_pmp ->
   sail_run (registers_and_pte_reads base size) (Sail.within_mmio_readable addr 8)
     (s, ram) false (s, ram) t_mmio ->
-  exists tr,
-    sail_run (registers_and_pte_reads base size)
+  sail_run (registers_and_pte_reads base size)
       (Sail.checked_mem_read access ST.PBMT_PMA ST.Supervisor addr 8 false false false false)
-      (s, ram) (Values.Ok (sail_plain_ram_payload ram pa W8, tt)) (s, ram) tr.
+      (s, ram) (Values.Ok (sail_plain_ram_payload ram pa W8, tt)) (s, ram)
+      (t_pma ++ t_pmp ++ t_mmio ++ [pte_read_event ram pa] ++ []).
 Proof.
   intros access addr Hrange Hpma Hsplit Hpmp Hmmio.
   pose proof (sail_read_pte_ram_exact base size pa s ram Hrange) as Hread.
-  eexists. unfold Sail.checked_mem_read.
+  unfold Sail.checked_mem_read.
   eapply run_lift_then_catch; [intros; reflexivity | exact Hpma |].
   cbn beta iota zeta. rewrite mr_bind_return.
   rewrite Hsplit, mr_lift_return, mr_bind_return.
@@ -166,7 +166,61 @@ Proof.
   constructor.
 Qed.
 
+Theorem sail_checked_mem_read8_pte_from_checks base size pa s ram info
+    t_pma t_pmp t_mmio :
+  let access := ST.Load ST.PageTableEntry in
+  let addr := ST.Physaddr pa in
+  range_contains base size pa W8 = true ->
+  sail_run (registers_and_pte_reads base size)
+    (Sail.check_pma_with_pmp_priority access ST.PBMT_PMA ST.Supervisor addr 8 false)
+    (s, ram) (Values.Ok info) (s, ram) t_pma ->
+  Sail.split_misaligned addr 8 (ST.Phys_Mem_Access_Info_granule_size_exp info)
+    (ST.Phys_Mem_Access_Info_splittable info) = ST.returnM (1, 8) ->
+  sail_run (registers_and_pte_reads base size) (Sail.pmpCheck addr 8 access ST.Supervisor)
+    (s, ram) None (s, ram) t_pmp ->
+  sail_run (registers_and_pte_reads base size) (Sail.within_mmio_readable addr 8)
+    (s, ram) false (s, ram) t_mmio ->
+  exists tr,
+    sail_run (registers_and_pte_reads base size)
+      (Sail.checked_mem_read access ST.PBMT_PMA ST.Supervisor addr 8 false false false false)
+      (s, ram) (Values.Ok (sail_plain_ram_payload ram pa W8, tt)) (s, ram) tr.
+Proof.
+  intros access addr Hrange Hpma Hsplit Hpmp Hmmio.
+  eexists. eapply sail_checked_mem_read8_pte_exact; eassumption.
+Qed.
+
 (** [read_pte pa 8] is the generated [mem_read] wrapper. *)
+Theorem sail_read_pte_exact base size pa s ram info t_pma t_pmp t_mmio :
+  let addr := ST.Physaddr pa in
+  range_contains base size pa W8 = true ->
+  sail_run (registers_and_pte_reads base size)
+    (Sail.check_pma_with_pmp_priority (ST.Load ST.PageTableEntry) ST.PBMT_PMA ST.Supervisor addr 8 false)
+    (s, ram) (Values.Ok info) (s, ram) t_pma ->
+  Sail.split_misaligned addr 8 (ST.Phys_Mem_Access_Info_granule_size_exp info)
+    (ST.Phys_Mem_Access_Info_splittable info) = ST.returnM (1, 8) ->
+  sail_run (registers_and_pte_reads base size)
+    (Sail.pmpCheck addr 8 (ST.Load ST.PageTableEntry) ST.Supervisor)
+    (s, ram) None (s, ram) t_pmp ->
+  sail_run (registers_and_pte_reads base size) (Sail.within_mmio_readable addr 8)
+    (s, ram) false (s, ram) t_mmio ->
+  sail_run (registers_and_pte_reads base size) (Sail.read_pte addr 8)
+      (s, ram) (Values.Ok (sail_plain_ram_payload ram pa W8)) (s, ram)
+      (t_pma ++ t_pmp ++ t_mmio ++ [pte_read_event ram pa]).
+Proof.
+  intros addr Hrange Hpma Hsplit Hpmp Hmmio.
+  pose proof (sail_checked_mem_read8_pte_exact base size pa s ram info
+    t_pma t_pmp t_mmio Hrange Hpma Hsplit Hpmp Hmmio) as Htr.
+  replace (t_pma ++ t_pmp ++ t_mmio ++ [pte_read_event ram pa])%list with
+    (((t_pma ++ t_pmp ++ t_mmio ++ [pte_read_event ram pa]) ++ []) ++ [])%list
+    by now repeat rewrite app_nil_r.
+  unfold Sail.read_pte, Sail.mem_read, Sail.mem_read_priv_meta.
+  cbn beta iota zeta.
+  eapply sail_run_bind.
+  - eapply sail_run_bind; [exact Htr |].
+    cbn [Sail.MemoryOpResult_drop_meta]. constructor.
+  - cbn [Sail.MemoryOpResult_drop_meta]. constructor.
+Qed.
+
 Theorem sail_read_pte_from_checks base size pa s ram info t_pma t_pmp t_mmio :
   let addr := ST.Physaddr pa in
   range_contains base size pa W8 = true ->
@@ -185,14 +239,7 @@ Theorem sail_read_pte_from_checks base size pa s ram info t_pma t_pmp t_mmio :
       (s, ram) (Values.Ok (sail_plain_ram_payload ram pa W8)) (s, ram) tr.
 Proof.
   intros addr Hrange Hpma Hsplit Hpmp Hmmio.
-  destruct (sail_checked_mem_read8_pte_from_checks base size pa s ram info
-    t_pma t_pmp t_mmio Hrange Hpma Hsplit Hpmp Hmmio) as [tr Htr].
-  eexists. unfold Sail.read_pte, Sail.mem_read, Sail.mem_read_priv_meta.
-  cbn beta iota zeta.
-  eapply sail_run_bind.
-  - eapply sail_run_bind; [exact Htr |].
-    cbn [Sail.MemoryOpResult_drop_meta]. constructor.
-  - cbn [Sail.MemoryOpResult_drop_meta]. constructor.
+  eexists. eapply sail_read_pte_exact; eassumption.
 Qed.
 
 (** The W8 PTE read event is exactly one [BusLoad _ W8 RPTW]. *)

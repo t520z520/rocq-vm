@@ -31,19 +31,132 @@ Sail RAM reads, and relate PC, GPRs, `mcycle`, `minstret`, and unchanged RAM.
 They also prove that Sail `mtime` advances by one. This is a successful
 instruction-boundary comparison, not a theorem about all possible outcomes.
 
-For S-stage Sv39, `sv39_fault_walk_entry_agrees` composes checked PTE
-reads through clean, valid nonleaf entries to the covered fault cases.
-The Sail return and RocqVM exception correspond for invalid-shape PTEs,
-nonleaf reserved bits, nonleaves at level zero, misaligned superpages, and
-denied reads. For ordinary fetch/load/store in U/S mode, the success
-theorem also composes through preceding nonleaves and compares the
-physical address, final PTE and projected read transactions. The
-recursive aligned-leaf permission fault preserves the complete trace.
-The S-stage wrapper lemmas propagate faults given the corresponding
-canonical address check, register runs and TLB lookup miss. In the
-current Svade profile, a successful walk with missing A or required D
-terminates before a PTE write or TLB fill. The paired A/D walk and the
-derivation and assembly of the full translation wrapper remain open.
+`InitHartEquiv.v` constructs a configured Sail register state satisfying
+full `R_hart` and the quiescent `R_bare_boundary` for `init_hart_state`, with
+arbitrary entry PC, DTB address, hart ID, and Sail PMA regions.
+
+`InitBootArgsEquiv.v` proves the generated `Sail.init_boot_requirements`
+run writes the hart ID to `a0` and `0x1000` to `a1`, preserving every other
+GPR. With a matching `mhartid` and the other GPRs initially zero, the
+result satisfies `R_xregs` against `init_hart_state` exactly when its DTB
+address equals `0x1000`. Any related result of this Sail run requires that
+DTB address.
+
+`CsrEquiv_DecodeMscratch.v` pairs the actual decoders for all 192 checked
+`mscratch` (`0x340`) encodings. The certificate covers all six register and
+immediate forms, all 32 values of the source field, and destinations `x0`
+and `x1`.
+
+`RvcEquiv_WordOps.v` supplies symbolic decoding and Sail execution lowering
+for `C.ADDIW`, `C.SUBW`, and `C.ADDW`. The certificates meet the instruction
+premise of both existing Bare compressed ALU macros for PC modulo 4 equal
+to 0 or 2. `Print Assumptions` reports existing Sail externs through
+the generated `Sail.execute` dispatcher in both RVC certificates. The
+initialization, boot-argument, and paired CSR decode theorems are closed
+under the global context.
+
+For S-stage Sv39, the two translation entry points agree on successful
+canonical TLB misses, noncanonical addresses, and the covered canonical
+TLB-miss faults. The generalized miss theorems use recursive checked-read
+evidence for ordinary U/S fetch, load or store. The hashed Sail slot can
+be empty or contain an entry that fails the full S-stage match. Successful misses compare the physical address and the complete read
+trace, and expose the matching RocqVM insertion and exact Sail TLB slot write.
+The fault results compare exception codes, virtual addresses, and the full
+read trace for invalid PTEs, nonleaf faults, misaligned superpages, denied PTE
+reads, leaf permission faults, and Svade A/D faults. A readable TOR entry 0
+and ordinary RAM PMA derive successful PTE read evidence under the stated
+RAM and MMIO range conditions. `Print Assumptions` reports the existing
+Sail `plat_term_write` extern for the composed translation theorems.
+
+`sv39_translate_cached_success_agrees` pairs a permitted hit for a related
+entry at the computed Sail slot. Both sides return the same physical address
+and no PTE reads, with no TLB update. For cross-ASID hits the theorem requires
+agreement on the G bit. `R_sv39_tlb_walk_fill` preserves the relation from
+occupied S-stage Sail slots to the RocqVM sets for all three page sizes,
+allowing the set to retain entries evicted by Sail. Under the same S-stage
+profile, `sv39_translate_cached_fault_agrees` pairs denied ordinary permissions
+and Svade A/D faults, comparing the exception code and virtual address without
+PTE reads. The RocqVM relation can also admit a separate walk derivation. At
+canonical addresses with translation active, its page faults with an empty
+PTE trace require a matching denied cached entry.
+
+A successful Sail walk sets the fill's global bit to the disjunction of
+the G bits in the complete PTE read trace. Reset establishes
+`R_sv39_tlb_well_formed`, and successful canonical misses preserve it through
+the actual TLB fill. The relation tracks valid leaf PTEs and guarantees that
+a leaf's G bit is included in the Sail slot's global bit. For the selected
+slot and its RocqVM witness, the lookup theorems characterize exactly when
+Sail can hit through an inherited G bit even though that witness misses.
+The case requires a matching VPN tag, a different ASID, G clear in the
+leaf, and G set in the slot. The RocqVM set can have other matching entries.
+
+The generated S-stage TLB flush computes the exact value of each slot
+without PTE reads. The all-address form preserves the occupied-slot relation
+for wildcard ASID and, with compatible global bits, for a selected ASID.
+A matching-ASID slot with inherited global status and leaf G clear survives
+in Sail while the same flush removes every RocqVM witness for that slot.
+
+Canonical address-selective invalidation agrees on the VPN tag for 4 KiB,
+2 MiB and 1 GiB pages. The all-ASID form preserves the occupied-slot relation.
+The specified-ASID form requires global compatibility for the selected
+tag and ASID. The shared-hit wrapper derives a RocqVM witness from the actual
+Sail lookup and this state relation, with the matching-ASID or global-bit
+condition. An allowed miss followed immediately by the same query returns
+the same physical address on both sides, with all PTE reads in the first
+translation.
+
+For aligned W8 PTE reads, `R_pte_pma_regions` relates ordered, nonwrapping
+PMA tables, including overlapping regions, and compares the effective PTE
+read permission of the first matching region. The related PMP table profile
+covers all 16 entries in any mixture of OFF, TOR, NA4 and NAPOT, including
+overlapping entries, with the architectural 54-bit address bound for NAPOT.
+It preserves the first-match decision, including denial on a partial match.
+The protected RAM read theorem supplies the recursive walk's successful PTE
+certificate. `sv39_translate_protection_fault_agrees` pairs PMP or PMA denial
+at any visited level on a canonical miss. It preserves prior successful PTE
+transactions and emits no PTE transaction for the denied address.
+
+An aborted Sail RAM read takes the generated terminal `exit` branch.
+`sv39_ptw_bus_fault_requires_new_observation` proves that RocqVM's authorized
+PTE bus-fault transaction has no counterpart in the current Sail PTE
+projection. The existing relation retains the attempted transaction as
+`BusFault`, while the generated RAM abort yields no guest translation result.
+The failure-prefix projection records the attempted W8 transaction in that
+terminal case. Sail can propagate a guest error through the MMIO branch after
+protection passes. The CLINT hole demonstrates the underlying device error;
+its default PMA disallows PTE access. Under the checked protection profile,
+an injected RAM abort at any Sv39 walk depth propagates through the real
+Sail `read_pte`, `pt_walk`, and `translateAddr`. The two sides agree on
+the completed nonleaf PTE reads in order and the final failed W8 attempt.
+Earlier reads must pass protection and be outside the injection predicate.
+Sail terminates with `exit` while RocqVM returns the guest access fault.
+A full comparison of bus failures needs an explicit observation for
+terminal outcomes or common guest-fault semantics.
+
+`sv39_clint_hole_translation_disagrees` isolates a device-level
+difference all the way through translation. For the CLINT hole at
+`0x02000008`, standard QEMU virt PMA denies PTE reads. Under related
+protection settings that allow the read, RocqVM routes it to CLINT and
+interprets the returned zero as an invalid PTE, producing a page fault.
+Sail's CLINT returns an access fault, which Sail reports for the original
+virtual address. The concrete RocqVM router cannot return `BusFault` for
+this request.
+
+`sv39_sfence_vma_step_agrees` connects the generated Sail instruction
+body to the RocqVM SFENCE.VMA step for all four VA and ASID selector
+combinations. It preserves the well-formed TLB relation and relates the
+hart states at the explicit PC advance. The successful profile uses
+canonical specified VAs and compatible global bits for selected entries
+when an ASID is specified. The actual instruction also witnesses the
+inherited-G mismatch after scoped invalidation. In User mode or Supervisor
+mode with TVM set, the Sail body returns illegal instruction with unchanged
+registers and RocqVM takes the illegal-instruction trap. This comparison
+ends at the Sail instruction-body boundary.
+`sv39_sfence_vma_all_then_translate_twice` covers the x0/x0 form followed
+by two identical canonical queries. Full invalidation establishes an
+empty related S-stage TLB without a pre-flush TLB invariant. The first
+query uses the checked successful walk and refills the TLB. The second
+returns the same physical address without a PTE read.
 
 All 14 additional RVC integer forms have decode-through-tick Bare RAM
 macros for PC modulo 4 equal to 0 and 2 under the quiescent machine-mode
@@ -114,7 +227,64 @@ From RocqVMProofs.SailEquiv Require Import DecodeEquiv_OpW RegALUWComposition
   PrivEquiv_MretSretMacro FenceEquiv LrScEquiv EcallEbreakEquiv
   CsrEquiv_TrapCsrs CsrEquiv_SupervisorVecSatp
   Sv39EquivWalkBody Sv39TranslateWrapper RvcEquiv_MoreOps RvcEquiv_MoreImm RvcEquiv_MoreReg
-  RvcEquiv_AluMacro.
+  RvcEquiv_AluMacro Sv39EquivCheckedPte Sv39EquivCanonical Sv39EquivAdFault
+  Sv39EquivTranslateFault Sv39EquivTlbFill Sv39EquivTranslateReturn Sv39EquivTranslateSuccess
+  Sv39EquivTlbHitBody Sv39EquivTlbHit Sv39EquivTranslateHit Sv39EquivTlbMiss
+  Sv39EquivVmHitFault Sv39EquivTlbHitFault
+  Sv39EquivPmpScan Sv39EquivPtePmp Sv39EquivPtePma Sv39EquivProtectedPte Sv39EquivProtection
+  Sv39EquivPteBusFault Sv39EquivClintMismatch Sv39EquivTlbInvariant Sv39EquivTlbFlush
+  Sv39EquivTlbFlushTag Sv39EquivTlbFlushVa Sv39EquivTlbQuery
+  Sv39EquivCheckedPteAbort Sv39EquivPtwAbort Sv39EquivAbortTrace
+  Sv39EquivNonleafAbort Sv39EquivDeepAbort Sv39EquivRootAbort
+  Sv39EquivSfenceHandler Sv39EquivSfenceExec Sv39EquivSfence.
+Print Assumptions sv39_injected_abort_walk_trace_shape.
+Print Assumptions sv39_translate_injected_abort_walk_agrees.
+Print Assumptions sail_sv39_flush_sfence_handler_run.
+Print Assumptions sv39_sfence_vma_step_agrees.
+Print Assumptions sv39_execute_sfence_inherited_global_mismatch.
+Print Assumptions sv39_sfence_vma_denied_step_agrees.
+Print Assumptions sv39_sfence_vma_all_then_translate_twice.
+Print Assumptions qemu_virt_clint_hole_pte_no_busfault.
+Print Assumptions sv39_clint_hole_pma_denies.
+Print Assumptions sv39_clint_hole_translation_disagrees.
+Print Assumptions sail_sv39_flush_va_matches.
+Print Assumptions sail_sv39_flush_va_all_asids_agrees.
+Print Assumptions sv39_flush_va_inherited_global_breaks_relation.
+Print Assumptions sv39_translate_shared_lookup_hit_agrees.
+Print Assumptions sv39_translate_miss_then_repeat_agrees.
+Print Assumptions pte_sail_failure_excludes_run.
+Print Assumptions sv39_translate_protected_root_abort.
+Print Assumptions sv39_success_walk_entry_fields_and_global_agree.
+Print Assumptions sv39_translate_canonical_success_preserves_tlb_on_miss.
+Print Assumptions sv39_tlb_inherited_global_hit_iff.
+Print Assumptions sail_sv39_flush_all_establishes.
+Print Assumptions sv39_flush_all_va_inherited_global_breaks_relation.
+Print Assumptions sail_pma_check_pte.
+Print Assumptions sv39_pmp_matches_from_legal_table.
+Print Assumptions sv39_pmp_scan_agrees.
+Print Assumptions sv39_pte_pmp_profile_from_csr.
+Print Assumptions sv39_pte_pmp_agrees.
+Print Assumptions sv39_paired_pte_read_protected.
+Print Assumptions sv39_translate_protection_fault_agrees.
+Print Assumptions sail_pte_ram_abort_has_no_run.
+Print Assumptions sv39_ptw_bus_fault_requires_new_observation.
+Print Assumptions sv39_translate_bus_fault_requires_new_observation.
+Print Assumptions sail_read_pte_mmio_error.
+Print Assumptions sail_sv39_tlb_misses_agrees.
+Print Assumptions sail_sv39_related_tlb_misses_from_no_match.
+Print Assumptions sv39_translate_canonical_success_agrees_on_miss.
+Print Assumptions sv39_translate_canonical_fault_agrees_on_miss.
+Print Assumptions sv39_translate_cached_page_fault_iff.
+Print Assumptions sv39_translate_cached_fault_agrees.
+Print Assumptions sail_sv39_tlb_fill_slots.
+Print Assumptions R_sv39_tlb_walk_fill.
+Print Assumptions sv39_translate_canonical_success_agrees.
+Print Assumptions sv39_translate_cached_success_agrees.
+Print Assumptions sail_sv39_validate_address.
+Print Assumptions sv39_paired_pte_read_ram_profile.
+Print Assumptions sv39_ad_fault_tlb_miss_agrees.
+Print Assumptions sv39_translate_noncanonical_from_registers.
+Print Assumptions sv39_translate_canonical_fault_agrees.
 Print Assumptions sv39_invalid_pte_step_agrees.
 Print Assumptions sv39_invalid_walk_entry_agrees.
 Print Assumptions sv39_fault_walk_entry_agrees.
@@ -338,6 +508,21 @@ does it mean a theorem specialized to `SailFloatOps` has no axioms.
 | `Sv39EquivAddress.v` | For 1 GiB, 2 MiB, and 4 KiB pages, `Sail.tlb_get_ppn` plus offset concatenation equals `pte_compose_paddr`. |
 | `Sv39EquivPtw.v` | Proves the full `sail_run` of `Sail.pte_is_invalid` under `with_registers reject_effects` for the Sv39 profile, and classifies PTW step outcomes and next-table PPNs against `Sv39.sv39_ptw`. |
 | `Sv39EquivPteRead.v` | Runs the raw Sail `Load PageTableEntry` RAM effect at width 8, returns the same little-endian value as one `BusLoad W8 RPTW`, and leaves RAM unchanged. This does not yet include the PMA/PMP/MMIO checks, address construction, or a page-table walk. |
+| `Sv39EquivWalkRun.v`, `Sv39EquivCheckedPte.v` | Derives the actual W8 Sail checked read and a matching RocqVM PTE read at each level under the readable TOR entry 0 and ordinary RAM PMA profile. The exact Sail trace projects to a singleton `BusLoad W8 RPTW`. |
+| `Sv39EquivWalkBody.v`, `Sv39EquivAdFault.v` | Relates recursive S-stage walks through clean nonleaves. A leaf missing A or required D can complete Sail `pt_walk` and then return `PTW_PTE_Needs_Update` from Sail's Svade miss path, while RocqVM faults in the walk. The two sides agree on the projected trace. |
+| `Sv39EquivCanonical.v`, `Sv39TranslateWrapper.v`, `Sv39EquivTranslateFault.v` | Relates the canonical predicate to Sail's sign-extension check and derives the VPN slice. The fault theorems pair actual Sail `translateAddr` with RocqVM `translate_addr` and compare the fault code, virtual address and PTE reads under the stated S-stage conditions. |
+| `Sv39EquivTlbFill.v`, `Sv39EquivTranslateReturn.v`, `Sv39EquivTranslateSuccess.v` | Runs the actual TLB fill and pairs a successful canonical miss from checked walk through `translateAddr`. Compares the physical address and PTE reads, derives the exact Sail slot write and RocqVM set insertion, and frames the other slots and registers. |
+| `Sv39EquivTlbHit.v`, `Sv39EquivTlbHitBody.v`, `Sv39EquivTranslateHit.v` | Compares tags and addresses for 4 KiB, 2 MiB and 1 GiB entries. Pairs permitted hits in the selected slot with no PTE reads and proves that a walk fill preserves the correspondence from occupied S-stage Sail slots to entries in RocqVM's abstract TLB. |
+| `Sv39EquivTlbMiss.v`, `Sv39EquivTranslateFault.v`, `Sv39EquivTranslateSuccess.v` | Relate a failed selected-slot match to a Sail lookup miss and compose the miss through canonical success and fault translation, including occupied slots. |
+| `Sv39EquivVmHitFault.v`, `Sv39EquivTlbHitFault.v` | Factor the RocqVM permission check into access and A/D checks, characterize empty-trace cached page faults, and pair the two denied Sail hit paths with RocqVM through both translation entry points. |
+| `Sv39EquivTlbInvariant.v` | Establishes the valid-leaf slot relation at reset, preserves it on successful canonical fills, and characterizes ASID mismatches due to inherited G. |
+| `Sv39EquivTlbFlush.v` | Computes each slot through the actual Sail S-stage flush, relates all-address flushes, and proves when inherited G prevents a RocqVM witness after ASID-specific invalidation. |
+| `Sv39EquivTlbFlushTag.v`, `Sv39EquivTlbFlushVa.v` | Relate address-selective invalidation for canonical VAs, prove the occupied-slot relation for the all-ASID form and under the selected-ASID compatibility condition, and characterize loss of all witnesses in the inherited-global case. |
+| `Sv39EquivTlbQuery.v` | Derive the paired cached result from the actual selected Sail slot, and compose a successful fill with an immediate repeated translation. |
+| `Sv39EquivCheckedPteAbort.v`, `Sv39EquivPtwAbort.v`, `Sv39EquivRootAbort.v` | Inject a failed PTE RAM response after successful protection checks, preserve the attempted transaction in the failure prefix through translation, and compare it with the RocqVM guest access fault. |
+| `Sv39EquivPtePma.v`, `Sv39EquivPtePmp.v`, `Sv39EquivProtectedPte.v`, `Sv39EquivProtection.v` | Compare the installed protection checks at aligned PTE addresses and compose a protection denial through canonical translation, including prior successful PTE reads. |
+| `Sv39EquivPmpScan.v` | Relates all sixteen PMP entries and proves the S-mode W8 PTE scan from exact per-entry OFF/TOR/NA4/NAPOT matching. The 54-bit NAPOT bound makes Sail's XOR-with-successor mask agree with RocqVM's trailing-ones length. |
+| `Sv39EquivPteBusFault.v` | Relate an accepted PTE RAM abort to the Sail exit and prove that the existing completed-run projection cannot emit a failed PTE transaction. |
 | `PmpEquiv.v` | Actual generated `pmpCheck` matches the handwritten all-OFF table decision for arbitrary width and ordinary privilege/access kind: M-mode bypasses; S/U deny with the corresponding access fault. The theorem relates separately all-OFF tables, not yet active entries. |
 | `PmpEquivTor.v` | Relates a non-empty unlocked TOR entry at index 0 and OFF neighbors to Sail's table state. The handwritten decision agrees with the actual Sail range/overlap and permission functions over arbitrary addresses and widths. The generated full-table Sail run with this active entry is separate. |
 | `PmpEquivTorRun.v`, `PmpEquivTorDeny.v` | Runs the actual generated PMP loop for the one-active-entry TOR profile: whole-fit permitted access succeeds, partial overlap faults, and whole-fit S/U access with false permission bits faults. The no-match suffix and M-mode unlocked bypass are separate. |
@@ -495,10 +680,10 @@ generated files verbatim; some lines contain whitespace from the exporter.
   not define these. Audit opaque externs such as `load_reservation` and
   `plat_term_write` before treating all platform behavior as typed monad effects.
 
-Next, prove a non-vacuous initial-state correspondence and extend the
-concrete comparison to per-family and subsystem proofs. For relaxed
-inclusion, state exactly which closure and observations the safety property
-uses. No full `R_hart`, general decoder equivalence, sequential bisimulation,
-relaxed inclusion, or `exec_sys_step_sound` is established by these files.
+For startup, relate the generated Sail reset execution to the configured
+boot-state relation. General `R_hart` preservation, general decoder
+equivalence, sequential bisimulation, relaxed inclusion, and
+`exec_sys_step_sound` remain open. For relaxed inclusion, specify the
+closure and observations used by the safety property.
 The QEMU `virt` peripherals and multi-hart interleavings remain separate
 from this Sail comparison.
