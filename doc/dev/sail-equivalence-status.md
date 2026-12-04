@@ -31,6 +31,28 @@ Sail RAM reads, and relate PC, GPRs, `mcycle`, `minstret`, and unchanged RAM.
 They also prove that Sail `mtime` advances by one. This is a successful
 instruction-boundary comparison, not a theorem about all possible outcomes.
 
+For S-stage Sv39, `sv39_fault_walk_entry_agrees` composes checked PTE
+reads through clean, valid nonleaf entries to the covered fault cases.
+The Sail return and RocqVM exception correspond for invalid-shape PTEs,
+nonleaf reserved bits, nonleaves at level zero, misaligned superpages, and
+denied reads. For ordinary fetch/load/store in U/S mode, the success
+theorem also composes through preceding nonleaves and compares the
+physical address, final PTE and projected read transactions. The
+recursive aligned-leaf permission fault preserves the complete trace.
+The S-stage wrapper lemmas propagate faults given the corresponding
+canonical address check, register runs and TLB lookup miss. In the
+current Svade profile, a successful walk with missing A or required D
+terminates before a PTE write or TLB fill. The paired A/D walk and the
+derivation and assembly of the full translation wrapper remain open.
+
+All 14 additional RVC integer forms have decode-through-tick Bare RAM
+macros for PC modulo 4 equal to 0 and 2 under the quiescent machine-mode
+profile. The encoding lemmas discharge both decoders and the actual
+Sail `ExecuteAs` result, including `UTYPE` for `C.LUI`. The two macro
+corollaries compare PC, GPRs, retirement counters, unchanged RAM and the
+Sail `mtime` increment. The dispatcher-level statements inherit externs
+from the generated Sail model, visible in `Print Assumptions`.
+
 ## Reproduce the checks
 
 From the repository root:
@@ -85,8 +107,39 @@ From RocqVMProofs.SailEquiv Require Import DecodeEquiv_OpW RegALUWComposition
   HartStateEquiv CsrEquiv_PlainRw CsrEquiv_SupervisorRw CsrEquiv_StvalWrite
   FloatEquiv_Freg FloatEquiv_Dirty FloatEquiv_Rel FloatEquiv_Op FloatEquiv_Unary FloatEquiv_MinMax
   FloatEquiv_Sgnj FloatEquiv_Fma MulEquiv_DecodeFull MulEquiv_FullComposition MulEquiv_DivComposition
-  AmoEquiv_Op AmoEquivRam AmoEquivEffects BExtEquiv_Op BExtEquiv_Zba StepEquiv StepEquiv_AluState
-  StepEquiv_RHartPres StepEquiv_OpImmRHart StepEquiv_RegALURHart PrivEquiv_MretSret.
+  AmoEquiv_Op AmoEquivRam AmoEquivEffects BExtEquiv_Op BExtEquiv_Zba BExtEquiv_Zbs
+  StepEquiv StepEquiv_AluState StepEquiv_RHartPres StepEquiv_OpImmRHart StepEquiv_RegALURHart
+  PrivEquiv_MretSret CsrEquiv_Mstatus CsrEquiv_SepcScause MemMisalignedMacro
+  Sv39EquivWalkRun FloatEquiv_CmpClass BExtEquiv_Zbb BExtEquiv_ZbbUnary FloatEquiv_Cvt
+  PrivEquiv_MretSretMacro FenceEquiv LrScEquiv EcallEbreakEquiv
+  CsrEquiv_TrapCsrs CsrEquiv_SupervisorVecSatp
+  Sv39EquivWalkBody Sv39TranslateWrapper RvcEquiv_MoreOps RvcEquiv_MoreImm RvcEquiv_MoreReg
+  RvcEquiv_AluMacro.
+Print Assumptions sv39_invalid_pte_step_agrees.
+Print Assumptions sv39_invalid_walk_entry_agrees.
+Print Assumptions sv39_fault_walk_entry_agrees.
+Print Assumptions sv39_aligned_leaf_permission_fault_agrees.
+Print Assumptions sv39_aligned_leaf_success_agrees.
+Print Assumptions sv39_success_walk_entry_agrees.
+Print Assumptions sail_sv39_fault_exception_context.
+Print Assumptions c_li_decode_execute_agrees.
+Print Assumptions c_li_bare_quiescent_macro_full.
+Print Assumptions c_li_bare_quiescent_macro_full_halfword.
+Print Assumptions rvc_c_lui_encoding.
+Print Assumptions rvc_encoded_alu_bare_quiescent_macro_full.
+Print Assumptions rvc_encoded_alu_bare_quiescent_macro_full_halfword.
+Print Assumptions c_addi4spn_decode_execute_agrees.
+Print Assumptions c_slli_decode_execute_agrees.
+Print Assumptions c_mv_decode_execute_agrees.
+Print Assumptions c_add_decode_execute_agrees.
+Print Assumptions c_srli_decode_execute_agrees.
+Print Assumptions c_srai_decode_execute_agrees.
+Print Assumptions c_andi_decode_execute_agrees.
+Print Assumptions c_addi16sp_decode_execute_agrees.
+Print Assumptions c_lui_decode_execute_agrees.
+Print Assumptions c_reg_alu_decode_execute_agrees.
+Print Assumptions sail_decode_c_lui_runs.
+Print Assumptions sail_decode_c_reg_alu_runs.
 Print Assumptions hart_step_halfword_fetch.
 Print Assumptions hart_seq_macro_step_sound.
 Print Assumptions ram_store_and_drains_same_memory.
@@ -97,6 +150,14 @@ Print Assumptions execute_F_MADD_TYPE_D_agrees.
 Print Assumptions div_bare_step.
 Print Assumptions divw_bare_step.
 Print Assumptions execute_zbb_rtype_agrees.
+Print Assumptions execute_clz_agrees.
+Print Assumptions execute_ctz_agrees.
+Print Assumptions execute_cpop_agrees.
+Print Assumptions execute_clzw_agrees.
+Print Assumptions execute_ctzw_agrees.
+Print Assumptions execute_cpopw_agrees.
+Print Assumptions execute_orcb_agrees.
+Print Assumptions execute_rev8_agrees.
 Print Assumptions execute_zbs_rtype_agrees.
 Print Assumptions execute_zba_rtype_agrees.
 Print Assumptions execute_zba_rtypeuw_agrees.
@@ -195,6 +256,11 @@ Print Assumptions decoded_div_hart_and_sail.
 Print Assumptions mul_macro_from_matching_fetch.
 Print Assumptions Sv39Equiv.pte_leaf_eq.
 Print Assumptions Sv39EquivValidity.sail_invalid_profile_core_eq.
+Print Assumptions sv39_permission_fault_walk_entry_agrees.
+Print Assumptions sail_translateAddr_s_stage_from_vs_stage.
+Print Assumptions sail_translate_stage_sv39_fault_from_translate.
+Print Assumptions sail_sv39_ad_check.
+Print Assumptions sail_translate_tlb_miss_sv39_ad_fault.
 Print Assumptions pmp_all_off_agrees.
 Print Assumptions pmp_check_tor0_sail_unlocked.
 Print Assumptions sail_legalize_xepc_agrees.
