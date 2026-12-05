@@ -99,7 +99,7 @@ Definition board_to_platform_cfg (bcfg : VirtBoardConfig) (hid : nat) : Platform
     ; mkPMARegion (Z_to_bv 64 (vb_ram_base bcfg))   (vb_ram_size bcfg)   pma_ram_attrs
     ])
     (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 (Z.of_nat hid))
-    (vb_rsrv_exp bcfg) false (negb (vb_sail_profile bcfg)).
+    (vb_rsrv_exp bcfg) false (negb (vb_sail_profile bcfg)) (vb_sail_profile bcfg).
 
 (** ** Whole-Machine Cartesian-Product State *)
 

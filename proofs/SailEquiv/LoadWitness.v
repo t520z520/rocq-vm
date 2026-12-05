@@ -124,7 +124,7 @@ Proof.
     repeat constructor; exists pma_ram_attrs; split; reflexivity. }
   assert (Hrange : Forall (fun '(addr, width) => range_contains 0x80000000 0x1000 addr width = true)
       (split_access_chunks lw_addr W4)) by (repeat constructor).
-  specialize (Hmacro eq_refl Hperm Hrange).
+  specialize (Hmacro eq_refl eq_refl Hperm Hrange).
   eexists. split; [exact Hmacro | repeat split; vm_compute; reflexivity].
 Qed.
 

@@ -238,6 +238,53 @@ Fixpoint split_chunks_aux (fuel : nat) (va : vaddr) (rem : nat) : list (vaddr * 
 Definition split_access_chunks (va : vaddr) (w : AccessWidth) : list (vaddr * AccessWidth) :=
   split_chunks_aux 8%nat va (width_bytes w).
 
+(** Sail's scalar policy translates each virtual page fragment once. A
+    Bare access has one fragment even if it straddles a page boundary. *)
+Definition scalar_virtual_ranges (paged : bool) (va : vaddr) (w : AccessWidth)
+    : list (vaddr * nat) :=
+  let len := width_bytes w in
+  let room := 4096 - bv_unsigned va `mod` 4096 in
+  if paged && (room <? Z.of_nat len) then
+    [(va, Z.to_nat room); (bv_add_Z va room, len - Z.to_nat room)%nat]
+  else [(va, len)].
+
+Definition scalar_uniform_width (pa : paddr) (len : nat) : AccessWidth :=
+  let a := bv_unsigned pa in
+  let n := Z.of_nat len in
+  if (a `mod` 8 =? 0) && (n `mod` 8 =? 0) then W8
+  else if (a `mod` 4 =? 0) && (n `mod` 4 =? 0) then W4
+  else if (a `mod` 2 =? 0) && (n `mod` 2 =? 0) then W2
+  else W1.
+
+Definition scalar_aligned_odd_range (pa : paddr) (len : nat) : bool :=
+  let n := Z.of_nat len in
+  (bv_unsigned pa `mod` n =? 0) &&
+  ((n =? 3) || (n =? 5) || (n =? 6) || (n =? 7)).
+
+(** Check an aligned nonstandard width as one PMP access. The RAM and ROM buses
+    represent its byte effect by natural widths. The Sail board's MMIO
+    devices reject nonstandard widths. *)
+Definition scalar_physical_checks (cs : CsrState) (eff : PrivilegeMode)
+    (acc : AccessType) (pa : paddr) (len : nat) (attrs : PMAAttributes)
+    : list (paddr * AccessWidth * bool) :=
+  let w := scalar_uniform_width pa len in
+  let n := width_bytes w in
+  let nonstandard := scalar_aligned_odd_range pa len in
+  let permits addr :=
+    if nonstandard then
+      let byte_addressed :=
+        match pma_mem_type attrs with
+        | MainMemory => true
+        | IOMemory => negb (pma_writable attrs) (* Boot ROM on the Sail board. *)
+        end in
+      byte_addressed &&
+      pmp_check_loop (csr_pmp cs) eff (bv_unsigned pa) (Z.of_nat len) acc all_pmp_indices
+    else pmp_check (csr_pmp cs) eff addr w acc
+  in
+  map (fun i =>
+    let addr := bv_add_Z pa (Z.of_nat (i * n)) in (addr, w, permits addr))
+    (seq 0 (len / n)).
+
 (** ** Instruction Fetch Relation (Sv39 + PMP + PMA + Abstract I-Cache) *)
 
 Inductive HalfFetchRes : Type :=
@@ -488,6 +535,153 @@ Inductive store_chunks_using
     store_chunks_using cfg cs priv sbuf tlb ((va, w) :: rest) bs (txns1 ++ txns2) res2.
 
 End AccessRelationsUsing.
+
+(** Physical reads check PMP before each chunk. Stores must pass PMP on
+    every chunk of a range before any write to that range. *)
+Fixpoint scalar_first_denied (chunks : list (paddr * AccessWidth * bool)) : option paddr :=
+  match chunks with
+  | [] => None
+  | (pa, _, allowed) :: rest => if allowed then scalar_first_denied rest else Some pa
+  end.
+
+Definition scalar_fault_address (va : vaddr) (pa fault : paddr) : vaddr :=
+  bv_add_Z va (bv_unsigned fault - bv_unsigned pa).
+
+Inductive scalar_read_chunks (sbuf : list StoreBufEntry)
+    : list (paddr * AccessWidth * bool) -> list BusTxn -> (list byte + paddr) -> Prop :=
+| ScalarReadDone : scalar_read_chunks sbuf [] [] (inl [])
+| ScalarReadDenied pa w rest :
+    scalar_read_chunks sbuf ((pa, w, false) :: rest) [] (inr pa)
+| ScalarReadBusFault pa w rest :
+    scalar_read_chunks sbuf ((pa, w, true) :: rest) [(BusLoad pa w RData, BusFault)] (inr pa)
+| ScalarReadNext pa w rest value txns result :
+    scalar_read_chunks sbuf rest txns result ->
+    scalar_read_chunks sbuf ((pa, w, true) :: rest) ((BusLoad pa w RData, BusOk value) :: txns)
+      (match result with
+       | inl bytes => inl (sbuf_overlay_bytes sbuf pa (word_to_le_bytes w value) ++ bytes)
+       | inr fault => inr fault
+       end).
+
+Inductive scalar_write_io_chunks
+    : list (paddr * AccessWidth * bool) -> list byte -> list BusTxn -> option paddr -> Prop :=
+| ScalarWriteIoDone bytes : scalar_write_io_chunks [] bytes [] None
+| ScalarWriteIoFault pa w rest bytes :
+    let data := le_bytes_to_word64 (firstn (width_bytes w) bytes) in
+    scalar_write_io_chunks ((pa, w, true) :: rest) bytes [(BusStore pa w data, BusFault)] (Some pa)
+| ScalarWriteIoNext pa w rest bytes response txns result :
+    let n := width_bytes w in
+    scalar_write_io_chunks rest (skipn n bytes) txns result ->
+    scalar_write_io_chunks ((pa, w, true) :: rest) bytes
+      ((BusStore pa w (le_bytes_to_word64 (firstn n bytes)), BusOk response) :: txns) result.
+
+Definition scalar_drain_txns (sbuf : list StoreBufEntry) : list BusTxn :=
+  map (fun entry => (BusStore (sb_addr entry) W1 (zext64 (sb_byte entry)),
+    BusOk (Z_to_bv 64 0))) sbuf.
+
+(* The first page fragment is visible before a subsequent page-table walk. *)
+Definition scalar_commit_fragment (rest : list (vaddr * nat)) (sbuf : list StoreBufEntry)
+    : list BusTxn * list StoreBufEntry :=
+  match rest with
+  | [] => ([], sbuf)
+  | _ :: _ => (scalar_drain_txns sbuf, [])
+  end.
+
+Definition scalar_write_range attrs chunks sbuf pa len bytes txns result : Prop :=
+  match pma_mem_type attrs with
+  | MainMemory =>
+      txns = [] /\ result = (None, sbuf_enqueue_bytes sbuf pa (firstn len bytes))
+  | IOMemory =>
+      exists fault writes,
+        scalar_write_io_chunks chunks (firstn len bytes) writes fault /\
+        txns = scalar_drain_txns sbuf ++ writes /\ result = (fault, [])
+  end.
+
+Section ScalarRangeRelations.
+  Context (translate : PlatformConfig -> CsrState -> TlbState -> PrivilegeMode ->
+    AccessType -> vaddr -> list BusTxn -> TransResult -> Prop).
+  Context (cfg : PlatformConfig) (cs : CsrState) (priv : PrivilegeMode).
+
+  Inductive scalar_read_ranges (sbuf : list StoreBufEntry)
+      : TlbState -> list (vaddr * nat) -> list BusTxn -> MemLoadRes -> Prop :=
+  | ScalarReadRangesDone tlb : scalar_read_ranges sbuf tlb [] [] (LoadOk [] tlb)
+  | ScalarReadRangesTranslationFault tlb va len rest txns exc :
+      translate cfg cs tlb priv AccLoad va txns (TransFault exc) ->
+      scalar_read_ranges sbuf tlb ((va, len) :: rest) txns (LoadFault exc va tlb)
+  | ScalarReadRangesPmaFault tlb va len rest txns pa tlb' :
+      translate cfg cs tlb priv AccLoad va txns (TransOk pa tlb') ->
+      pma_check_range cfg pa (Z.of_nat len) AccLoad false false = None ->
+      scalar_read_ranges sbuf tlb ((va, len) :: rest) txns (LoadFault ExcLoadAccessFault va tlb')
+  | ScalarReadRangesAccessFault tlb va len rest ts1 pa tlb' attrs ts2 fault :
+      translate cfg cs tlb priv AccLoad va ts1 (TransOk pa tlb') ->
+      pma_check_range cfg pa (Z.of_nat len) AccLoad false false = Some attrs ->
+      (pma_mem_type attrs = MainMemory \/ sbuf = []) ->
+      scalar_read_chunks sbuf
+        (scalar_physical_checks cs (effective_priv cs priv AccLoad) AccLoad pa len attrs) ts2 (inr fault) ->
+      scalar_read_ranges sbuf tlb ((va, len) :: rest) (ts1 ++ ts2)
+        (LoadFault ExcLoadAccessFault (scalar_fault_address va pa fault) tlb')
+  | ScalarReadRangesNext tlb va len rest ts1 pa tlb' attrs ts2 bytes ts3 result :
+      translate cfg cs tlb priv AccLoad va ts1 (TransOk pa tlb') ->
+      pma_check_range cfg pa (Z.of_nat len) AccLoad false false = Some attrs ->
+      (pma_mem_type attrs = MainMemory \/ sbuf = []) ->
+      scalar_read_chunks sbuf
+        (scalar_physical_checks cs (effective_priv cs priv AccLoad) AccLoad pa len attrs) ts2 (inl bytes) ->
+      scalar_read_ranges sbuf tlb' rest ts3 result ->
+      scalar_read_ranges sbuf tlb ((va, len) :: rest) (ts1 ++ ts2 ++ ts3)
+        (match result with
+         | LoadOk later tlb'' => LoadOk (bytes ++ later) tlb''
+         | LoadFault exc fault tlb'' => LoadFault exc fault tlb''
+         end).
+
+  Inductive scalar_write_ranges
+      : list StoreBufEntry -> TlbState -> list (vaddr * nat) -> list byte ->
+        list BusTxn -> MemStoreRes -> Prop :=
+  | ScalarWriteRangesDone sbuf tlb bytes :
+      scalar_write_ranges sbuf tlb [] bytes [] (StoreOk sbuf tlb)
+  | ScalarWriteRangesTranslationFault sbuf tlb va len rest bytes txns exc :
+      translate cfg cs tlb priv AccStore va txns (TransFault exc) ->
+      scalar_write_ranges sbuf tlb ((va, len) :: rest) bytes txns (StoreFault exc va sbuf tlb)
+  | ScalarWriteRangesPmaFault sbuf tlb va len rest bytes txns pa tlb' :
+      translate cfg cs tlb priv AccStore va txns (TransOk pa tlb') ->
+      pma_check_range cfg pa (Z.of_nat len) AccStore false false = None ->
+      scalar_write_ranges sbuf tlb ((va, len) :: rest) bytes txns (StoreFault ExcStoreAccessFault va sbuf tlb')
+  | ScalarWriteRangesPmpFault sbuf tlb va len rest bytes txns pa tlb' attrs fault :
+      translate cfg cs tlb priv AccStore va txns (TransOk pa tlb') ->
+      pma_check_range cfg pa (Z.of_nat len) AccStore false false = Some attrs ->
+      let chunks := scalar_physical_checks cs (effective_priv cs priv AccStore) AccStore pa len attrs in
+      scalar_first_denied chunks = Some fault ->
+      scalar_write_ranges sbuf tlb ((va, len) :: rest) bytes txns
+        (StoreFault ExcStoreAccessFault (scalar_fault_address va pa fault) sbuf tlb')
+  | ScalarWriteRangesBusFault sbuf tlb va len rest bytes ts1 pa tlb' attrs ts2 fault sbuf' :
+      translate cfg cs tlb priv AccStore va ts1 (TransOk pa tlb') ->
+      pma_check_range cfg pa (Z.of_nat len) AccStore false false = Some attrs ->
+      let chunks := scalar_physical_checks cs (effective_priv cs priv AccStore) AccStore pa len attrs in
+      scalar_first_denied chunks = None ->
+      scalar_write_range attrs chunks sbuf pa len bytes ts2 (Some fault, sbuf') ->
+      scalar_write_ranges sbuf tlb ((va, len) :: rest) bytes (ts1 ++ ts2)
+        (StoreFault ExcStoreAccessFault (scalar_fault_address va pa fault) sbuf' tlb')
+  | ScalarWriteRangesNext sbuf tlb va len rest bytes ts1 pa tlb' attrs ts2 sbuf' ts3 result :
+      translate cfg cs tlb priv AccStore va ts1 (TransOk pa tlb') ->
+      pma_check_range cfg pa (Z.of_nat len) AccStore false false = Some attrs ->
+      let chunks := scalar_physical_checks cs (effective_priv cs priv AccStore) AccStore pa len attrs in
+      scalar_first_denied chunks = None ->
+      scalar_write_range attrs chunks sbuf pa len bytes ts2 (None, sbuf') ->
+      let committed := scalar_commit_fragment rest sbuf' in
+      scalar_write_ranges (snd committed) tlb' rest (skipn len bytes) ts3 result ->
+      scalar_write_ranges sbuf tlb ((va, len) :: rest) bytes
+        (ts1 ++ ts2 ++ fst committed ++ ts3) result.
+
+  Definition load_scalar_using sbuf tlb va w txns result : Prop :=
+    if cfg_sail_scalar_access cfg && negb (is_aligned va w) then
+      let paged := translation_active cs (effective_priv cs priv AccLoad) in
+      scalar_read_ranges sbuf tlb (scalar_virtual_ranges paged va w) txns result
+    else load_chunks_using translate cfg cs priv sbuf tlb (split_access_chunks va w) txns result.
+
+  Definition store_scalar_using sbuf tlb va w bytes txns result : Prop :=
+    if cfg_sail_scalar_access cfg && negb (is_aligned va w) then
+      let paged := translation_active cs (effective_priv cs priv AccStore) in
+      scalar_write_ranges sbuf tlb (scalar_virtual_ranges paged va w) bytes txns result
+    else store_chunks_using translate cfg cs priv sbuf tlb (split_access_chunks va w) bytes txns result.
+End ScalarRangeRelations.
 
 Definition fetch_half := fetch_half_using translate_addr.
 Definition fetch_instr := fetch_instr_using translate_addr.
@@ -875,8 +1069,7 @@ Section FpExec.
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some (I_Load w signed rd rs1 imm)) tlb1 ic1) ->
       let va := bv_add (read_xreg h rs1) imm in
-      load_chunks_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
-        (split_access_chunks va w) txns2 (LoadOk bs tlb2) ->
+      load_scalar_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1 va w txns2 (LoadOk bs tlb2) ->
       let val := if signed then le_bytes_to_sext64 w bs else le_bytes_to_word64 bs in
       let h1 := set_icache (set_tlb h tlb2) ic1 in
       hart_step_using cfg irqs mtime h (emit (HRetired) (HBus (txns1 ++ txns2)))
@@ -887,8 +1080,7 @@ Section FpExec.
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
       fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some (I_Load w signed rd rs1 imm)) tlb1 ic1) ->
       let va := bv_add (read_xreg h rs1) imm in
-      load_chunks_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
-        (split_access_chunks va w) txns2 (LoadFault exc fva tlb2) ->
+      load_scalar_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1 va w txns2 (LoadFault exc fva tlb2) ->
       let h1 := set_icache (set_tlb h tlb2) ic1 in
       hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code exc) fva) (HBus (txns1 ++ txns2)))
         (apply_trap h1 false (exception_code exc) fva)
@@ -899,8 +1091,7 @@ Section FpExec.
       fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some (I_Store w rs1 rs2 imm)) tlb1 ic1) ->
       let va := bv_add (read_xreg h rs1) imm in
       let bs := word_to_le_bytes w (read_xreg h rs2) in
-      store_chunks_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
-        (split_access_chunks va w) bs txns2 (StoreOk sbuf2 tlb2) ->
+      store_scalar_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1 va w bs txns2 (StoreOk sbuf2 tlb2) ->
       let h1 := set_sbuf (set_icache (set_tlb h tlb2) ic1) sbuf2 in
       hart_step_using cfg irqs mtime h (emit (HRetired) (HBus (txns1 ++ txns2)))
         (retire_to h1 (bv_add_Z (hart_pc h) len))
@@ -911,8 +1102,7 @@ Section FpExec.
       fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some (I_Store w rs1 rs2 imm)) tlb1 ic1) ->
       let va := bv_add (read_xreg h rs1) imm in
       let bs := word_to_le_bytes w (read_xreg h rs2) in
-      store_chunks_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
-        (split_access_chunks va w) bs txns2 (StoreFault exc fva sbuf2 tlb2) ->
+      store_scalar_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1 va w bs txns2 (StoreFault exc fva sbuf2 tlb2) ->
       let h1 := set_sbuf (set_icache (set_tlb h tlb2) ic1) sbuf2 in
       hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code exc) fva) (HBus (txns1 ++ txns2)))
         (apply_trap h1 false (exception_code exc) fva)
@@ -1071,8 +1261,7 @@ Section FpExec.
       fp_enabled (hart_csr h) = true ->
       let w := match fw with Fp32 => W4 | Fp64 => W8 end in
       let va := bv_add (read_xreg h rs1) imm in
-      load_chunks_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
-        (split_access_chunks va w) txns2 (LoadOk bs tlb2) ->
+      load_scalar_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1 va w txns2 (LoadOk bs tlb2) ->
       let raw_v := le_bytes_to_word64 bs in
       let val := match fw with Fp32 => box_f32 (bv_extract 0 32 raw_v) | Fp64 => raw_v end in
       let h1 := set_icache (set_tlb h tlb2) ic1 in
@@ -1086,8 +1275,7 @@ Section FpExec.
       fp_enabled (hart_csr h) = true ->
       let w := match fw with Fp32 => W4 | Fp64 => W8 end in
       let va := bv_add (read_xreg h rs1) imm in
-      load_chunks_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
-        (split_access_chunks va w) txns2 (LoadFault exc fva tlb2) ->
+      load_scalar_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1 va w txns2 (LoadFault exc fva tlb2) ->
       let h1 := set_icache (set_tlb h tlb2) ic1 in
       hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code exc) fva) (HBus (txns1 ++ txns2)))
         (apply_trap h1 false (exception_code exc) fva)
@@ -1100,8 +1288,7 @@ Section FpExec.
       let w := match fw with Fp32 => W4 | Fp64 => W8 end in
       let va := bv_add (read_xreg h rs1) imm in
       let bs := word_to_le_bytes w (read_freg h frs2) in
-      store_chunks_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
-        (split_access_chunks va w) bs txns2 (StoreOk sbuf2 tlb2) ->
+      store_scalar_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1 va w bs txns2 (StoreOk sbuf2 tlb2) ->
       let h1 := set_sbuf (set_icache (set_tlb h tlb2) ic1) sbuf2 in
       hart_step_using cfg irqs mtime h (emit (HRetired) (HBus (txns1 ++ txns2)))
         (retire_to h1 (bv_add_Z (hart_pc h) len))
@@ -1114,8 +1301,7 @@ Section FpExec.
       let w := match fw with Fp32 => W4 | Fp64 => W8 end in
       let va := bv_add (read_xreg h rs1) imm in
       let bs := word_to_le_bytes w (read_freg h frs2) in
-      store_chunks_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
-        (split_access_chunks va w) bs txns2 (StoreFault exc fva sbuf2 tlb2) ->
+      store_scalar_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1 va w bs txns2 (StoreFault exc fva sbuf2 tlb2) ->
       let h1 := set_sbuf (set_icache (set_tlb h tlb2) ic1) sbuf2 in
       hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code exc) fva) (HBus (txns1 ++ txns2)))
         (apply_trap h1 false (exception_code exc) fva)

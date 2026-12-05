@@ -775,7 +775,28 @@ from this Sail comparison.
 * `DirectTranslationBisim.v` checks the reverse projection for direct
   translation and exact SFENCE slot/set filtering. `HartTranslationPolicy.v`
   connects complete labelled macros when both policies use Bare addresses.
-* `MisalignedPmaBoundaryFixture.v` checks the remaining scalar store
-  discrepancy at the upper edge of RAM. The Sail check rejects the full
-  range before any write, while the current Runner buffers the writable
-  prefix and reports the start of the denied chunk.
+* `ScalarAccessGeometry.v` and `ScalarAccessSourceGeometry.v` connect the
+  actual Sail splitters to the selected source scalar memory policy. The
+  range check precedes physical reads and the PMP preflight precedes
+  stores. `ScalarAccessPolicy.v` gives the relational fault traces,
+  including the writes before a second page translation. The
+  `MisalignedPmaBoundaryFixture.v` and `ScalarAccessRunnerFixture.v`
+  regressions exercise upper-RAM-boundary denial, successful Bare
+  load/store, PMP denial and a Sv39 second-page walk that reads the
+  PTE modified by the first fragment.
+* `BoardMmioObservation.v` retains the actual generated SIG version
+  store's width-canonicalized payload alongside the internal register
+  trace. `SailScalarPhysicalBus.v` handles nonstandard scalar byte counts
+  in generated RAM and ROM effects. Connecting general scalar execution
+  and internal MMIO calls to the complete observed macro remains open.
+* `ScalarAccessRamBytes.v` relates the typed Sail reply to a legal source
+  bus execution for nonstandard RAM reads. `ScalarAccessRamWriteBytes.v`
+  gives the same final RAM map for Sail writes and source byte drains.
+  `ScalarAccessSailPma.v` verifies the generated load/store PMA decision
+  and zero-granule split for related ordered region tables. The same
+  range-containment proof supports the PTE region selection lemmas.
+* `ScalarAccessPmpScan.v` relates the full scalar PMP scan for each
+  privilege under per-entry configuration and address-match evidence.
+  `ScalarAccessSailPmaFault.v` carries a protection denial through the
+  generated checked scalar read and store announcement with the checker's
+  exact trace and state.

@@ -41,8 +41,7 @@ Local Definition sail_store_at_end_of_ram :=
   | inr _ => None
   end.
 
-Local Definition board := sail_rva20s64_board_config size.
-Local Definition runner_init :=
+Local Definition runner_init (board : VirtBoardConfig) :=
   let ram := fmem_write_bytes (fmem_create base size) base code in
   let sys := init_exec_sys_state board entry (fmem_create 0x1000 0x1000)
     ram (fmem_create 0 0) 0 in
@@ -52,9 +51,9 @@ Local Definition runner_init :=
     (esys_rom sys) ram (esys_clint sys) (esys_plic sys)
     (esys_uart sys) (esys_blk sys) (esys_disk sys).
 
-Local Definition runner_store_at_end_of_ram :=
+Local Definition runner_store_at_end_of_ram (board : VirtBoardConfig) (steps : nat) :=
   let step := exec_hart_step board 0%nat in
-  let after := Nat.iter 5 step runner_init in
+  let after := Nat.iter steps step (runner_init board) in
   match esys_harts after !! 0%nat with
   | Some h => Some (bv_unsigned (csr_mcause (hart_csr h)),
        bv_unsigned (csr_mtval (hart_csr h)),
@@ -66,6 +65,10 @@ Example sail_rejects_unsplit_pma_range_before_the_first_chunk :
   sail_store_at_end_of_ram = Some (7, 0xfffffffc, 0).
 Proof. vm_compute. reflexivity. Qed.
 
-Example runner_checks_each_pma_region_after_splitting :
-  runner_store_at_end_of_ram = Some (7, 0x100000000, 0x44332211).
+Example legacy_runner_checks_each_pma_region_after_splitting :
+  runner_store_at_end_of_ram (sail_clint_virt_config size) 5 = Some (7, 0x100000000, 0x44332211).
+Proof. vm_compute. reflexivity. Qed.
+
+Example sail_board_runner_rejects_the_whole_pma_range :
+  runner_store_at_end_of_ram (sail_rva20s64_board_config size) 1 = Some (7, 0xfffffffc, 0).
 Proof. vm_compute. reflexivity. Qed.

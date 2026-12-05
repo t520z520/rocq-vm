@@ -38,6 +38,7 @@ proofs/SailEquiv/FetchWordAgreement.v
 proofs/SailEquiv/SailFetchPhysical.v
 proofs/SailEquiv/SailPlainRamRead.v
 proofs/SailEquiv/SailBareTranslate.v
+proofs/SailEquiv/ScalarAccessSailPma.v
 proofs/SailEquiv/SailCheckedRamRead.v
 proofs/SailEquiv/RamWriteAdapter.v
 proofs/SailEquiv/RamReadAdapter.v
@@ -264,9 +265,19 @@ proofs/SailEquiv/IrqEquivMipWord.v
 proofs/SailEquiv/IrqEquivPriorityDispatch.v
 proofs/SailEquiv/IrqEquivLatchValues.v
 proofs/SailEquiv/SailPhysicalBus.v
+proofs/SailEquiv/SailScalarPhysicalBus.v
 proofs/SailEquiv/DirectTranslationBisim.v
 proofs/SailEquiv/HartTranslationPolicy.v
 proofs/SailEquiv/ActualResetRHart.v
 proofs/SailEquiv/MisalignedPmaBoundaryFixture.v
 proofs/SailEquiv/BoardMmioTrace.v
+proofs/SailEquiv/BoardMmioObservation.v
 proofs/SailEquiv/SailPhysicalBusEmbed.v
+proofs/SailEquiv/ScalarAccessRunnerFixture.v
+proofs/SailEquiv/ScalarAccessGeometry.v
+proofs/SailEquiv/ScalarAccessSourceGeometry.v
+proofs/SailEquiv/ScalarAccessRamBytes.v
+proofs/SailEquiv/ScalarAccessRamWriteBytes.v
+proofs/SailEquiv/ScalarAccessPolicy.v
+proofs/SailEquiv/ScalarAccessPmpScan.v
+proofs/SailEquiv/ScalarAccessSailPmaFault.v

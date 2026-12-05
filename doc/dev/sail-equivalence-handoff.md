@@ -61,6 +61,11 @@ imports. The zero-admit and coordinator-only build rules still apply.
 
 ## 3. Current Progress Snapshot
 
+- The serial build passed with 281 registered proof sources. This
+  includes the selected Sail-board scalar range policy, the cross-page
+  store that updates the next PTE, ordered PMA selection, the scalar PMP
+  scan with per-entry correspondence supplied, and typed RAM effects.
+
 - The full serial build passed with 270 registered proof sources. This
   includes the selected Sail direct-map TLB, its exact slot and fetch
   proofs, the labelled macro adapters, the actual reset fixture, the
@@ -204,6 +209,13 @@ Before starting a task, the coordinator sets its status from `READY` to `CLAIMED
 | `Q39` | `MisaPreservation.v`, `InitHartEquiv_Translation.v` | Preserve MISA through all handwritten hart steps and establish the new cache and device relations at boot | Q24, Q27g, Q31, Q35–Q36 | `INTEGRATED` |
 | `Q40` | `IrqEquivMtiFullState.v`, `EcallEbreakEquiv.v` | Preserve full `R_hart` through the machine timer trap writes, PC commit and matching cycle | Q27b, MTI trap fragment | `INTEGRATED` |
 | `Q41` | `CsrEquiv_TrapCsrs.v`, `CsrEquiv_SepcScause.v` | Run actual generated cause CSR writes with the exact source result, including rejected encodings | Q33, Q37 | `INTEGRATED` |
+| `Q42` | `src/Base/Platform.v`, `src/ISA/Hart.v`, `src/Exec/Runner.v`, `ScalarAccessPolicy.v` | Check one translated range at a time, preserve prior effects and preflight store PMP | Scalar misalignment finding, Q31 | `INTEGRATED` |
+| `Q42a` | `ScalarAccessGeometry.v`, `ScalarAccessSourceGeometry.v` | Prove the generated virtual and physical scalar split geometry | Q42 | `INTEGRATED` |
+| `Q42b` | `MisalignedPmaBoundaryFixture.v`, `ScalarAccessRunnerFixture.v` | Check RAM-edge denial, successful misaligned RAM access and cross-page partial store | Q42 | `INTEGRATED` |
+| `Q43` | `BoardMmioObservation.v` | Retain the SIG version-store payload alongside the run and its MMIO projection | BoardMmioTrace.v | `INTEGRATED` |
+| `Q44` | `SailScalarPhysicalBus.v` | Handle ordinary Sail RAM and ROM requests of 3, 5, 6, or 7 bytes | SailPhysicalBus.v, Q42a | `INTEGRATED` |
+| `Q45` | `ScalarAccessRamBytes.v`, `ScalarAccessRamWriteBytes.v`, `ScalarAccessSailPma.v` | Pair typed RAM replies, source bus executions and final bytes for nonstandard widths. Relate ordered PMA lookup and the generated scalar access check | Q42a, Q44 | `INTEGRATED` |
+| `Q46` | `ScalarAccessPmpScan.v`, `ScalarAccessSailPmaFault.v` | Pair the full scalar PMP scan from related entry decisions and return early with the checked Sail physical fault | Q42, Q45 | `INTEGRATED` |
 
 
 
@@ -699,21 +711,73 @@ the architectural CSR projections and the clean boundary. The proof uses
 the actual generated computation and permits unrelated reset writes to
 fields outside `R_hart`.
 
-### Scalar misalignment and physical access ordering
+### Q42 Scalar misalignment and physical access ordering
 
-The checked RAM-edge fixture executes `SD x2,0(x1)` in Bare machine
-mode at address `0xfffffffc`, four bytes below the configured RAM end.
-Generated Sail reports store access fault 7 with `mtval = 0xfffffffc`
-and leaves the last four RAM bytes zero. The current RocqVM Runner
-reports the same cause with `mtval = 0x100000000` and leaves
-`0x44332211` in those bytes after four store-buffer drains.
+At baseline `591f592`, the Bare Machine-mode fixture stores eight bytes
+at `0xfffffffc`, four bytes below the RAM limit. Sail reported cause 7
+with `mtval = 0xfffffffc` and left the last four bytes zero. The earlier
+Runner reported `mtval = 0x100000000` and left `0x44332211` in RAM after
+four store-buffer drains. The fixture retains the older behavior on the
+CLINT-only profile and checks agreement on the repaired Sail board.
 
-Sail splits a virtual scalar access before translation only when paging
-is active and the access crosses a page. For each translated range, it
-checks PMA over the full range, chooses a uniform naturally aligned
-physical width, and checks store PMP permissions in the address-announce
-phase before issuing that range's writes. The handwritten path currently
-splits into variable-width aligned chunks before translation and checks
-each chunk independently. The difference affects fault addresses and
-can change final RAM. Repair and prove this path on the Sail board before
-using the scalar memory cases in the full macro equivalence.
+The Sail board now translates each virtual range once, splitting at a
+4 KiB boundary only when paging is active. The relational hart and
+Runner both check PMA for the entire translated range, use uniform
+physical chunks and check every store chunk's PMP permission before
+writing that range. On a cross-page store the first fragment reaches
+RAM before the second translation. A checked Sail/Runner fixture makes
+the first fragment overwrite the second page's leaf PTE. Both observe
+a page fault at `0x1ff000` and the updated PTE. A second fixture checks
+that a denied later PMP chunk produces the same trap address and leaves
+RAM intact. A successful Bare `LW` and `SW` fixture compares the loaded
+word, final RAM bytes, trap state, PC and Sail's physical chunk widths.
+
+`ScalarAccessGeometry.v` proves both generated splitters. The paired
+source lemmas cover both paging choices, order and width of native
+chunks, and normalization of aligned 3-, 5-, 6- and 7-byte RAM requests
+after a single whole-range PMP check. `ScalarAccessPolicy.v` constructs
+the relational PMA/PMP fault steps and the trace order of a first
+fragment followed by a failed second translation.
+
+### Q43 and Q44 Physical effects and MMIO observations
+
+`BoardMmioObservation.v` pairs the generated SIG version-store call
+with the routed board transaction. The exact Sail trace contains a
+hart-ID read, and the paired transaction supplies the width-truncated
+store payload. The generated general MMIO call still has the existing
+`plat_term_write` assumption.
+
+`SailScalarPhysicalBus.v` interprets the generated untagged scalar
+requests of 3, 5, 6 or 7 bytes using byte-count RAM writes and RAM/ROM
+reads. The generated three-byte read/announce/write fixture checks the
+request sizes, read value and affected RAM bytes.
+
+### Q45 RAM byte effects and related PMA tables
+
+`ScalarAccessRamBytes.v` constructs the normalized source read and
+successful bus trace for the same RAM bytes as the typed Sail reply.
+`ScalarAccessRamWriteBytes.v` checks the whole-range PMP decision,
+source buffering and successful byte drains. The drains leave the same
+RAM map as the raw Sail write. Both assume the stated valid RAM range
+and a clean buffer. `ScalarAccessSailPma.v` checks ordered lookup for
+related nonwrapping PMA tables, including overlapping regions, and
+relates the generated scalar check to `pma_check_range`. Successful
+ordinary regions have granule zero and no scalar alignment exception.
+The shared region-containment lemma also supplies the existing PTE check.
+
+### Q46 Scalar PMP and protection denial
+
+`ScalarAccessPmpScan.v` checks the generated 16-entry scan at arbitrary
+scalar byte counts and all three privilege modes from related PMP
+configuration and address-match evidence for each entry. It accounts
+for first-match priority, partial matches, the default decision and
+the M-mode bypass of unlocked entries. `ScalarAccessSailPmaFault.v`
+checks the PMP priority branch after a PMA denial. The generated
+checked read and store address announcement preserve the checker's
+state and trace and return the physical exception before data effects.
+
+A full step proof still needs to derive scalar PMP match evidence from
+the general register relation and compose the ranges through
+translation, protection, the trap/retirement postlude and the clock.
+It also needs MMIO call observation through the dispatcher and
+preservation of `R_hart`.

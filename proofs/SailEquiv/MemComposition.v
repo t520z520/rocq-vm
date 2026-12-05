@@ -2337,9 +2337,14 @@ Proof.
   assert (Hrange_chunks : Forall (fun '(addr, width) => range_contains base size addr width = true)
     (split_access_chunks va w)).
   { rewrite split_access_chunks_aligned by exact HremL. constructor; [exact HrangeL | constructor]. }
+  assert (Hlegacy : (cfg_sail_scalar_access cfg && negb (is_aligned va w))%bool = false).
+  { assert (Haligned : is_aligned va w = true).
+    { unfold is_aligned. apply bool_decide_true.
+      rewrite <- Z.rem_mod_nonneg; [exact HremL|pose proof (bv_unsigned_in_range 64 va); lia|destruct w; cbv [width_bytes_Z width_bytes]; lia]. }
+    rewrite Haligned. now destruct (cfg_sail_scalar_access cfg). }
   pose proof (bare_integer_load_macro cfg irqs mtime base size h ram (fetch32_txns ram pc) 4 word
     (hart_tlb h) ic w signed rd rs (sext64 imm)
-    Hempty Hwait Hint Hf Hb HbareL Hperm_chunks Hrange_chunks) as Hvm.
+    Hempty Hwait Hint Hf Hb HbareL Hlegacy Hperm_chunks Hrange_chunks) as Hvm.
   cbv zeta in Hvm. fold va in Hvm.
   rewrite split_access_chunks_aligned in Hvm by exact HremL.
   cbn [map] in Hvm. fold bytes v in Hvm.
@@ -2499,9 +2504,14 @@ Proof.
   assert (Hperm_chunks : Forall (ram_permission cfg (hart_csr h) (hart_priv h) AccStore)
     (split_access_chunks va w)).
   { rewrite split_access_chunks_aligned by exact HremS. constructor; [exact HpermS | constructor]. }
+  assert (Hlegacy : (cfg_sail_scalar_access cfg && negb (is_aligned va w))%bool = false).
+  { assert (Haligned : is_aligned va w = true).
+    { unfold is_aligned. apply bool_decide_true.
+      rewrite <- Z.rem_mod_nonneg; [exact HremS|pose proof (bv_unsigned_in_range 64 va); lia|destruct w; cbv [width_bytes_Z width_bytes]; lia]. }
+    rewrite Haligned. now destruct (cfg_sail_scalar_access cfg). }
   pose proof (bare_integer_store_macro cfg irqs mtime base size h ram (fetch32_txns ram pc) 4 word
     (hart_tlb h) ic w rs1 rs2 (sext64 imm)
-    Hempty Hwait Hint Hf Hb HbareS Hperm_chunks HrangeS HboundS) as Hvm.
+    Hempty Hwait Hint Hf Hb HbareS Hlegacy Hperm_chunks HrangeS HboundS) as Hvm.
   cbv zeta in Hvm. fold va bytes buffer ram' in Hvm.
   assert (Hx0 : R_xregs h s0).
   { intro r. unfold s0. rewrite sample_retirement_preserves_xread. apply Hx. }

@@ -3,7 +3,7 @@ From stdpp Require Import decidable bitvector.definitions.
 From SailStdpp Require Import Values Operators_mwords MachineWord.
 From RocqVM.Base Require Import Types Platform.
 From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailEarlyReturn
-  SailBareTranslate PmpEquivTorRun Sv39EquivPteRead Sv39EquivWalkRun.
+  SailBareTranslate PmpEquivTorRun Sv39EquivPteRead Sv39EquivWalkRun ScalarAccessSailPma.
 
 Import ListNotations Sv39EquivPteRead Sv39EquivWalkRun.
 Open Scope Z_scope.
@@ -23,16 +23,6 @@ Definition R_pte_pma_regions (cfg : PlatformConfig) (s : ST.regstate) : Prop :=
   Forall2 R_pte_pma_region (cfg_regions cfg)
     (ST.register_lookup (ST.R_list_PMA_Region ST.pma_regions) s).
 
-Local Lemma pte_pma_sub_mod64_neg d :
-  -(2 ^ 64) <= d < 0 -> bv_wrap 64 d = d + 2 ^ 64.
-Proof.
-  intros Hd.
-  unfold bv_wrap. change (d mod (2 ^ 64) = d + 2 ^ 64).
-  replace (d + 2 ^ 64) with (d + 1 * 2 ^ 64) by ring.
-  rewrite <- (Z.mod_add d 1 (2 ^ 64)) at 1 by lia.
-  apply Z.mod_small. lia.
-Qed.
-
 Lemma sail_pte_pma_region_match (pa : paddr) region sail_region :
   R_pte_pma_region region sail_region ->
   bv_unsigned pa + 8 < 2 ^ 64 ->
@@ -41,38 +31,7 @@ Lemma sail_pte_pma_region_match (pa : paddr) region sail_region :
   pma_region_contains region pa 8.
 Proof.
   intros [Hbase Hsize Hregion _] Haddr.
-  rewrite Hbase.
-  unfold Sail.range_subset, Sail.zopz0zIzJ_u, pma_region_contains.
-  rewrite !uint_bv_unsigned64.
-  unfold Operators_mwords.add_vec, Operators_mwords.sub_vec,
-    Operators_mwords.word_binop, MachineWord.add, MachineWord.sub.
-  rewrite !bv_sub_unsigned, !bv_add_unsigned.
-  lazymatch goal with
-  | |- context [@bv_unsigned ?n (ST.PMA_Region_size sail_region)] =>
-    let Hsize_at_width := fresh in
-    assert (Hsize_at_width : @bv_unsigned n (ST.PMA_Region_size sail_region) =
-      pma_size region) by exact Hsize;
-    rewrite Hsize_at_width
-  end.
-  change (bv_unsigned (Z_to_bv 64 8)) with 8.
-  pose proof (bv_unsigned_in_range 64 pa) as Ha.
-  pose proof (bv_unsigned_in_range 64 (pma_base region)) as Hb.
-  pose proof (bv_unsigned_in_range 64 (ST.PMA_Region_size sail_region)) as Hs.
-  change (@bv_unsigned 64%N (ST.PMA_Region_size sail_region) = pma_size region) in Hsize.
-  rewrite Hsize in Hs.
-  change (bv_modulus 64) with (2 ^ 64) in Ha, Hb, Hs.
-  rewrite (bv_wrap_small 64 (bv_unsigned pa + 8)) by (change (bv_modulus 64) with (2 ^ 64); lia).
-  rewrite (bv_wrap_small 64 (bv_unsigned (pma_base region) + pma_size region))
-    by (change (bv_modulus 64) with (2 ^ 64); lia).
-  replace (bv_unsigned (pma_base region) + pma_size region - bv_unsigned (pma_base region))
-    with (pma_size region) by lia.
-  rewrite (bv_wrap_small 64 (pma_size region)) by exact Hs.
-  apply Bool.eq_true_iff_eq.
-  rewrite !andb_true_iff, !Z.leb_le, bool_decide_eq_true.
-  destruct (Z_le_gt_dec (bv_unsigned (pma_base region)) (bv_unsigned pa)) as [Hle | Hgt].
-  - repeat rewrite bv_wrap_small by (change (bv_modulus 64) with (2 ^ 64); lia).
-    lia.
-  - rewrite pte_pma_sub_mod64_neg by lia. lia.
+  apply sail_pma_region_match_width; try assumption; lia.
 Qed.
 
 Definition sail_pte_pma_permission (region : option ST.PMA_Region) : bool :=
@@ -173,7 +132,7 @@ Proof.
   intros Hregions Hvalid Hrem Haddr.
   destruct (sail_pma_check_pte_selected base size s ram pa Hrem) as [tr [Hrun Htrace]].
   rewrite (sail_pte_pma_lookup_agrees _ _ pa Hregions Haddr) in Hrun.
-  unfold pma_check_access. rewrite Hvalid.
+  unfold pma_check_access, pma_check_range. rewrite Hvalid.
   change (width_bytes_Z W8) with 8.
   destruct (lookup_pma (cfg_regions cfg) pa 8) as [attrs |];
     [destruct (pma_pte_read attrs && pma_readable attrs)%bool |];

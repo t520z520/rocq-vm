@@ -67,6 +67,36 @@ Section AccessPolicy.
     - eapply StoreChunks_Fault; eauto.
     - eapply StoreChunks_Step; eauto.
   Qed.
+  Lemma load_scalar_change_policy sbuf tlb va w txns result :
+    load_scalar_using from cfg cs priv sbuf tlb va w txns result ->
+    load_scalar_using to cfg cs priv sbuf tlb va w txns result.
+  Proof.
+    unfold load_scalar_using.
+    destruct (cfg_sail_scalar_access cfg && negb (is_aligned va w))%bool.
+    - induction 1.
+      + constructor.
+      + eapply ScalarReadRangesTranslationFault; eauto.
+      + eapply ScalarReadRangesPmaFault; eauto.
+      + eapply ScalarReadRangesAccessFault; eauto.
+      + eapply ScalarReadRangesNext; eauto.
+    - apply load_chunks_change_policy.
+  Qed.
+
+  Lemma store_scalar_change_policy sbuf tlb va w bytes txns result :
+    store_scalar_using from cfg cs priv sbuf tlb va w bytes txns result ->
+    store_scalar_using to cfg cs priv sbuf tlb va w bytes txns result.
+  Proof.
+    unfold store_scalar_using.
+    destruct (cfg_sail_scalar_access cfg && negb (is_aligned va w))%bool.
+    - induction 1.
+      + constructor.
+      + eapply ScalarWriteRangesTranslationFault; eauto.
+      + eapply ScalarWriteRangesPmaFault; eauto.
+      + eapply ScalarWriteRangesPmpFault; eauto.
+      + eapply ScalarWriteRangesBusFault; eauto.
+      + eapply ScalarWriteRangesNext; eauto.
+    - apply store_chunks_change_policy.
+  Qed.
 End AccessPolicy.
 
 Lemma fetch_instr_change_policy from to cfg h txns result :
@@ -145,16 +175,16 @@ Proof.
     all: try solve [eapply fetch_instr_change_policy; eassumption].
   - eapply (@StepUsing_Load _ to E emit); try eassumption.
     all: try solve [eapply fetch_instr_change_policy; eassumption].
-    eapply load_chunks_change_policy; eassumption.
+    eapply load_scalar_change_policy; eassumption.
   - eapply (@StepUsing_LoadFault _ to E emit); try eassumption.
     all: try solve [eapply fetch_instr_change_policy; eassumption].
-    eapply load_chunks_change_policy; eassumption.
+    eapply load_scalar_change_policy; eassumption.
   - eapply (@StepUsing_Store _ to E emit); try eassumption.
     all: try solve [eapply fetch_instr_change_policy; eassumption].
-    eapply store_chunks_change_policy; eassumption.
+    eapply store_scalar_change_policy; eassumption.
   - eapply (@StepUsing_StoreFault _ to E emit); try eassumption.
     all: try solve [eapply fetch_instr_change_policy; eassumption].
-    eapply store_chunks_change_policy; eassumption.
+    eapply store_scalar_change_policy; eassumption.
   - eapply (@StepUsing_LR _ to E emit); try eassumption.
     all: try solve [eapply fetch_instr_change_policy; eassumption].
     eapply Htranslate; eassumption.
@@ -183,16 +213,16 @@ Proof.
     all: try solve [eapply fetch_instr_change_policy; eassumption].
   - eapply (@StepUsing_FP_Load _ to E emit); try eassumption.
     all: try solve [eapply fetch_instr_change_policy; eassumption].
-    eapply load_chunks_change_policy; eassumption.
+    eapply load_scalar_change_policy; eassumption.
   - eapply (@StepUsing_FP_LoadFault _ to E emit); try eassumption.
     all: try solve [eapply fetch_instr_change_policy; eassumption].
-    eapply load_chunks_change_policy; eassumption.
+    eapply load_scalar_change_policy; eassumption.
   - eapply (@StepUsing_FP_Store _ to E emit); try eassumption.
     all: try solve [eapply fetch_instr_change_policy; eassumption].
-    eapply store_chunks_change_policy; eassumption.
+    eapply store_scalar_change_policy; eassumption.
   - eapply (@StepUsing_FP_StoreFault _ to E emit); try eassumption.
     all: try solve [eapply fetch_instr_change_policy; eassumption].
-    eapply store_chunks_change_policy; eassumption.
+    eapply store_scalar_change_policy; eassumption.
   - eapply (@StepUsing_FP_WriteFreg _ to E emit); try eassumption.
     all: try solve [eapply fetch_instr_change_policy; eassumption].
   - eapply (@StepUsing_FP_WriteXreg _ to E emit); try eassumption.

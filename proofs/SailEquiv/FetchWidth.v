@@ -61,6 +61,57 @@ Lemma store_chunks_halfword_fetch cfg cs priv sbuf tlb chunks bs ts res :
 Proof. induction 1; eauto. Qed.
 Local Hint Resolve store_chunks_halfword_fetch : core.
 
+Local Lemma scalar_read_chunks_halfword_fetch sbuf chunks txns result :
+  scalar_read_chunks sbuf chunks txns result -> Forall halfword_fetch txns.
+Proof. induction 1; eauto. Qed.
+Local Hint Resolve scalar_read_chunks_halfword_fetch : core.
+
+Local Lemma scalar_write_io_chunks_halfword_fetch chunks bytes txns fault :
+  scalar_write_io_chunks chunks bytes txns fault -> Forall halfword_fetch txns.
+Proof. induction 1; eauto. Qed.
+
+Local Lemma scalar_drain_txns_halfword_fetch sbuf :
+  Forall halfword_fetch (scalar_drain_txns sbuf).
+Proof. induction sbuf; cbn; eauto. Qed.
+
+Local Lemma scalar_commit_fragment_halfword_fetch rest sbuf :
+  Forall halfword_fetch (fst (scalar_commit_fragment rest sbuf)).
+Proof. destruct rest; cbn; eauto using scalar_drain_txns_halfword_fetch. Qed.
+Local Hint Resolve scalar_commit_fragment_halfword_fetch : core.
+
+Local Lemma scalar_write_range_halfword_fetch attrs chunks sbuf pa len bytes txns result :
+  scalar_write_range attrs chunks sbuf pa len bytes txns result -> Forall halfword_fetch txns.
+Proof.
+  unfold scalar_write_range. destruct (Platform.pma_mem_type attrs).
+  - intros [-> _]. constructor.
+  - intros (fault & writes & Hwrites & -> & _).
+    apply halfword_fetch_app.
+    + apply scalar_drain_txns_halfword_fetch.
+    + now apply scalar_write_io_chunks_halfword_fetch in Hwrites.
+Qed.
+Local Hint Resolve scalar_write_range_halfword_fetch : core.
+
+Local Lemma load_scalar_halfword_fetch cfg cs priv sbuf tlb va w txns result :
+  load_scalar_using translate_addr cfg cs priv sbuf tlb va w txns result ->
+  Forall halfword_fetch txns.
+Proof.
+  unfold load_scalar_using. destruct (Platform.cfg_sail_scalar_access cfg && negb (is_aligned va w))%bool.
+  - induction 1; eauto 8.
+  - apply load_chunks_halfword_fetch.
+Qed.
+Local Hint Resolve load_scalar_halfword_fetch : core.
+
+Local Lemma store_scalar_halfword_fetch cfg cs priv sbuf tlb va w bytes txns result :
+  store_scalar_using translate_addr cfg cs priv sbuf tlb va w bytes txns result ->
+  Forall halfword_fetch txns.
+Proof.
+  unfold store_scalar_using. destruct (Platform.cfg_sail_scalar_access cfg && negb (is_aligned va w))%bool.
+  - induction 1; try solve [eauto 8].
+    unfold committed. eauto 8.
+  - apply store_chunks_halfword_fetch.
+Qed.
+Local Hint Resolve store_scalar_halfword_fetch : core.
+
 Theorem hart_step_halfword_fetch `{FloatOps} cfg irqs mtime h ev h' :
   hart_step cfg irqs mtime h ev h' ->
   match ev with HInternal => True | HBus ts => Forall halfword_fetch ts end.

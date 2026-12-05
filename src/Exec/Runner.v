@@ -602,6 +602,134 @@ Fixpoint exec_store_chunks
       end
   end.
 
+Fixpoint exec_scalar_read_chunks
+    (bcfg : VirtBoardConfig) (master : BusMaster) (sbuf : list StoreBufEntry)
+    (chunks : list (paddr * AccessWidth * bool)) (sys : ExecSysState)
+  : (list byte + paddr) * ExecSysState :=
+  match chunks with
+  | [] => (inl [], sys)
+  | (pa, w, allowed) :: rest =>
+      if allowed then
+        let '(resp, sys1) := exec_bus_route bcfg master (BusLoad pa w RData) sys in
+        match resp with
+        | BusFault => (inr pa, sys1)
+        | BusOk data =>
+            let '(result, sys2) := exec_scalar_read_chunks bcfg master sbuf rest sys1 in
+            match result with
+            | inr fault => (inr fault, sys2)
+            | inl bytes =>
+                (inl (sbuf_overlay_bytes sbuf pa (word_to_le_bytes w data) ++ bytes), sys2)
+            end
+        end
+      else (inr pa, sys)
+  end.
+
+Fixpoint exec_scalar_read_ranges
+    (bcfg : VirtBoardConfig) (cfg : PlatformConfig) (master : BusMaster)
+    (cs : CsrState) (priv : PrivilegeMode) (sbuf : list StoreBufEntry)
+    (tlb : TlbState) (ranges : list (vaddr * nat)) (sys : ExecSysState)
+  : MemLoadRes * list StoreBufEntry * ExecSysState :=
+  match ranges with
+  | [] => (LoadOk [] tlb, sbuf, sys)
+  | (va, len) :: rest =>
+      let '(tres, sys1) := exec_translate bcfg cfg master cs tlb priv AccLoad va sys in
+      match tres with
+      | TransFault exc => (LoadFault exc va tlb, sbuf, sys1)
+      | TransOk pa tlb1 =>
+          match pma_check_range cfg pa (Z.of_nat len) AccLoad false false with
+          | None => (LoadFault ExcLoadAccessFault va tlb1, sbuf, sys1)
+          | Some attrs =>
+              let chunks := scalar_physical_checks cs (effective_priv cs priv AccLoad) AccLoad pa len attrs in
+              let '(sbuf1, sys2) :=
+                match pma_mem_type attrs with
+                | MainMemory => (sbuf, sys1)
+                | IOMemory => ([], exec_drain_sbuf bcfg master sbuf sys1)
+                end in
+              let '(read, sys3) := exec_scalar_read_chunks bcfg master sbuf1 chunks sys2 in
+              match read with
+              | inr fault => (LoadFault ExcLoadAccessFault (scalar_fault_address va pa fault) tlb1, sbuf1, sys3)
+              | inl bytes =>
+                  let '(result, sbuf2, sys4) :=
+                    exec_scalar_read_ranges bcfg cfg master cs priv sbuf1 tlb1 rest sys3 in
+                  match result with
+                  | LoadOk later tlb2 => (LoadOk (bytes ++ later) tlb2, sbuf2, sys4)
+                  | LoadFault exc fault tlb2 => (LoadFault exc fault tlb2, sbuf2, sys4)
+                  end
+              end
+          end
+      end
+  end.
+
+Fixpoint exec_scalar_write_io_chunks (bcfg : VirtBoardConfig) (master : BusMaster)
+    (chunks : list (paddr * AccessWidth * bool)) (bytes : list byte) (sys : ExecSysState)
+  : option paddr * ExecSysState :=
+  match chunks with
+  | [] => (None, sys)
+  | (pa, w, _) :: rest =>
+      let n := width_bytes w in
+      let '(resp, sys1) :=
+        exec_bus_route bcfg master (BusStore pa w (le_bytes_to_word64 (firstn n bytes))) sys in
+      match resp with
+      | BusFault => (Some pa, sys1)
+      | BusOk _ => exec_scalar_write_io_chunks bcfg master rest (skipn n bytes) sys1
+      end
+  end.
+
+Fixpoint exec_scalar_write_ranges
+    (bcfg : VirtBoardConfig) (cfg : PlatformConfig) (master : BusMaster)
+    (cs : CsrState) (priv : PrivilegeMode) (sbuf : list StoreBufEntry)
+    (tlb : TlbState) (ranges : list (vaddr * nat)) (bytes : list byte) (sys : ExecSysState)
+  : MemStoreRes * ExecSysState :=
+  match ranges with
+  | [] => (StoreOk sbuf tlb, sys)
+  | (va, len) :: rest =>
+      let '(tres, sys1) := exec_translate bcfg cfg master cs tlb priv AccStore va sys in
+      match tres with
+      | TransFault exc => (StoreFault exc va sbuf tlb, sys1)
+      | TransOk pa tlb1 =>
+          match pma_check_range cfg pa (Z.of_nat len) AccStore false false with
+          | None => (StoreFault ExcStoreAccessFault va sbuf tlb1, sys1)
+          | Some attrs =>
+              let chunks := scalar_physical_checks cs (effective_priv cs priv AccStore) AccStore pa len attrs in
+              match scalar_first_denied chunks with
+              | Some fault => (StoreFault ExcStoreAccessFault (scalar_fault_address va pa fault) sbuf tlb1, sys1)
+              | None =>
+                  let range_bytes := firstn len bytes in
+                  let '(fault, sbuf1, sys2) :=
+                    match pma_mem_type attrs with
+                    | MainMemory => (None, sbuf_enqueue_bytes sbuf pa range_bytes, sys1)
+                    | IOMemory =>
+                        let sys2 := exec_drain_sbuf bcfg master sbuf sys1 in
+                        let '(fault, sys3) := exec_scalar_write_io_chunks bcfg master chunks range_bytes sys2 in
+                        (fault, [], sys3)
+                    end in
+                  match fault with
+                  | Some p => (StoreFault ExcStoreAccessFault (scalar_fault_address va pa p) sbuf1 tlb1, sys2)
+                  | None =>
+                      match rest with
+                      | [] => (StoreOk sbuf1 tlb1, sys2)
+                      | _ :: _ =>
+                          let sys3 := exec_drain_sbuf bcfg master sbuf1 sys2 in
+                          exec_scalar_write_ranges bcfg cfg master cs priv [] tlb1 rest (skipn len bytes) sys3
+                      end
+                  end
+              end
+          end
+      end
+  end.
+
+Definition exec_load_scalar bcfg cfg master cs priv sbuf tlb va w sys :=
+  if cfg_sail_scalar_access cfg && negb (is_aligned va w) then
+    let paged := translation_active cs (effective_priv cs priv AccLoad) in
+    exec_scalar_read_ranges bcfg cfg master cs priv sbuf tlb (scalar_virtual_ranges paged va w) sys
+  else exec_load_chunks bcfg cfg master cs priv sbuf tlb (split_access_chunks va w) sys.
+
+Definition exec_store_scalar bcfg cfg master cs priv sbuf tlb va w bytes sys :=
+  if cfg_sail_scalar_access cfg && negb (is_aligned va w) then
+    let paged := translation_active cs (effective_priv cs priv AccStore) in
+    exec_scalar_write_ranges bcfg cfg master cs priv sbuf tlb (scalar_virtual_ranges paged va w) bytes sys
+  else exec_store_chunks bcfg cfg master cs priv sbuf tlb (split_access_chunks va w) bytes sys.
+
 (** ** Executable Single-Hart Step (Using [FlocqFloatOps]) *)
 
 Definition exec_hart_step_with_wfi_exit (bcfg : VirtBoardConfig) (hid : nat)
@@ -676,8 +804,7 @@ Definition exec_hart_step_with_wfi_exit (bcfg : VirtBoardConfig) (hid : nat)
                     | I_Load w signed rd rs1 imm =>
                         let va := bv_add (read_xreg h rs1) imm in
                         let '(lres, sbuf2, sys2) :=
-                          exec_load_chunks bcfg cfg master (hart_csr h) (hart_priv h) [] tlb1
-                            (split_access_chunks va w) sys1
+                          exec_load_scalar bcfg cfg master (hart_csr h) (hart_priv h) [] tlb1 va w sys1
                         in
                         match lres with
                         | LoadOk bs tlb2 =>
@@ -690,8 +817,7 @@ Definition exec_hart_step_with_wfi_exit (bcfg : VirtBoardConfig) (hid : nat)
                         let va := bv_add (read_xreg h rs1) imm in
                         let bs := word_to_le_bytes w (read_xreg h rs2) in
                         let '(sres, sys2) :=
-                          exec_store_chunks bcfg cfg master (hart_csr h) (hart_priv h) [] tlb1
-                            (split_access_chunks va w) bs sys1
+                          exec_store_scalar bcfg cfg master (hart_csr h) (hart_priv h) [] tlb1 va w bs sys1
                         in
                         match sres with
                         | StoreOk sbuf2 tlb2 =>
@@ -789,8 +915,7 @@ Definition exec_hart_step_with_wfi_exit (bcfg : VirtBoardConfig) (hid : nat)
                           let w := match fw with Fp32 => W4 | Fp64 => W8 end in
                           let va := bv_add (read_xreg h rs1) imm in
                           let '(lres, sbuf2, sys2) :=
-                            exec_load_chunks bcfg cfg master (hart_csr h) (hart_priv h) [] tlb1
-                              (split_access_chunks va w) sys1
+                            exec_load_scalar bcfg cfg master (hart_csr h) (hart_priv h) [] tlb1 va w sys1
                           in
                           match lres with
                           | LoadOk bs tlb2 =>
@@ -808,8 +933,7 @@ Definition exec_hart_step_with_wfi_exit (bcfg : VirtBoardConfig) (hid : nat)
                           let va := bv_add (read_xreg h rs1) imm in
                           let bs := word_to_le_bytes w (read_freg h frs2) in
                           let '(sres, sys2) :=
-                            exec_store_chunks bcfg cfg master (hart_csr h) (hart_priv h) [] tlb1
-                              (split_access_chunks va w) bs sys1
+                            exec_store_scalar bcfg cfg master (hart_csr h) (hart_priv h) [] tlb1 va w bs sys1
                           in
                           match sres with
                           | StoreOk sbuf2 tlb2 =>

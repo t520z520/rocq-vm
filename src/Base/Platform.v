@@ -40,12 +40,13 @@ Record PlatformConfig : Type := BuildPlatformConfig {
   cfg_rsrv_exp    : N;    (* Reservation set size = 2^cfg_rsrv_exp bytes; 3 for 8B *)
   cfg_wfi_is_nop  : bool;
   cfg_allow_spurious_sc_failure : bool;
+  cfg_sail_scalar_access : bool;
 }.
 
 Definition mkPlatformConfig regions mvendorid marchid mimpid mhartid
     rsrv_exp wfi_is_nop : PlatformConfig :=
   BuildPlatformConfig regions mvendorid marchid mimpid mhartid
-    rsrv_exp wfi_is_nop true.
+    rsrv_exp wfi_is_nop true false.
 
 (** Check whether the half-open interval [addr, addr + len) lies completely
     inside a PMA region. *)
@@ -62,12 +63,12 @@ Fixpoint lookup_pma (regions : list PMARegion) (addr : paddr) (len : Z) : option
       else lookup_pma rs addr len
   end.
 
-Definition pma_check_access
-    (cfg : PlatformConfig) (addr : paddr) (w : AccessWidth) (acc : AccessType)
+Definition pma_check_range
+    (cfg : PlatformConfig) (addr : paddr) (len : Z) (acc : AccessType)
     (is_lrsc : bool) (is_ptw : bool) : option PMAAttributes :=
   if negb (paddr_valid addr) then None
   else
-    match lookup_pma (cfg_regions cfg) addr (width_bytes_Z w) with
+    match lookup_pma (cfg_regions cfg) addr len with
     | None => None
     | Some attrs =>
         let ok :=
@@ -88,6 +89,11 @@ Definition pma_check_access
         in
         if ok then Some attrs else None
     end.
+
+Definition pma_check_access
+    (cfg : PlatformConfig) (addr : paddr) (w : AccessWidth)
+    (acc : AccessType) (is_lrsc is_ptw : bool) : option PMAAttributes :=
+  pma_check_range cfg addr (width_bytes_Z w) acc is_lrsc is_ptw.
 
 (** PMA attribute presets matching [config/rocq-hart.json]. *)
 Definition pma_rom_attrs : PMAAttributes :=
@@ -116,4 +122,4 @@ Definition sail_rva20s64_exact_sc_platform : PlatformConfig :=
   let cfg := sail_rva20s64_platform in
   BuildPlatformConfig (cfg_regions cfg) (cfg_mvendorid cfg)
     (cfg_marchid cfg) (cfg_mimpid cfg) (cfg_mhartid cfg)
-    (cfg_rsrv_exp cfg) (cfg_wfi_is_nop cfg) false.
+    (cfg_rsrv_exp cfg) (cfg_wfi_is_nop cfg) false (cfg_sail_scalar_access cfg).

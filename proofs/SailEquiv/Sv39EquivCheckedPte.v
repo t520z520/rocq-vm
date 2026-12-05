@@ -203,7 +203,7 @@ Proof.
     + apply (proj1 (bv_unsigned_in_range 64 _)).
     + reflexivity.
     + exact (pte_ram_tor_fit _ _ _ _ _ Hprofile).
-  - unfold pma_check_access. rewrite Hvalid.
+  - unfold pma_check_access, pma_check_range. rewrite Hvalid.
     change (width_bytes_Z W8) with 8. unfold pa in Hregion. rewrite Hregion. discriminate.
   - exact (sail_read_pte_ram_profile _ _ _ _ _ _ Hprofile Halign Hnowrap).
 Qed.
