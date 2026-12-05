@@ -210,7 +210,7 @@ Qed.
 Lemma sv39_flush_all_va_retains_witness (tlb : TlbState) e sent asid :
   e ∈ tlb ->
   R_sv39_tlb_entry e sent ->
-  (forall a, asid = Some a -> tlb_asid e = a -> ST.TLB_Entry_global sent = pte_G (tlb_pte e)) ->
+  (forall a, asid = Some a -> tlb_asid e = a -> ST.TLB_Entry_global sent = tlb_global e) ->
   Sail.flush_TLB_Entry sent asid None None ST.S_Stage = false ->
   e ∈ sfence_vma_filter None asid tlb.
 Proof.
@@ -224,32 +224,24 @@ Proof.
   - assert (Htest : @eq_vec 16 (tlb_asid e) a = true) by now apply eq_vec_true_iff.
     rewrite Htest, (Hglobal a eq_refl Heq) in Hkeep.
     rewrite bool_decide_eq_true_2 by exact Heq.
-    now destruct (pte_G (tlb_pte e)).
+    now destruct (tlb_global e).
   - rewrite bool_decide_eq_false_2 by exact Hneq.
     now rewrite !andb_false_r.
 Qed.
 
-(** The all-VA form keeps the relation for an ASID-specific flush when
-    its witnesses agree on G for that ASID. The wildcard ASID form has
-    no such premise, since it removes all S-stage entries. *)
+(** Related entries carry the same ASID and effective G bit. *)
 Theorem sv39_flush_all_va_preserves_tlb asid tlb s :
   R_sv39_tlb_well_formed tlb s ->
-  (forall slot e sent a,
-    0 <= slot < 64 ->
-    vec_access_dec (ST.register_lookup flush_reg s) slot = Some sent ->
-    e ∈ tlb -> R_sv39_tlb_hit_entry e sent ->
-    asid = Some a -> tlb_asid e = a ->
-    ST.TLB_Entry_global sent = pte_G (tlb_pte e)) ->
   R_sv39_tlb_well_formed (sfence_vma_filter None asid tlb) (sail_sv39_flush_regs asid None s).
 Proof.
-  intros [Hrel Hwf] Hglobal. split.
+  intros [Hrel Hwf]. split.
   - intros slot sent Hbounds Hslot Hstage.
     destruct (sail_sv39_flush_survivor asid None s slot sent Hbounds Hslot) as [Hbefore Hkeep].
     destruct (Hrel slot sent Hbounds Hbefore Hstage) as [e [Hin Hentry]].
     exists e. split; [|exact Hentry].
     apply (sv39_flush_all_va_retains_witness tlb e sent asid Hin
       (sv39_tlb_hit_lookup _ _ Hentry)); [|exact Hkeep].
-    intros a Hasid Hsame. eapply Hglobal; eassumption.
+    intros a Hasid Hsame. exact (sv39_tlb_hit_global _ _ Hentry).
   - intros slot sent Hbounds Hslot Hstage.
     destruct (sail_sv39_flush_survivor asid None s slot sent Hbounds Hslot) as [Hbefore _].
     exact (Hwf slot sent Hbounds Hbefore Hstage).
@@ -266,8 +258,7 @@ Proof.
   intro Hwf.
   destruct (sail_sv39_flush_run base size None None s ram) as [tr [Hrun Htrace]].
   exists tr. split; [exact Hrun |]. split; [exact Htrace |].
-  apply sv39_flush_all_va_preserves_tlb; [exact Hwf |].
-  intros slot e sent a Hbounds Hslot Hin Hentry Habsurd. discriminate Habsurd.
+  now apply sv39_flush_all_va_preserves_tlb.
 Qed.
 (** In an all-address, ASID-specific flush, a represented entry with that
     ASID survives on each side exactly when that side treats it as global. *)
@@ -277,7 +268,7 @@ Theorem sv39_flush_all_va_selected_asid_retention (tlb : TlbState) e sent a :
   tlb_asid e = a ->
   (Sail.flush_TLB_Entry sent (Some a) None None ST.S_Stage = false <->
     ST.TLB_Entry_global sent = true) /\
-  (e ∈ sfence_vma_filter None (Some a) tlb <-> pte_G (tlb_pte e) = true).
+  (e ∈ sfence_vma_filter None (Some a) tlb <-> tlb_global e = true).
 Proof.
   intros Hin Hentry Hsame. split.
   - unfold Sail.flush_TLB_Entry.
@@ -288,41 +279,5 @@ Proof.
     rewrite Htest. now destruct (ST.TLB_Entry_global sent).
   - unfold sfence_vma_filter. rewrite elem_of_filter.
     rewrite bool_decide_eq_true_2 by exact Hsame.
-    destruct (pte_G (tlb_pte e)); cbn; intuition discriminate.
-Qed.
-
-(** The inherited-global disagreement makes the occupied-slot relation
-    fail after all-VA ASID invalidation. Every possible witness for this
-    surviving slot has its ASID and its non-global leaf PTE. *)
-Theorem sv39_flush_all_va_inherited_global_breaks_relation (tlb : TlbState) s slot e sent a :
-  0 <= slot < 64 ->
-  vec_access_dec (ST.register_lookup flush_reg s) slot = Some sent ->
-  e ∈ tlb ->
-  R_sv39_tlb_hit_entry e sent ->
-  tlb_asid e = a ->
-  ST.TLB_Entry_global sent = true ->
-  pte_G (tlb_pte e) = false ->
-  ~ R_sv39_tlb (sfence_vma_filter None (Some a) tlb) (sail_sv39_flush_regs (Some a) None s).
-Proof.
-  intros Hbounds Hslot Hin Hentry Hsame Hsail Hleaf Hrel.
-  pose proof (sv39_tlb_hit_lookup _ _ Hentry) as Hlookup.
-  destruct (sv39_flush_all_va_selected_asid_retention tlb e sent a Hin Hlookup Hsame)
-    as [Hsail_retained _].
-  assert (Hafter :
-    vec_access_dec (ST.register_lookup flush_reg (sail_sv39_flush_regs (Some a) None s)) slot = Some sent).
-  { rewrite sail_sv39_flush_slots, Hslot by exact Hbounds.
-    unfold sail_sv39_tlb_keep. now rewrite (proj2 Hsail_retained Hsail). }
-  destruct (Hrel slot sent Hbounds Hafter (sv39_tlb_stage _ _ Hlookup)) as
-    [other [Hother Hotherentry]].
-  pose proof (sv39_tlb_hit_lookup _ _ Hotherentry) as Hotherlookup.
-  assert (Hother_asid : tlb_asid other = a).
-  { rewrite <- (sv39_tlb_asid _ _ Hotherlookup), (sv39_tlb_asid _ _ Hlookup). exact Hsame. }
-  assert (Hother_leaf : pte_G (tlb_pte other) = false).
-  { rewrite <- (sv39_tlb_hit_pte _ _ Hotherentry), (sv39_tlb_hit_pte _ _ Hentry). exact Hleaf. }
-  assert (Hother_in : other ∈ tlb).
-  { unfold sfence_vma_filter in Hother. now apply elem_of_filter in Hother as [_ ?]. }
-  destruct (sv39_flush_all_va_selected_asid_retention tlb other sent a
-    Hother_in Hotherlookup Hother_asid) as [_ Hrocq_retained].
-  pose proof (proj1 Hrocq_retained Hother) as Hbad.
-  congruence.
+    destruct (tlb_global e); cbn; intuition discriminate.
 Qed.

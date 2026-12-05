@@ -120,3 +120,49 @@ Inductive clint_bus_step (base size : Z) (num_harts : nat) : BusSlaveRel ClintSt
      | BusAMO _ _ _ _ => True
      end) ->
     clint_bus_step base size num_harts req st BusFault st.
+
+Inductive ClintProfile :=
+| ClintQemuVirt
+| ClintSailHartZero.
+
+(* The single-hart Sail device exposes only its own MSIP and MTIMECMP.
+   W8 MSIP uses the same addressed bit as W4. Check the original width
+   against the aperture before selecting the register access width. *)
+Definition sail_clint_register_width (size off : Z) (w : AccessWidth) : option AccessWidth :=
+  if bool_decide (0 <= off /\ off + width_bytes_Z w <= size) then
+    match off, w with
+    | 0, W4 | 0, W8 => Some W4
+    | 0x4000, W4 | 0x4004, W4 | 0xBFF8, W4 | 0xBFFC, W4 => Some W4
+    | 0x4000, W8 | 0xBFF8, W8 => Some W8
+    | _, _ => None
+    end
+  else None.
+
+Definition sail_clint_transaction (base size : Z) (req : BusReq) (st : ClintState)
+    : BusResp * ClintState :=
+  match req with
+  | BusLoad a w _ =>
+      let off := bv_unsigned a - base in
+      match sail_clint_register_width size off w with
+      | Some reg_width =>
+          match clint_read_reg 1 st off reg_width with
+          | Some v => (BusOk v, st)
+          | None => (BusFault, st)
+          end
+      | None => (BusFault, st)
+      end
+  | BusStore a w d =>
+      let off := bv_unsigned a - base in
+      match sail_clint_register_width size off w with
+      | Some reg_width => (BusOk (Z_to_bv 64 0), clint_write_reg 1 st off reg_width d)
+      | None => (BusFault, st)
+      end
+  | BusAMO _ _ _ _ => (BusFault, st)
+  end.
+
+Definition clint_profile_step (profile : ClintProfile) (base size : Z) (num_harts : nat)
+    : BusSlaveRel ClintState :=
+  match profile with
+  | ClintQemuVirt => clint_bus_step base size num_harts
+  | ClintSailHartZero => fun req st resp st' => sail_clint_transaction base size req st = (resp, st')
+  end.

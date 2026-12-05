@@ -10,15 +10,8 @@ From RocqVMProofs.SailEquiv Require Import
 Open Scope Z_scope.
 
 (* ------------------------------------------------------------------ *)
-(* WFI wake: the forced-exit TW result and the real wake branch.       *)
-(*                                                                    *)
-(* The generated [run_hart_waiting] checks mstatus.TW on the forced    *)
-(* WFI exit path.  It does not globally ignore TW.  The handwritten    *)
-(* model may trap immediately at WFI entry, while this faithful Sail   *)
-(* export traps on forced exit; the ISA permits such a bounded wait.   *)
-(* This file proves the actual generated outcomes and records the      *)
-(* phase-aware PC/counter relation needed to schedule the two models.  *)
-(* It does not edit vendored Sail or any shared source file.           *)
+(* WFI wake: generated Sail wake and forced-exit outcomes, alongside  *)
+(* direct consequences of the current handwritten waiting transition.  *)
 (* ------------------------------------------------------------------ *)
 
 Module SI := ST.Interface.
@@ -190,151 +183,41 @@ Proof.
 Qed.
 
 (* ------------------------------------------------------------------ *)
-(* Phase-aware relation sketch.                                       *)
-(*                                                                    *)
-(* While the VM is waiting, the handwritten PC has already advanced   *)
-(* to [pc + 4], while the Sail PC is still on WFI and nextPC holds     *)
-(* [pc + 4].  The VM counters are one retirement ahead of the Sail     *)
-(* counters.  A wake run writes HART_ACTIVE but does not commit PC or  *)
-(* retire the instruction; a following [tick_pc] commits to the VM PC. *)
-(* ------------------------------------------------------------------ *)
+(* Handwritten waiting outcomes.  A timed stay increments mcycle only;
+   exit retires WFI at the original PC + 4, while a TW fault traps.       *)
 
-Definition wfi_wait_pc_phase (h : HartState) (s : ST.regstate) : Prop :=
-  hart_wait h = true /\
-  hart_pc h = PCBridge.sail_nextpc s /\
-  PCBridge.sail_nextpc s = bv_add_Z (PCBridge.sail_pc s) 4.
+Section VmWait.
+Context `{FloatOps}.
 
-Definition wfi_retired_phase (cs : CsrState) (s : ST.regstate)
-    (inc_cy inc_ir : bool) : Prop :=
-  csr_mcycle cs =
-    (if inc_cy then bv_add_Z (ST.register_lookup ClockBridge.sail_mcycle_reg s) 1
-     else ST.register_lookup ClockBridge.sail_mcycle_reg s) /\
-  csr_minstret cs =
-    (if inc_ir then bv_add_Z (ST.register_lookup ClockBridge.sail_minstret_reg s) 1
-     else ST.register_lookup ClockBridge.sail_minstret_reg s).
+Lemma step_waiting_wfi_timed_stay irqs mtime h
+    (Hidle : pending_interrupts (hart_csr h) irqs mtime = Z_to_bv 64 0)
+    (Hnoexit : irq_exit_wfi irqs = false) :
+  step_waiting_wfi irqs mtime h = tick_waiting_hart h.
+Proof. unfold step_waiting_wfi. rewrite Hidle, Hnoexit. reflexivity. Qed.
 
-Definition wfi_waiting_phase (h : HartState) (s : ST.regstate)
-    (info : ST.instr_info) : Prop :=
-  wfi_wait_pc_phase h s /\
-  ST.register_lookup SailPostlude.sail_hart_state_reg s =
-    ST.HART_WAITING (ST.WAIT_WFI, info).
-
-Definition wfi_woken_phase (h : HartState) (s : ST.regstate)
-    (inc_cy inc_ir : bool) : Prop :=
-  wfi_wait_pc_phase h s /\
-  ST.register_lookup SailPostlude.sail_hart_state_reg s = ST.HART_ACTIVE tt /\
-  wfi_retired_phase (hart_csr h) s inc_cy inc_ir.
-
-Lemma sail_wake_active_state_hart s :
-  ST.register_lookup SailPostlude.sail_hart_state_reg (sail_wake_active_state s) =
-  ST.HART_ACTIVE tt.
-Proof. unfold sail_wake_active_state. apply register_lookup_set_same. Qed.
-
-Lemma sail_wake_active_state_pc s :
-  PCBridge.sail_pc (sail_wake_active_state s) = PCBridge.sail_pc s.
+Lemma step_waiting_wfi_pending_exit irqs mtime h
+    (Hpending : pending_interrupts (hart_csr h) irqs mtime <> Z_to_bv 64 0) :
+  step_waiting_wfi irqs mtime h = retire_waiting_wfi h.
 Proof.
-  unfold sail_wake_active_state, PCBridge.sail_pc, PCBridge.sail_pc_reg,
-    SailPostlude.sail_hart_state_reg.
-  apply (register_lookup_set_other (ST.R_HartState ST.hart_state)
-    (ST.R_bitvector_64 ST.PC)). reflexivity.
+  unfold step_waiting_wfi.
+  destruct (bool_decide (pending_interrupts (hart_csr h) irqs mtime <> Z_to_bv 64 0)) eqn:E.
+  - reflexivity.
+  - apply bool_decide_eq_false in E. contradiction.
 Qed.
 
-Lemma sail_wake_active_state_nextpc s :
-  PCBridge.sail_nextpc (sail_wake_active_state s) = PCBridge.sail_nextpc s.
-Proof.
-  unfold sail_wake_active_state, PCBridge.sail_nextpc, PCBridge.sail_nextpc_reg,
-    SailPostlude.sail_hart_state_reg.
-  apply (register_lookup_set_other (ST.R_HartState ST.hart_state)
-    (ST.R_bitvector_64 ST.nextPC)). reflexivity.
-Qed.
+Lemma step_waiting_wfi_forced_exit irqs mtime h
+    (Hidle : pending_interrupts (hart_csr h) irqs mtime = Z_to_bv 64 0)
+    (Hex : irq_exit_wfi irqs = true)
+    (Htw : wfi_tw_fault h = false) :
+  step_waiting_wfi irqs mtime h = retire_waiting_wfi h.
+Proof. unfold step_waiting_wfi. rewrite Hidle, Hex, Htw. reflexivity. Qed.
 
-Lemma sail_wake_active_state_mcycle s :
-  ST.register_lookup ClockBridge.sail_mcycle_reg (sail_wake_active_state s) =
-  ST.register_lookup ClockBridge.sail_mcycle_reg s.
-Proof.
-  unfold sail_wake_active_state, ClockBridge.sail_mcycle_reg,
-    SailPostlude.sail_hart_state_reg.
-  apply (register_lookup_set_other (ST.R_HartState ST.hart_state)
-    (ST.R_bitvector_64 ST.mcycle)). reflexivity.
-Qed.
+Lemma step_waiting_wfi_forced_tw_trap irqs mtime h
+    (Hidle : pending_interrupts (hart_csr h) irqs mtime = Z_to_bv 64 0)
+    (Hex : irq_exit_wfi irqs = true)
+    (Htw : wfi_tw_fault h = true) :
+  step_waiting_wfi irqs mtime h =
+    apply_trap h false (exception_code ExcIllegalInstr) (Z_to_bv 64 0x10500073).
+Proof. unfold step_waiting_wfi. rewrite Hidle, Hex, Htw. reflexivity. Qed.
 
-Lemma sail_wake_active_state_minstret s :
-  ST.register_lookup ClockBridge.sail_minstret_reg (sail_wake_active_state s) =
-  ST.register_lookup ClockBridge.sail_minstret_reg s.
-Proof.
-  unfold sail_wake_active_state, ClockBridge.sail_minstret_reg,
-    SailPostlude.sail_hart_state_reg.
-  apply (register_lookup_set_other (ST.R_HartState ST.hart_state)
-    (ST.R_bitvector_64 ST.minstret)). reflexivity.
-Qed.
-
-Lemma wfi_wait_pc_phase_after_wake h s
-    (H : wfi_wait_pc_phase h s) :
-  wfi_wait_pc_phase h (sail_wake_active_state s).
-Proof.
-  unfold wfi_wait_pc_phase in *.
-  destruct H as [Hw [Hpc Hnext]].
-  split; [exact Hw | split].
-  - rewrite sail_wake_active_state_nextpc. exact Hpc.
-  - rewrite sail_wake_active_state_nextpc, sail_wake_active_state_pc. exact Hnext.
-Qed.
-
-Lemma wfi_retired_phase_after_wake cs s inc_cy inc_ir
-    (H : wfi_retired_phase cs s inc_cy inc_ir) :
-  wfi_retired_phase cs (sail_wake_active_state s) inc_cy inc_ir.
-Proof.
-  unfold wfi_retired_phase in *.
-  destruct H as [Hcy Hir].
-  split.
-  - rewrite sail_wake_active_state_mcycle. exact Hcy.
-  - rewrite sail_wake_active_state_minstret. exact Hir.
-Qed.
-
-Lemma wfi_woken_phase_from_waiting h s info inc_cy inc_ir
-    (Hwait : wfi_waiting_phase h s info)
-    (Hcount : wfi_retired_phase (hart_csr h) s inc_cy inc_ir) :
-  wfi_woken_phase h (sail_wake_active_state s) inc_cy inc_ir.
-Proof.
-  unfold wfi_waiting_phase in Hwait.
-  destruct Hwait as [Hpc _].
-  unfold wfi_woken_phase.
-  split; [now apply wfi_wait_pc_phase_after_wake | split].
-  - apply sail_wake_active_state_hart.
-  - now apply wfi_retired_phase_after_wake.
-Qed.
-
-Lemma sail_tick_pc_commits_to_vm_pc fallback h s
-    (Hphase : wfi_wait_pc_phase h s) :
-  exists s' tr, sail_run (with_registers fallback) (Sail.tick_pc tt) s tt s' tr /\
-    PCBridge.sail_pc s' = hart_pc h.
-Proof.
-  destruct (PCBridge.sail_tick_pc_runs fallback s) as [tr Hrun].
-  exists (PCBridge.put_sail_pc s (PCBridge.sail_nextpc s)), tr.
-  split; [exact Hrun |].
-  unfold wfi_wait_pc_phase in Hphase.
-  destruct Hphase as [_ [Hpc _]].
-  rewrite PCBridge.sail_pc_put_pc. symmetry. exact Hpc.
-Qed.
-
-(* A concrete schedule fragment: real wake run, then a real PC commit.
-   This is the point at which the post-wake Sail PC matches the VM PC. *)
-Theorem sail_machine_wake_then_tick_commits_vm_pc
-    fallback h s step_no info exit_wait
-    (Hwake : exists tr, sail_run (with_registers fallback)
-      (Sail.shouldWakeForInterrupt tt) s true s tr)
-    (Hphase : wfi_wait_pc_phase h s) :
-  exists s2 tr1 tr2,
-    sail_run (with_registers fallback)
-      (Sail.run_hart_waiting step_no ST.WAIT_WFI info exit_wait) s
-      (ST.Step_Execute (ST.Retire_Success tt, info))
-      (sail_wake_active_state s) tr1 /\
-    sail_run (with_registers fallback) (Sail.tick_pc tt)
-      (sail_wake_active_state s) tt s2 tr2 /\
-    PCBridge.sail_pc s2 = hart_pc h.
-Proof.
-  destruct (sail_run_hart_waiting_wake_success fallback s step_no
-    ST.WAIT_WFI info exit_wait Hwake) as [t1 Hrun].
-  destruct (sail_tick_pc_commits_to_vm_pc fallback h (sail_wake_active_state s)
-    (wfi_wait_pc_phase_after_wake h s Hphase)) as [s2 [t2 [Htick Hpc]]].
-  exists s2, t1, t2. split; [exact Hrun | split; assumption].
-Qed.
+End VmWait.

@@ -75,7 +75,7 @@ Theorem R_sv39_tlb_well_formed_walk_fill s tlb asid vmid va pte pte_addr lvl glo
   pte_is_valid_shape pte = true ->
   pte_is_leaf pte = true ->
   (pte_G pte = true -> global = true) ->
-  R_sv39_tlb_well_formed ({[mkTlbEntry asid (va_vpn va) lvl pte]} ∪ tlb)
+  R_sv39_tlb_well_formed ({[BuildTlbEntry asid (va_vpn va) lvl pte global]} ∪ tlb)
     (sail_sv39_tlb_fill_regs s asid vmid (va_vpn va)
       (sail_sv39_leaf_ppn (sv39_level_nat lvl) va pte) pte pte_addr ST.PBMT_PMA
       (Z.of_nat (sv39_level_nat lvl)) global).
@@ -125,7 +125,7 @@ Theorem sv39_translate_canonical_success_preserves_tlb_on_miss cfg cs tlb vm_pri
     MachineWord.N_to_word 1 0 ->
   sv39_success_walk_reads cfg cs eff vm_access base size va s ram 2 table txns leaf_level leaf_pte ->
   translate_addr cfg cs tlb vm_priv vm_access va txns
-    (TransOk pa ({[mkTlbEntry asid (va_vpn va) (level_of_nat leaf_level) leaf_pte]} ∪ tlb)) /\
+    (TransOk pa ({[BuildTlbEntry asid (va_vpn va) (level_of_nat leaf_level) leaf_pte (ptw_trace_global txns)]} ∪ tlb)) /\
   exists tr pte_addr global,
     let s' := sail_sv39_tlb_fill_regs s asid (Sail.zeros' 14) (va_vpn va)
       (sail_sv39_leaf_ppn leaf_level va leaf_pte) leaf_pte pte_addr ST.PBMT_PMA
@@ -135,7 +135,7 @@ Theorem sv39_translate_canonical_success_preserves_tlb_on_miss cfg cs tlb vm_pri
       (Values.Ok (ST.Physaddr pa, ST.PBMT_PMA, tt)) (s', ram) tr /\
     ptw_read_txns base size tr = txns /\
     global = sv39_walk_has_global txns /\
-    R_sv39_tlb_well_formed ({[mkTlbEntry asid (va_vpn va) (level_of_nat leaf_level) leaf_pte]} ∪ tlb) s'.
+    R_sv39_tlb_well_formed ({[BuildTlbEntry asid (va_vpn va) (level_of_nat leaf_level) leaf_pte (ptw_trace_global txns)]} ∪ tlb) s'.
 Proof.
   intros eff table asid pa Hwf Hactive Hcanon Hpriv Haccess Hsatp Hstatus Hmiss
     Hmisa Hsxl Huser Hsse Hpbmt Hreads.
@@ -150,78 +150,20 @@ Proof.
   pose proof (R_sv39_tlb_well_formed_walk_fill s tlb asid (Sail.zeros' 14) va leaf_pte
     pte_addr (level_of_nat leaf_level) global Hwf Hshape Hleaf) as Hfilled.
   rewrite sv39_level_nat_roundtrip in Hfilled by lia.
-  apply Hfilled. rewrite Hglobal. exact Hglobal_leaf.
+  assert (Hg : pte_G leaf_pte = true -> global = true).
+  { rewrite Hglobal. exact Hglobal_leaf. }
+  change (global = ptw_trace_global txns) in Hglobal. rewrite <- Hglobal.
+  exact (Hfilled Hg).
 Qed.
 
-(** Compare the same VPN tag under the two global bits. Using the entry's
-    own ASID as a lookup isolates the VPN comparison for every page size. *)
-Lemma sail_sv39_tlb_match_using_own_asid e sent asid vmid va :
-  R_sv39_tlb_entry e sent ->
-  Sail.match_TLB_Entry sent asid vmid (@Sail.sign_extend' 27 47 (va_vpn va)) ST.S_Stage =
-  ((ST.TLB_Entry_global sent || bool_decide (tlb_asid e = asid)) &&
-    tlb_entry_matches_va e (tlb_asid e) va)%bool.
-Proof.
-  intro Hentry.
-  pose proof (sail_sv39_tlb_match_agrees e sent (tlb_asid e) vmid va Hentry
-    (or_intror eq_refl)) as Hown.
-  rewrite <- Hown.
-  unfold Sail.match_TLB_Entry. cbn beta iota zeta.
-  rewrite (sv39_tlb_asid _ _ Hentry).
-  assert (Htest : forall a, @eq_vec 16 (tlb_asid e) a = bool_decide (tlb_asid e = a)).
-  { intro a. apply Bool.eq_true_iff_eq. now rewrite eq_vec_true_iff, bool_decide_eq_true. }
-  assert (Hown_test : bool_decide (tlb_asid e = tlb_asid e) = true) by now apply bool_decide_eq_true.
-  rewrite !Htest, Hown_test. now rewrite Bool.orb_true_r, Bool.andb_true_l.
-Qed.
-
-Lemma sv39_tlb_match_using_own_asid e asid va :
-  tlb_entry_matches_va e asid va =
-  ((pte_G (tlb_pte e) || bool_decide (tlb_asid e = asid)) &&
-    tlb_entry_matches_va e (tlb_asid e) va)%bool.
-Proof.
-  unfold tlb_entry_matches_va.
-  assert (Hown_test : bool_decide (tlb_asid e = tlb_asid e) = true) by now apply bool_decide_eq_true.
-  rewrite Hown_test. now rewrite Bool.orb_true_r, Bool.andb_true_l.
-Qed.
-
-Theorem sv39_tlb_inherited_global_hit_iff e sent asid vmid va :
-  R_sv39_tlb_entry e sent ->
-  (Sail.match_TLB_Entry sent asid vmid (@Sail.sign_extend' 27 47 (va_vpn va)) ST.S_Stage = true /\
-    tlb_entry_matches_va e asid va = false) <->
-  (ST.TLB_Entry_global sent = true /\ pte_G (tlb_pte e) = false /\
-    tlb_asid e <> asid /\ tlb_entry_matches_va e (tlb_asid e) va = true).
-Proof.
-  intro Hentry.
-  rewrite (sail_sv39_tlb_match_using_own_asid e sent asid vmid va Hentry),
-    (sv39_tlb_match_using_own_asid e asid va).
-  destruct (bool_decide (tlb_asid e = asid)) eqn:Hasid.
-  - apply bool_decide_eq_true in Hasid. rewrite !orb_true_r, !andb_true_l. intuition congruence.
-  - apply bool_decide_eq_false in Hasid. rewrite !orb_false_r.
-    destruct (ST.TLB_Entry_global sent), (pte_G (tlb_pte e)), (tlb_entry_matches_va e (tlb_asid e) va);
-      cbn; intuition discriminate.
-Qed.
-
-Theorem sv39_tlb_selected_match_cases e sent asid vmid va :
+Theorem sail_sv39_cached_entry_match_agrees e sent asid vmid va :
   R_sv39_tlb_hit_entry e sent ->
-  (pte_G (ST.TLB_Entry_pte sent) = true -> ST.TLB_Entry_global sent = true) ->
-  let hit := Sail.match_TLB_Entry sent asid vmid (@Sail.sign_extend' 27 47 (va_vpn va)) ST.S_Stage in
-  (tlb_entry_matches_va e asid va = true -> hit = true) /\
-  (hit = true ->
-    (tlb_entry_matches_va e asid va = true /\
-      (ST.TLB_Entry_global sent = pte_G (tlb_pte e) \/ tlb_asid e = asid)) \/
-    (tlb_entry_matches_va e asid va = false /\
-      ST.TLB_Entry_global sent = true /\ pte_G (tlb_pte e) = false /\ tlb_asid e <> asid)).
+  Sail.match_TLB_Entry sent asid vmid (@Sail.sign_extend' 27 47 (va_vpn va)) ST.S_Stage =
+  tlb_entry_matches_va e asid va.
 Proof.
-  intros Hentry Hglobal hit. subst hit.
-  rewrite (sv39_tlb_hit_pte _ _ Hentry) in Hglobal.
-  rewrite (sail_sv39_tlb_match_using_own_asid e sent asid vmid va
-    (sv39_tlb_hit_lookup _ _ Hentry)).
-  rewrite (sv39_tlb_match_using_own_asid e asid va).
-  destruct (bool_decide (tlb_asid e = asid)) eqn:Hasid.
-  - apply bool_decide_eq_true in Hasid. rewrite !orb_true_r, !andb_true_l. intuition.
-  - apply bool_decide_eq_false in Hasid. rewrite !orb_false_r.
-    destruct (pte_G (tlb_pte e)), (ST.TLB_Entry_global sent),
-      (tlb_entry_matches_va e (tlb_asid e) va);
-      cbn in *; intuition discriminate.
+  intro Hentry. apply sail_sv39_tlb_match_agrees.
+  - exact (sv39_tlb_hit_lookup _ _ Hentry).
+  - left. exact (sv39_tlb_hit_global _ _ Hentry).
 Qed.
 
 Local Lemma sail_sv39_match_s_stage sent asid vmid (vpn : mword 27) :
@@ -243,10 +185,7 @@ Theorem sv39_tlb_well_formed_select tlb s asid vmid va :
     vec_access_dec (ST.register_lookup tlb_reg s)
       (Sail.tlb_hash 39 (va_vpn va) ST.S_Stage) = Some sent /\
     pte_is_valid_shape (tlb_pte e) = true /\ pte_is_leaf (tlb_pte e) = true /\
-    ((tlb_entry_matches_va e asid va = true /\
-        (ST.TLB_Entry_global sent = pte_G (tlb_pte e) \/ tlb_asid e = asid)) \/
-     (tlb_entry_matches_va e asid va = false /\ ST.TLB_Entry_global sent = true /\
-        pte_G (tlb_pte e) = false /\ tlb_asid e <> asid)).
+    tlb_entry_matches_va e asid va = true.
 Proof.
   intros [Hrel Hwf].
   pose proof (sv39_tlb_hash_bounds (va_vpn va)) as Hbounds.
@@ -256,12 +195,12 @@ Proof.
       ST.S_Stage) eqn:Hmatch.
     + right. pose proof (sail_sv39_match_s_stage sent asid vmid (va_vpn va) Hmatch) as Hstage.
       destruct (Hrel _ _ Hbounds Hslot Hstage) as [e [Hin Hentry]].
-      destruct (Hwf _ _ Hbounds Hslot Hstage) as [Hshape [Hleaf Hglobal]].
-      destruct (sv39_tlb_selected_match_cases e sent asid vmid va Hentry Hglobal) as [_ Hcases].
+      destruct (Hwf _ _ Hbounds Hslot Hstage) as [Hshape [Hleaf _]].
+      pose proof (sail_sv39_cached_entry_match_agrees e sent asid vmid va Hentry) as Htest.
       rewrite (sv39_tlb_hit_pte _ _ Hentry) in Hshape, Hleaf.
       exists e, sent. split; [exact Hin |]. split; [exact Hentry |].
       split; [reflexivity |]. split; [exact Hshape |]. split; [exact Hleaf |].
-      now apply Hcases.
+      rewrite Htest in Hmatch. exact Hmatch.
     + left. unfold tlb_reg in Hslot. unfold s_stage_tlb_misses. now rewrite Hslot.
   - left. now apply s_stage_tlb_misses_empty.
 Qed.
@@ -289,49 +228,32 @@ Proof.
   - intros [e [Hin [Hmatch [Hperm ->]]]]. eapply Trans_TlbHitOk; eassumption.
 Qed.
 
-(** Once a walk inherited G with the leaf G bit clear, another ASID can
-    hit the installed Sail slot for the same VA. The inserted RocqVM
-    entry fails that lookup because it stores the leaf PTE. *)
+(** Both caches can reuse the filled entry under a different ASID when
+    a nonleaf provided G and the leaf G bit is clear. *)
 Theorem sail_sv39_lookup_inherited_global_fill base size s ram old_asid asid vmid
     va pte pte_addr lvl :
-  old_asid <> asid ->
-  pte_G pte = false ->
   let idx := Sail.tlb_hash 39 (va_vpn va) ST.S_Stage in
   let ppn := sail_sv39_leaf_ppn (sv39_level_nat lvl) va pte in
   let level := Z.of_nat (sv39_level_nat lvl) in
   let ent := sail_sv39_tlb_fill_entry old_asid vmid (va_vpn va) ppn pte pte_addr ST.PBMT_PMA level true in
   let filled := sail_sv39_tlb_fill_regs s old_asid vmid (va_vpn va) ppn pte pte_addr ST.PBMT_PMA level true in
-  let e := mkTlbEntry old_asid (va_vpn va) lvl pte in
+  let e := BuildTlbEntry old_asid (va_vpn va) lvl pte true in
   exists tr,
     sail_run (registers_and_pte_reads base size)
       (Sail.lookup_TLB 39 asid vmid (va_vpn va) ST.S_Stage)
       (filled, ram) (Some (idx, ent)) (filled, ram) tr /\
     ptw_read_txns base size tr = [] /\
-    tlb_entry_matches_va e asid va = false.
+    tlb_entry_matches_va e asid va = true.
 Proof.
-  intros Hasid HG idx ppn level ent filled e.
-  assert (Hentry : R_sv39_tlb_entry e ent) by apply sail_sv39_filled_lookup_entry.
-  assert (Hown : tlb_entry_matches_va e (tlb_asid e) va = true).
-  { unfold tlb_entry_matches_va, e. cbn [tlb_asid tlb_pte tlb_level tlb_vpn].
-    rewrite bool_decide_eq_true_2, Bool.orb_true_r, Bool.andb_true_l by reflexivity.
-    destruct lvl; now rewrite bool_decide_eq_true_2 by reflexivity. }
-  destruct (proj2 (sv39_tlb_inherited_global_hit_iff e ent asid vmid va Hentry)
-    (conj eq_refl (conj HG (conj Hasid Hown)))) as [Hmatch Hmiss].
+  intros idx ppn level ent filled e.
+  assert (Hmatch : tlb_entry_matches_va e asid va = true).
+  { unfold tlb_entry_matches_va, e. cbn [tlb_global tlb_level tlb_vpn].
+    destruct lvl; cbn [orb andb]; apply bool_decide_eq_true_2; reflexivity. }
   assert (Hslot : vec_access_dec (ST.register_lookup tlb_reg filled) idx = Some ent).
   { unfold filled, tlb_reg. rewrite sail_sv39_tlb_fill_slots by apply sv39_tlb_hash_bounds.
     unfold idx. destruct (Z.eq_dec _ _); [reflexivity | contradiction]. }
-  unfold Sail.lookup_TLB. eexists. split.
-  - eapply SailRunNext; [reflexivity |]. cbn beta zeta.
-    lazymatch goal with
-    | |- context [vec_access_dec ?entries ?index] =>
-      assert (Hselected : vec_access_dec entries index = Some ent) by exact Hslot;
-      rewrite Hselected
-    end.
-    lazymatch goal with
-    | |- context [Sail.match_TLB_Entry ?entry ?aid ?mid ?vpn ?stage] =>
-      assert (Hselected_match : Sail.match_TLB_Entry entry aid mid vpn stage = true) by exact Hmatch;
-      rewrite Hselected_match
-    end.
-    constructor.
-  - now split.
+  destruct (sail_sv39_tlb_lookup_agrees base size filled ram e ent asid vmid va
+    (va_vpn va) ltac:(apply sail_sv39_filled_lookup_entry) (or_introl eq_refl)
+    Hslot eq_refl Hmatch) as [tr [Hlookup Htrace]].
+  exists tr. split; [exact Hlookup | now split].
 Qed.

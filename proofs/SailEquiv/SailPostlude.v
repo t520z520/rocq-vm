@@ -39,7 +39,7 @@ Definition sail_hart_state_reg : ST.register := ST.R_HartState ST.hart_state.
    when Sdtrig is disabled. *)
 Definition sail_check_active_retirement (priv : ST.Privilege) (reentrant : bool) : ST.M unit :=
   ST.Defs.bind (ST.Defs.read_reg sail_hart_state_reg) (fun hs =>
-    ST.Defs.bind (ST.Defs.assert_exp (Sail.hart_is_active hs) "postlude/step.sail:314.39-314.40")
+    ST.Defs.bind (ST.Defs.assert_exp (Sail.hart_is_active hs) "postlude/step.sail:319.39-319.40")
       (fun _ => Sail.match_icount_triggers priv reentrant)).
 
 Lemma sail_match_icount_triggers_disabled priv reentrant :

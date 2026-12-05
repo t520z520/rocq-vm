@@ -1,7 +1,7 @@
 From Stdlib Require Import ZArith List Bool.
 From stdpp Require Import base numbers bitvector.definitions gmap sets.
 From RocqVM.Base Require Import Types BitOps Platform.
-From RocqVM.Bus Require Import Interface RAM CLINT PLIC UART VirtioBlk.
+From RocqVM.Bus Require Import Interface RAM CLINT PLIC UART VirtioBlk SailInterruptGenerator.
 From RocqVM.ISA Require Import Ast Decode IntArith FloatOps FloatFlocq PMP CSR Sv39 Hart.
 From RocqVM.Machine Require Import Virt.
 From RocqVM.Exec Require Import FastMem.
@@ -16,7 +16,7 @@ Open Scope Z_scope.
     [VirtioBlk], [Virt]) while backing RAM, Boot ROM, and the [virtio-blk]
     disk image with [fast_mem] (extracted to OCaml [Bytes.t] + [Int64.t]). *)
 
-Record ExecSysState : Type := mkExecSysState {
+Record ExecSysState : Type := BuildExecSysState {
   esys_harts : gmap nat HartState;
   esys_rom   : fast_mem;
   esys_ram   : fast_mem;
@@ -25,7 +25,11 @@ Record ExecSysState : Type := mkExecSysState {
   esys_uart  : UartState;
   esys_blk   : VirtioBlkState;
   esys_disk  : fast_mem;
+  esys_sig   : SailSigState;
 }.
+
+Definition mkExecSysState harts rom ram clint plic uart blk disk :=
+  BuildExecSysState harts rom ram clint plic uart blk disk init_sail_sig_state.
 
 Definition init_exec_sys_state
     (bcfg : VirtBoardConfig) (entry_pc : word64)
@@ -46,6 +50,8 @@ Definition exec_effective_plic (bcfg : VirtBoardConfig) (sys : ExecSysState) : P
   plic_latch_sources (esys_plic sys) (exec_device_irq_mask bcfg sys).
 
 Definition exec_derive_irqs (bcfg : VirtBoardConfig) (sys : ExecSysState) (hid : nat) : IrqLines :=
+  if vb_sail_profile bcfg then sail_sig_irq_input (esys_clint sys) (esys_sig sys)
+  else
   let plic := exec_effective_plic bcfg sys in
   mkIrqLines
     (clint_get_msip (esys_clint sys) hid)
@@ -159,24 +165,36 @@ Definition exec_bus_route
   : BusResp * ExecSysState :=
   if req_in_range (vb_rom_base bcfg) (vb_rom_size bcfg) req then
     let '(resp, rom') := exec_rom_step (vb_rom_base bcfg) (vb_rom_size bcfg) req (esys_rom sys) in
-    (resp, mkExecSysState (esys_harts sys) rom' (esys_ram sys) (esys_clint sys)
-             (esys_plic sys) (esys_uart sys) (esys_blk sys) (esys_disk sys))
+    (resp, BuildExecSysState (esys_harts sys) rom' (esys_ram sys) (esys_clint sys)
+             (esys_plic sys) (esys_uart sys) (esys_blk sys) (esys_disk sys) (esys_sig sys))
   else if req_in_range (vb_clint_base bcfg) (vb_clint_size bcfg) req then
-    let '(resp, cl') := exec_clint_step (vb_clint_base bcfg) (vb_clint_size bcfg) (vb_num_harts bcfg) req (esys_clint sys) in
-    (resp, mkExecSysState (esys_harts sys) (esys_rom sys) (esys_ram sys) cl'
-             (esys_plic sys) (esys_uart sys) (esys_blk sys) (esys_disk sys))
+    let outcome :=
+      match vb_clint_profile bcfg with
+      | ClintQemuVirt =>
+          exec_clint_step (vb_clint_base bcfg) (vb_clint_size bcfg) (vb_num_harts bcfg)
+            req (esys_clint sys)
+      | ClintSailHartZero =>
+          sail_clint_transaction (vb_clint_base bcfg) (vb_clint_size bcfg) req (esys_clint sys)
+      end in
+    let '(resp, cl') := outcome in
+    (resp, BuildExecSysState (esys_harts sys) (esys_rom sys) (esys_ram sys) cl'
+             (esys_plic sys) (esys_uart sys) (esys_blk sys) (esys_disk sys) (esys_sig sys))
+  else if req_in_sail_sig_range bcfg req then
+    let '(resp, sig') := sail_sig_transaction req (esys_sig sys) in
+    (resp, BuildExecSysState (esys_harts sys) (esys_rom sys) (esys_ram sys) (esys_clint sys)
+             (esys_plic sys) (esys_uart sys) (esys_blk sys) (esys_disk sys) sig')
   else if req_in_range (vb_plic_base bcfg) (vb_plic_size bcfg) req then
     let '(resp, pl') := exec_plic_step (vb_plic_base bcfg) (vb_plic_size bcfg) req (exec_effective_plic bcfg sys) in
-    (resp, mkExecSysState (esys_harts sys) (esys_rom sys) (esys_ram sys) (esys_clint sys)
-             pl' (esys_uart sys) (esys_blk sys) (esys_disk sys))
+    (resp, BuildExecSysState (esys_harts sys) (esys_rom sys) (esys_ram sys) (esys_clint sys)
+             pl' (esys_uart sys) (esys_blk sys) (esys_disk sys) (esys_sig sys))
   else if req_in_range (vb_uart_base bcfg) (vb_uart_size bcfg) req then
     let '(resp, ua') := exec_uart_step (vb_uart_base bcfg) (vb_uart_size bcfg) req (esys_uart sys) in
-    (resp, mkExecSysState (esys_harts sys) (esys_rom sys) (esys_ram sys) (esys_clint sys)
-             (esys_plic sys) ua' (esys_blk sys) (esys_disk sys))
+    (resp, BuildExecSysState (esys_harts sys) (esys_rom sys) (esys_ram sys) (esys_clint sys)
+             (esys_plic sys) ua' (esys_blk sys) (esys_disk sys) (esys_sig sys))
   else if req_in_range (vb_blk_base bcfg) (vb_blk_size bcfg) req then
     let '(resp, bl') := exec_blk_step (vb_blk_base bcfg) (vb_blk_size bcfg) req (esys_blk sys) in
-    (resp, mkExecSysState (esys_harts sys) (esys_rom sys) (esys_ram sys) (esys_clint sys)
-             (esys_plic sys) (esys_uart sys) bl' (esys_disk sys))
+    (resp, BuildExecSysState (esys_harts sys) (esys_rom sys) (esys_ram sys) (esys_clint sys)
+             (esys_plic sys) (esys_uart sys) bl' (esys_disk sys) (esys_sig sys))
   else if req_in_range (vb_ram_base bcfg) (vb_ram_size bcfg) req then
     let '(resp, rm') := exec_ram_step (vb_ram_base bcfg) (vb_ram_size bcfg) req (esys_ram sys) in
     let harts' :=
@@ -185,8 +203,8 @@ Definition exec_bus_route
       | BusFault => esys_harts sys
       end
     in
-    (resp, mkExecSysState harts' (esys_rom sys) rm' (esys_clint sys)
-             (esys_plic sys) (esys_uart sys) (esys_blk sys) (esys_disk sys))
+    (resp, BuildExecSysState harts' (esys_rom sys) rm' (esys_clint sys)
+             (esys_plic sys) (esys_uart sys) (esys_blk sys) (esys_disk sys) (esys_sig sys))
   else (BusFault, sys).
 
 (** ** Executable Symmetric DMA Master Step ([virtio-blk]) *)
@@ -194,8 +212,8 @@ Definition exec_bus_route
 Definition exec_blk_dma_step (bcfg : VirtBoardConfig) (sys : ExecSysState) : ExecSysState :=
   let st := esys_blk sys in
   let put_blk (st' : VirtioBlkState) (disk' : fast_mem) (s : ExecSysState) : ExecSysState :=
-    mkExecSysState (esys_harts s) (esys_rom s) (esys_ram s) (esys_clint s)
-      (esys_plic s) (esys_uart s) st' disk'
+    BuildExecSysState (esys_harts s) (esys_rom s) (esys_ram s) (esys_clint s)
+      (esys_plic s) (esys_uart s) st' disk' (esys_sig s)
   in
   match blk_dma st with
   | DmaIdle =>
@@ -363,7 +381,7 @@ Fixpoint exec_sv39_ptw
     (bcfg : VirtBoardConfig) (cfg : PlatformConfig) (master : BusMaster)
     (cs : CsrState) (eff_priv : PrivilegeMode) (acc : AccessType) (va : vaddr)
     (lvl : nat) (table_ppn : Z) (sys : ExecSysState)
-  : (option (Sv39Level * word64) * option Exception) * ExecSysState :=
+  : (option (Sv39Level * word64 * bool) * option Exception) * ExecSysState :=
   let pte_pa := Z_to_bv 64 (Z.shiftl table_ppn 12 + 8 * va_vpn_idx va lvl) in
   if negb (pmp_check (csr_pmp cs) PrivS pte_pa W8 AccLoad) then
     ((None, Some (access_fault_exc acc)), sys)
@@ -380,7 +398,7 @@ Fixpoint exec_sv39_ptw
             else if pte_is_leaf pte then
               let svlvl := level_of_nat lvl in
               if pte_superpage_aligned svlvl pte && pte_check_perm cs eff_priv acc pte then
-                ((Some (svlvl, pte), None), sys1)
+                ((Some (svlvl, pte, pte_G pte), None), sys1)
               else
                 ((None, Some (page_fault_exc acc)), sys1)
             else
@@ -390,11 +408,17 @@ Fixpoint exec_sv39_ptw
                   if pte_D pte || pte_A pte || pte_U pte then
                     ((None, Some (page_fault_exc acc)), sys1)
                   else
-                    exec_sv39_ptw bcfg cfg master cs eff_priv acc va lvl' (pte_ppn pte) sys1
+                    let '((leaf, err), sys2) :=
+                      exec_sv39_ptw bcfg cfg master cs eff_priv acc va lvl' (pte_ppn pte) sys1 in
+                    let leaf' := option_map (fun '(level, raw, global) =>
+                      (level, raw, pte_G pte || global)) leaf in
+                    ((leaf', err), sys2)
               end
         end
     end.
 
+(** The Sail board looks up and replaces one direct-mapped slot. The
+    ordinary Runner walks on every translated access and retains its fills. *)
 Definition exec_translate
     (bcfg : VirtBoardConfig) (cfg : PlatformConfig) (master : BusMaster)
     (cs : CsrState) (tlb : TlbState) (priv : PrivilegeMode)
@@ -404,15 +428,26 @@ Definition exec_translate
   if negb (translation_active cs eff) then (TransOk va tlb, sys)
   else if negb (sv39_va_canonical va) then (TransFault (page_fault_exc acc), sys)
   else
-    let '((ok_opt, err_opt), sys1) :=
-      exec_sv39_ptw bcfg cfg master cs eff acc va 2%nat (satp_ppn (csr_satp cs)) sys
-    in
-    match ok_opt, err_opt with
-    | Some (lvl, pte), _ =>
-        let entry := mkTlbEntry (satp_asid (csr_satp cs)) (va_vpn va) lvl pte in
-        (TransOk (pte_compose_paddr lvl pte va) ({[entry]} ∪ tlb), sys1)
-    | None, Some exc => (TransFault exc, sys1)
-    | None, None => (TransFault (page_fault_exc acc), sys1)
+    let direct := vb_sail_profile bcfg in
+    let cached := if direct then tlb_direct_lookup tlb (satp_asid (csr_satp cs)) va else None in
+    match cached with
+    | Some e =>
+        if pte_check_perm cs eff acc (tlb_pte e) then
+          (TransOk (pte_compose_paddr (tlb_level e) (tlb_pte e) va) tlb, sys)
+        else (TransFault (page_fault_exc acc), sys)
+    | None =>
+        let '((ok_opt, err_opt), sys1) :=
+          exec_sv39_ptw bcfg cfg master cs eff acc va 2%nat
+            (satp_ppn (csr_satp cs)) sys in
+        match ok_opt, err_opt with
+        | Some (lvl, pte, global), _ =>
+            let entry := BuildTlbEntry (satp_asid (csr_satp cs)) (va_vpn va)
+              lvl pte global in
+            let tlb' := if direct then tlb_direct_fill tlb entry else {[entry]} ∪ tlb in
+            (TransOk (pte_compose_paddr lvl pte va) tlb', sys1)
+        | None, Some exc => (TransFault exc, sys1)
+        | None, None => (TransFault (page_fault_exc acc), sys1)
+        end
     end.
 
 (** ** Executable Fetch, Load, and Store *)
@@ -423,17 +458,17 @@ Definition exec_fetch_half
     (va : vaddr) (sys : ExecSysState) : HalfFetchRes * ExecSysState :=
   let '(tres, sys1) := exec_translate bcfg cfg master cs tlb priv AccFetch va sys in
   match tres with
-  | TransFault exc => (HalfFault exc va, sys1)
+  | TransFault exc => (HalfFault exc va tlb, sys1)
   | TransOk pa tlb' =>
       if negb (pmp_check (csr_pmp cs) priv pa W2 AccFetch) then
-        (HalfFault ExcInstrAccessFault va, sys1)
+        (HalfFault ExcInstrAccessFault va tlb', sys1)
       else
         match pma_check_access cfg pa W2 AccFetch false false with
-        | None => (HalfFault ExcInstrAccessFault va, sys1)
+        | None => (HalfFault ExcInstrAccessFault va tlb', sys1)
         | Some _ =>
             let '(resp, sys2) := exec_bus_route bcfg master (BusLoad pa W2 RFetch) sys1 in
             match resp with
-            | BusFault => (HalfFault ExcInstrAccessFault va, sys2)
+            | BusFault => (HalfFault ExcInstrAccessFault va tlb', sys2)
             | BusOk rdata =>
                 let h16 := bv_extract 0 16 rdata in
                 (HalfOk h16 tlb' ic, sys2)
@@ -444,14 +479,14 @@ Definition exec_fetch_half
 Definition exec_fetch_instr
     (bcfg : VirtBoardConfig) (cfg : PlatformConfig) (master : BusMaster)
     (h : HartState) (sys : ExecSysState) : FetchResult * ExecSysState :=
-  if bv_bit (hart_pc h) 0 then (FetchFault ExcInstrAddrMisaligned (hart_pc h), sys)
+  if bv_bit (hart_pc h) 0 then (FetchFault ExcInstrAddrMisaligned (hart_pc h) (hart_tlb h), sys)
   else
     let '(r1, sys1) :=
       exec_fetch_half bcfg cfg master (hart_csr h) (hart_tlb h) (hart_icache h)
         (hart_priv h) (hart_pc h) sys
     in
     match r1 with
-    | HalfFault exc fva => (FetchFault exc fva, sys1)
+    | HalfFault exc fva tlb2 => (FetchFault exc fva tlb2, sys1)
     | HalfOk lo tlb1 ic1 =>
         if is_compressed lo then
           (FetchOk 2 (zext32 lo) (decode16 lo) tlb1 ic1, sys1)
@@ -461,7 +496,7 @@ Definition exec_fetch_instr
               (hart_priv h) (bv_add_Z (hart_pc h) 2) sys1
           in
           match r2 with
-          | HalfFault exc fva => (FetchFault exc fva, sys2)
+          | HalfFault exc fva tlb2 => (FetchFault exc fva tlb2, sys2)
           | HalfOk hi tlb2 ic2 =>
               let w32 := bv_concat 32 hi lo in
               (FetchOk 4 w32 (decode32 w32) tlb2 ic2, sys2)
@@ -490,14 +525,14 @@ Fixpoint exec_load_chunks
   | (va, w) :: rest =>
       let '(tres, sys1) := exec_translate bcfg cfg master cs tlb priv AccLoad va sys in
       match tres with
-      | TransFault exc => (LoadFault exc va, sbuf, sys1)
+      | TransFault exc => (LoadFault exc va tlb, sbuf, sys1)
       | TransOk pa tlb1 =>
           let eff := effective_priv cs priv AccLoad in
           if negb (pmp_check (csr_pmp cs) eff pa w AccLoad) then
-            (LoadFault ExcLoadAccessFault va, sbuf, sys1)
+            (LoadFault ExcLoadAccessFault va tlb1, sbuf, sys1)
           else
             match pma_check_access cfg pa w AccLoad false false with
-            | None => (LoadFault ExcLoadAccessFault va, sbuf, sys1)
+            | None => (LoadFault ExcLoadAccessFault va tlb1, sbuf, sys1)
             | Some attrs =>
                 let '(sbuf1, sys2) :=
                   match pma_mem_type attrs with
@@ -507,7 +542,7 @@ Fixpoint exec_load_chunks
                 in
                 let '(resp, sys3) := exec_bus_route bcfg master (BusLoad pa w RData) sys2 in
                 match resp with
-                | BusFault => (LoadFault ExcLoadAccessFault va, sbuf1, sys3)
+                | BusFault => (LoadFault ExcLoadAccessFault va tlb1, sbuf1, sys3)
                 | BusOk rdata =>
                     let bs1 :=
                       match pma_mem_type attrs with
@@ -520,7 +555,7 @@ Fixpoint exec_load_chunks
                     in
                     match res2 with
                     | LoadOk bs2 tlb2 => (LoadOk (bs1 ++ bs2) tlb2, sbuf2, sys4)
-                    | LoadFault exc fva => (LoadFault exc fva, sbuf2, sys4)
+                    | LoadFault exc fva tlb2 => (LoadFault exc fva tlb2, sbuf2, sys4)
                     end
                 end
             end
@@ -539,14 +574,14 @@ Fixpoint exec_store_chunks
       let chunk_bs := firstn n bs in
       let '(tres, sys1) := exec_translate bcfg cfg master cs tlb priv AccStore va sys in
       match tres with
-      | TransFault exc => (StoreFault exc va sbuf, sys1)
+      | TransFault exc => (StoreFault exc va sbuf tlb, sys1)
       | TransOk pa tlb1 =>
           let eff := effective_priv cs priv AccStore in
           if negb (pmp_check (csr_pmp cs) eff pa w AccStore) then
-            (StoreFault ExcStoreAccessFault va sbuf, sys1)
+            (StoreFault ExcStoreAccessFault va sbuf tlb1, sys1)
           else
             match pma_check_access cfg pa w AccStore false false with
-            | None => (StoreFault ExcStoreAccessFault va sbuf, sys1)
+            | None => (StoreFault ExcStoreAccessFault va sbuf tlb1, sys1)
             | Some attrs =>
                 match pma_mem_type attrs with
                 | MainMemory =>
@@ -558,7 +593,7 @@ Fixpoint exec_store_chunks
                       exec_bus_route bcfg master (BusStore pa w (le_bytes_to_word64 chunk_bs)) sys2
                     in
                     match resp with
-                    | BusFault => (StoreFault ExcStoreAccessFault va [], sys3)
+                    | BusFault => (StoreFault ExcStoreAccessFault va [] tlb1, sys3)
                     | BusOk _ =>
                         exec_store_chunks bcfg cfg master cs priv [] tlb1 rest (skipn n bs) sys3
                     end
@@ -569,18 +604,19 @@ Fixpoint exec_store_chunks
 
 (** ** Executable Single-Hart Step (Using [FlocqFloatOps]) *)
 
-Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysState) : ExecSysState :=
+Definition exec_hart_step_with_wfi_exit (bcfg : VirtBoardConfig) (hid : nat)
+    (exit_wait : bool) (sys : ExecSysState) : ExecSysState :=
   match esys_harts sys !! hid with
   | None => sys
   | Some h =>
       let cfg := board_to_platform_cfg bcfg hid in
-      let irqs := exec_derive_irqs bcfg sys hid in
+      let irqs := with_wfi_exit (exec_derive_irqs bcfg sys hid) exit_wait in
       let mtime := clint_mtime (esys_clint sys) in
       let master := MasterHart hid in
       let commit_h (h' : HartState) (sys' : ExecSysState) : ExecSysState :=
-        mkExecSysState (<[hid := h']> (esys_harts sys'))
+        BuildExecSysState (<[hid := h']> (esys_harts sys'))
           (esys_rom sys') (esys_ram sys') (esys_clint sys')
-          (esys_plic sys') (esys_uart sys') (esys_blk sys') (esys_disk sys')
+          (esys_plic sys') (esys_uart sys') (esys_blk sys') (esys_disk sys') (esys_sig sys')
       in
       match hart_sbuf h with
       | e :: rest =>
@@ -589,19 +625,16 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
           in
           commit_h (set_sbuf h rest) sys1
       | [] =>
-          match select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime with
-          | Some irq =>
-              commit_h (apply_trap h true (interrupt_code irq) (Z_to_bv 64 0)) sys
-          | None =>
-              if hart_wait h then
-                if bool_decide (pending_interrupts (hart_csr h) irqs mtime <> Z_to_bv 64 0) then
-                  commit_h (set_wait h false) sys
-                else sys
-              else
+          if hart_wait h then commit_h (step_waiting_wfi irqs mtime h) sys
+          else
+            match select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime with
+            | Some irq =>
+                commit_h (apply_trap h true (interrupt_code irq) (Z_to_bv 64 0)) sys
+            | None =>
                 let '(fres, sys1) := exec_fetch_instr bcfg cfg master h sys in
                 match fres with
-                | FetchFault exc fva =>
-                    commit_h (apply_trap h false (exception_code exc) fva) sys1
+                | FetchFault exc fva tlb2 =>
+                    commit_h (apply_trap (set_tlb h tlb2) false (exception_code exc) fva) sys1
                 | FetchOk len raw None tlb1 ic1 =>
                     let h1 := set_icache (set_tlb h tlb1) ic1 in
                     commit_h (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw)) sys1
@@ -650,8 +683,8 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
                         | LoadOk bs tlb2 =>
                             let val := if signed then le_bytes_to_sext64 w bs else le_bytes_to_word64 bs in
                             commit_h (retire_to (write_xreg (set_sbuf (set_tlb h1 tlb2) sbuf2) rd val) next_pc) sys2
-                        | LoadFault exc fva =>
-                            commit_h (apply_trap (set_sbuf h1 sbuf2) false (exception_code exc) fva) sys2
+                        | LoadFault exc fva tlb2 =>
+                            commit_h (apply_trap (set_tlb (set_sbuf h1 sbuf2) tlb2) false (exception_code exc) fva) sys2
                         end
                     | I_Store w rs1 rs2 imm =>
                         let va := bv_add (read_xreg h rs1) imm in
@@ -663,8 +696,8 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
                         match sres with
                         | StoreOk sbuf2 tlb2 =>
                             commit_h (retire_to (set_sbuf (set_tlb h1 tlb2) sbuf2) next_pc) sys2
-                        | StoreFault exc fva sbuf2 =>
-                            commit_h (apply_trap (set_sbuf h1 sbuf2) false (exception_code exc) fva) sys2
+                        | StoreFault exc fva sbuf2 tlb2 =>
+                            commit_h (apply_trap (set_tlb (set_sbuf h1 sbuf2) tlb2) false (exception_code exc) fva) sys2
                         end
                     | I_LR aw aq rl rd rs1 =>
                         let w := atomic_width_to_access aw in
@@ -678,14 +711,14 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
                           | TransOk pa tlb2 =>
                               let eff := effective_priv (hart_csr h) (hart_priv h) AccLoad in
                               if negb (pmp_check (csr_pmp (hart_csr h)) eff pa w AccLoad) then
-                                commit_h (apply_trap h1 false (exception_code ExcLoadAccessFault) va) sys2
+                                commit_h (apply_trap (set_tlb h1 tlb2) false (exception_code ExcLoadAccessFault) va) sys2
                               else
                                 match pma_check_access cfg pa w AccLoad true false with
-                                | None => commit_h (apply_trap h1 false (exception_code ExcLoadAccessFault) va) sys2
+                                | None => commit_h (apply_trap (set_tlb h1 tlb2) false (exception_code ExcLoadAccessFault) va) sys2
                                 | Some _ =>
                                     let '(resp, sys3) := exec_bus_route bcfg master (BusLoad pa w RData) sys2 in
                                     match resp with
-                                    | BusFault => commit_h (apply_trap h1 false (exception_code ExcLoadAccessFault) va) sys3
+                                    | BusFault => commit_h (apply_trap (set_tlb h1 tlb2) false (exception_code ExcLoadAccessFault) va) sys3
                                     | BusOk rdata =>
                                         let val := match aw with AW4 => sext64 (bv_extract 0 32 rdata) | AW8 => rdata end in
                                         let h2 := set_reservation (set_tlb h1 tlb2) (Some pa) in
@@ -705,16 +738,18 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
                           | TransOk pa tlb2 =>
                               let eff := effective_priv (hart_csr h) (hart_priv h) AccStore in
                               if negb (pmp_check (csr_pmp (hart_csr h)) eff pa w AccStore) then
-                                commit_h (apply_trap h1 false (exception_code ExcStoreAccessFault) va) sys2
+                                commit_h (apply_trap (set_tlb h1 tlb2) false (exception_code ExcStoreAccessFault) va) sys2
                               else
                                 match pma_check_access cfg pa w AccStore true false with
-                                | None => commit_h (apply_trap h1 false (exception_code ExcStoreAccessFault) va) sys2
+                                | None => commit_h (apply_trap (set_tlb h1 tlb2) false (exception_code ExcStoreAccessFault) va) sys2
                                 | Some _ =>
                                     let h2 := set_reservation (set_tlb h1 tlb2) None in
                                     if reservation_matches cfg (hart_reservation h) pa then
                                       let '(resp, sys3) := exec_bus_route bcfg master (BusStore pa w (read_xreg h rs2)) sys2 in
                                       match resp with
-                                      | BusFault => commit_h (apply_trap h2 false (exception_code ExcStoreAccessFault) va) sys3
+                                      | BusFault =>
+                                          commit_h (apply_trap (set_tlb h1 tlb2) false
+                                            (exception_code ExcStoreAccessFault) va) sys3
                                       | BusOk _ => commit_h (retire_to (write_xreg h2 rd (Z_to_bv 64 0)) next_pc) sys3
                                       end
                                     else
@@ -733,14 +768,14 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
                           | TransOk pa tlb2 =>
                               let eff := effective_priv (hart_csr h) (hart_priv h) AccAMO in
                               if negb (pmp_check (csr_pmp (hart_csr h)) eff pa w AccAMO) then
-                                commit_h (apply_trap h1 false (exception_code ExcStoreAccessFault) va) sys2
+                                commit_h (apply_trap (set_tlb h1 tlb2) false (exception_code ExcStoreAccessFault) va) sys2
                               else
                                 match pma_check_access cfg pa w AccAMO false false with
-                                | None => commit_h (apply_trap h1 false (exception_code ExcStoreAccessFault) va) sys2
+                                | None => commit_h (apply_trap (set_tlb h1 tlb2) false (exception_code ExcStoreAccessFault) va) sys2
                                 | Some _ =>
                                     let '(resp, sys3) := exec_bus_route bcfg master (BusAMO pa w op (read_xreg h rs2)) sys2 in
                                     match resp with
-                                    | BusFault => commit_h (apply_trap h1 false (exception_code ExcStoreAccessFault) va) sys3
+                                    | BusFault => commit_h (apply_trap (set_tlb h1 tlb2) false (exception_code ExcStoreAccessFault) va) sys3
                                     | BusOk old_v =>
                                         let ret_v := match aw with AW4 => sext64 (bv_extract 0 32 old_v) | AW8 => old_v end in
                                         commit_h (retire_to (write_xreg (set_tlb h1 tlb2) rd ret_v) next_pc) sys3
@@ -762,8 +797,8 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
                               let raw_v := le_bytes_to_word64 bs in
                               let val := match fw with Fp32 => box_f32 (bv_extract 0 32 raw_v) | Fp64 => raw_v end in
                               commit_h (retire_to (write_freg (set_sbuf (set_tlb h1 tlb2) sbuf2) frd val) next_pc) sys2
-                          | LoadFault exc fva =>
-                              commit_h (apply_trap (set_sbuf h1 sbuf2) false (exception_code exc) fva) sys2
+                          | LoadFault exc fva tlb2 =>
+                              commit_h (apply_trap (set_tlb (set_sbuf h1 sbuf2) tlb2) false (exception_code exc) fva) sys2
                           end
                     | I_FStore fw rs1 frs2 imm =>
                         if negb (fp_enabled (hart_csr h)) then
@@ -779,8 +814,8 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
                           match sres with
                           | StoreOk sbuf2 tlb2 =>
                               commit_h (retire_to (set_sbuf (set_tlb h1 tlb2) sbuf2) next_pc) sys2
-                          | StoreFault exc fva sbuf2 =>
-                              commit_h (apply_trap (set_sbuf h1 sbuf2) false (exception_code exc) fva) sys2
+                          | StoreFault exc fva sbuf2 tlb2 =>
+                              commit_h (apply_trap (set_tlb (set_sbuf h1 sbuf2) tlb2) false (exception_code exc) fva) sys2
                           end
                     | I_CSRReg op rd rs1 csr =>
                         let src_v := read_xreg h rs1 in
@@ -794,7 +829,11 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
                             let cs_opt := if do_write then csr_write (hart_csr h) (hart_priv h) csr new_v else Some (hart_csr h) in
                             match cs_opt with
                             | None => commit_h (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw)) sys1
-                            | Some cs' => commit_h (retire_csr_to (hart_csr h) csr do_write (write_xreg (set_csr h1 cs') rd old_v) next_pc) sys1
+                            | Some cs' =>
+                                let after := if do_write then
+                                  csr_latch_stip_on_stce_disable csr mtime (hart_csr h) cs' else cs' in
+                                commit_h (retire_csr_to (hart_csr h) csr do_write
+                                  (write_xreg (set_csr h1 after) rd old_v) next_pc) sys1
                             end
                         end
                     | I_CSRImm op rd uimm csr =>
@@ -809,7 +848,11 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
                             let cs_opt := if do_write then csr_write (hart_csr h) (hart_priv h) csr new_v else Some (hart_csr h) in
                             match cs_opt with
                             | None => commit_h (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw)) sys1
-                            | Some cs' => commit_h (retire_csr_to (hart_csr h) csr do_write (write_xreg (set_csr h1 cs') rd old_v) next_pc) sys1
+                            | Some cs' =>
+                                let after := if do_write then
+                                  csr_latch_stip_on_stce_disable csr mtime (hart_csr h) cs' else cs' in
+                                commit_h (retire_csr_to (hart_csr h) csr do_write
+                                  (write_xreg (set_csr h1 after) rd old_v) next_pc) sys1
                             end
                         end
                     | I_ECall =>
@@ -839,18 +882,10 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
                                       (hart_reservation h) false [] tlb1 ic1) sys1
                         else commit_h (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw)) sys1
                     | I_WFI =>
-                        let allowed :=
-                          match hart_priv h with
-                          | PrivM => true
-                          | PrivS => negb (bv_bit (csr_mstatus (hart_csr h)) mstatus_TW_bit)
-                          | PrivU => false
-                          end
-                        in
-                        if allowed then
-                          let enter_wait := negb (cfg_wfi_is_nop cfg) &&
-                                            bool_decide (pending_interrupts (hart_csr h) irqs mtime = Z_to_bv 64 0) in
-                          commit_h (set_wait (retire_to h1 next_pc) enter_wait) sys1
-                        else commit_h (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw)) sys1
+                        match hart_priv h with
+                        | PrivM | PrivS => commit_h (enter_wfi cfg h1 len) sys1
+                        | PrivU => commit_h (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw)) sys1
+                        end
                     | I_Fence _ _ _ =>
                         commit_h (retire_to h1 next_pc) sys1
                     | I_FenceI =>
@@ -899,32 +934,35 @@ Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysSta
                           end
                     end
                 end
-          end
+            end
       end
   end.
+
+Definition exec_hart_step (bcfg : VirtBoardConfig) (hid : nat) (sys : ExecSysState) : ExecSysState :=
+  exec_hart_step_with_wfi_exit bcfg hid false sys.
 
 (** ** Top-Level Deterministic Whole-Machine Step (Harts + DMA + UART + CLINT) *)
 
 Definition exec_sys_step (bcfg : VirtBoardConfig) (sys : ExecSysState)
   : option SysEvent * ExecSysState :=
-  match uart_tx_fifo (esys_uart sys) with
+  match (if vb_sail_profile bcfg then [] else uart_tx_fifo (esys_uart sys)) with
   | b :: rest =>
       let u := esys_uart sys in
       let u' := mkUartState (uart_rx_fifo u) rest (uart_ier u) (uart_lcr u)
                   (uart_mcr u) (uart_scr u) (uart_dll u) (uart_dlm u) in
       (Some (EvUartTx b),
-       mkExecSysState (esys_harts sys) (esys_rom sys) (esys_ram sys) (esys_clint sys)
-         (esys_plic sys) u' (esys_blk sys) (esys_disk sys))
+       BuildExecSysState (esys_harts sys) (esys_rom sys) (esys_ram sys) (esys_clint sys)
+         (esys_plic sys) u' (esys_blk sys) (esys_disk sys) (esys_sig sys))
   | [] =>
       let sys1 :=
         fold_left (fun s hid => exec_hart_step bcfg hid s)
           (seq 0 (vb_num_harts bcfg)) sys
       in
-      let sys2 := exec_blk_dma_step bcfg sys1 in
+      let sys2 := if vb_sail_profile bcfg then sys1 else exec_blk_dma_step bcfg sys1 in
       let sys3 :=
-        mkExecSysState (esys_harts sys2) (esys_rom sys2) (esys_ram sys2)
+        BuildExecSysState (esys_harts sys2) (esys_rom sys2) (esys_ram sys2)
           (clint_tick (esys_clint sys2)) (esys_plic sys2) (esys_uart sys2)
-          (esys_blk sys2) (esys_disk sys2)
+          (esys_blk sys2) (esys_disk sys2) (esys_sig sys2)
       in
       (None, sys3)
   end.

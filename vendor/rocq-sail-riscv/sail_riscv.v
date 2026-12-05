@@ -5889,60 +5889,60 @@ Definition is_highest_zero {n : Z} (op : mword n) (*n >=? 0*) (*0 <? n*) : bool 
 Definition is_all_zeros {n : Z} (op : mword n) (*n >=? 0*) (*0 <? n*) : bool :=
    eq_vec (op) ((zeros n)).
 
-Definition float_is_nan {ex1937767_ : Z} (op : mword ex1937767_)
-(*member_Z_list ex1937767_ [16; 32; 64; 128]*)
+Definition float_is_nan {ex1937755_ : Z} (op : mword ex1937755_)
+(*member_Z_list ex1937755_ [16; 32; 64; 128]*)
 : bool :=
    let '({| float_bits_exp := exp; float_bits_mantissa := mantissa; float_bits_sign := _ |}) :=
      float_decompose (op) in
    andb ((is_all_ones (exp))) ((negb ((is_all_zeros (mantissa))))).
 
-Definition float_is_snan {ex1937769_ : Z} (op : mword ex1937769_)
-(*member_Z_list ex1937769_ [16; 32; 64; 128]*)
+Definition float_is_snan {ex1937757_ : Z} (op : mword ex1937757_)
+(*member_Z_list ex1937757_ [16; 32; 64; 128]*)
 : bool :=
    let '({| float_bits_mantissa := mantissa; float_bits_sign := _; float_bits_exp := _ |}) :=
      float_decompose (op) in
    andb ((float_is_nan (op))) ((is_highest_zero (mantissa))).
 
-Definition float_is_qnan {ex1937771_ : Z} (op : mword ex1937771_)
-(*member_Z_list ex1937771_ [16; 32; 64; 128]*)
+Definition float_is_qnan {ex1937759_ : Z} (op : mword ex1937759_)
+(*member_Z_list ex1937759_ [16; 32; 64; 128]*)
 : bool :=
    let '({| float_bits_mantissa := mantissa; float_bits_sign := _; float_bits_exp := _ |}) :=
      float_decompose (op) in
    andb ((float_is_nan (op))) ((is_highest_one (mantissa))).
 
-Definition float_is_inf {ex1937773_ : Z} (op : mword ex1937773_)
-(*member_Z_list ex1937773_ [16; 32; 64; 128]*)
+Definition float_is_inf {ex1937761_ : Z} (op : mword ex1937761_)
+(*member_Z_list ex1937761_ [16; 32; 64; 128]*)
 : bool :=
    let '({| float_bits_exp := exp; float_bits_mantissa := mantissa; float_bits_sign := _ |}) :=
      float_decompose (op) in
    andb ((is_all_ones (exp))) ((is_all_zeros (mantissa))).
 
-Definition float_is_positive {ex1937775_ : Z} (op : mword ex1937775_)
-(*member_Z_list ex1937775_ [16; 32; 64; 128]*)
+Definition float_is_positive {ex1937763_ : Z} (op : mword ex1937763_)
+(*member_Z_list ex1937763_ [16; 32; 64; 128]*)
 : bool :=
    is_highest_zero (op).
 
-Definition float_is_negative {ex1937777_ : Z} (op : mword ex1937777_)
-(*member_Z_list ex1937777_ [16; 32; 64; 128]*)
+Definition float_is_negative {ex1937765_ : Z} (op : mword ex1937765_)
+(*member_Z_list ex1937765_ [16; 32; 64; 128]*)
 : bool :=
    is_highest_one (op).
 
-Definition float_is_zero {ex1937779_ : Z} (op : mword ex1937779_)
-(*member_Z_list ex1937779_ [16; 32; 64; 128]*)
+Definition float_is_zero {ex1937767_ : Z} (op : mword ex1937767_)
+(*member_Z_list ex1937767_ [16; 32; 64; 128]*)
 : bool :=
    let '({| float_bits_exp := exp; float_bits_mantissa := mantissa; float_bits_sign := _ |}) :=
      float_decompose (op) in
    andb ((is_all_zeros (exp))) ((is_all_zeros (mantissa))).
 
-Definition float_is_normal {ex1937781_ : Z} (op : mword ex1937781_)
-(*member_Z_list ex1937781_ [16; 32; 64; 128]*)
+Definition float_is_normal {ex1937769_ : Z} (op : mword ex1937769_)
+(*member_Z_list ex1937769_ [16; 32; 64; 128]*)
 : bool :=
    let '({| float_bits_exp := exp; float_bits_sign := _; float_bits_mantissa := _ |}) :=
      float_decompose (op) in
    andb ((negb ((is_all_ones (exp))))) ((negb ((is_all_zeros (exp))))).
 
-Definition float_is_subnormal {ex1937783_ : Z} (op : mword ex1937783_)
-(*member_Z_list ex1937783_ [16; 32; 64; 128]*)
+Definition float_is_subnormal {ex1937771_ : Z} (op : mword ex1937771_)
+(*member_Z_list ex1937771_ [16; 32; 64; 128]*)
 : bool :=
    let '({| float_bits_exp := exp; float_bits_mantissa := mantissa; float_bits_sign := _ |}) :=
      float_decompose (op) in
@@ -6285,8 +6285,8 @@ Definition undefined_float_class '(tt : unit) : M (float_class) :=
       float_class_qnan]))
     : M (float_class).
 
-Definition float_classify {ex1937865_ : Z} (f : mword ex1937865_)
-(*member_Z_list ex1937865_ [16; 32; 64; 128]*)
+Definition float_classify {ex1937853_ : Z} (f : mword ex1937853_)
+(*member_Z_list ex1937853_ [16; 32; 64; 128]*)
 : M (float_class) :=
    (if float_is_snan (f) then returnM (float_class_snan)
     else if float_is_qnan (f) then returnM (float_class_qnan)
@@ -24636,42 +24636,42 @@ Definition unwrap_or {a : Type} {b : Type} (r : result a b) (y : a) : a :=
 
 Axiom read_mem_ :
   forall
-  {fv96278_a : Type}
-  (_ : fv96278_a) (fv96279_addrsize : Z) (_ : mword fv96279_addrsize) (fv96280_n : Z)
-  (*fv96280_n >=? 0*) (*fv96279_addrsize >=? 0*) (*(fv96280_n >=? 0) &&
-    member_Z_list fv96279_addrsize [32; 64]*),
-  mword (8 * fv96280_n).
+  {fv96332_a : Type}
+  (_ : fv96332_a) (fv96333_addrsize : Z) (_ : mword fv96333_addrsize) (fv96334_n : Z)
+  (*fv96334_n >=? 0*) (*fv96333_addrsize >=? 0*) (*(fv96334_n >=? 0) &&
+    member_Z_list fv96333_addrsize [32; 64]*),
+  mword (8 * fv96334_n).
 
 Axiom read_mem_ifetch_ :
   forall
-  {fv96281_a : Type}
-  (_ : fv96281_a) (fv96282_addrsize : Z) (_ : mword fv96282_addrsize) (fv96283_n : Z)
-  (*fv96283_n >=? 0*) (*fv96282_addrsize >=? 0*) (*(fv96283_n >=? 0) &&
-    member_Z_list fv96282_addrsize [32; 64]*),
-  mword (8 * fv96283_n).
+  {fv96335_a : Type}
+  (_ : fv96335_a) (fv96336_addrsize : Z) (_ : mword fv96336_addrsize) (fv96337_n : Z)
+  (*fv96337_n >=? 0*) (*fv96336_addrsize >=? 0*) (*(fv96337_n >=? 0) &&
+    member_Z_list fv96336_addrsize [32; 64]*),
+  mword (8 * fv96337_n).
 
 Axiom read_mem_exclusive_ :
   forall
-  {fv96284_a : Type}
-  (_ : fv96284_a) (fv96285_addrsize : Z) (_ : mword fv96285_addrsize) (fv96286_n : Z)
-  (*fv96286_n >=? 0*) (*fv96285_addrsize >=? 0*) (*(fv96286_n >=? 0) &&
-    member_Z_list fv96285_addrsize [32; 64]*),
-  mword (8 * fv96286_n).
+  {fv96338_a : Type}
+  (_ : fv96338_a) (fv96339_addrsize : Z) (_ : mword fv96339_addrsize) (fv96340_n : Z)
+  (*fv96340_n >=? 0*) (*fv96339_addrsize >=? 0*) (*(fv96340_n >=? 0) &&
+    member_Z_list fv96339_addrsize [32; 64]*),
+  mword (8 * fv96340_n).
 
 Axiom write_mem_ :
   forall
-  {fv96287_a : Type}
-  (_ : fv96287_a) (fv96288_addrsize : Z) (_ : mword fv96288_addrsize) (fv96289_n : Z) (_ : mword (8 * fv96289_n))
-  (*fv96289_n >=? 0*) (*fv96288_addrsize >=? 0*) (*(fv96289_n >? 0) &&
-    member_Z_list fv96288_addrsize [32; 64]*),
+  {fv96341_a : Type}
+  (_ : fv96341_a) (fv96342_addrsize : Z) (_ : mword fv96342_addrsize) (fv96343_n : Z) (_ : mword (8 * fv96343_n))
+  (*fv96343_n >=? 0*) (*fv96342_addrsize >=? 0*) (*(fv96343_n >? 0) &&
+    member_Z_list fv96342_addrsize [32; 64]*),
   bool.
 
 Axiom write_mem_exclusive_ :
   forall
-  {fv96290_a : Type}
-  (_ : fv96290_a) (fv96291_addrsize : Z) (_ : mword fv96291_addrsize) (fv96292_n : Z) (_ : mword (8 * fv96292_n))
-  (*fv96292_n >=? 0*) (*fv96291_addrsize >=? 0*) (*(fv96292_n >? 0) &&
-    member_Z_list fv96291_addrsize [32; 64]*),
+  {fv96344_a : Type}
+  (_ : fv96344_a) (fv96345_addrsize : Z) (_ : mword fv96345_addrsize) (fv96346_n : Z) (_ : mword (8 * fv96346_n))
+  (*fv96346_n >=? 0*) (*fv96345_addrsize >=? 0*) (*(fv96346_n >? 0) &&
+    member_Z_list fv96345_addrsize [32; 64]*),
   bool.
 
 Definition sail_instr_announce {n : Z} (_ : mword n) (*n >=? 0*) (*n >? 0*) : unit := tt.
@@ -24832,16 +24832,16 @@ Definition read_ram
 
 Axiom __TraceMemoryWrite :
   forall
-  {fv96311_m : Z}
-  (fv96312_n : Z) (_ : mword fv96311_m) (_ : mword (8 * fv96312_n))
-  (*fv96312_n >=? 0*) (*fv96311_m >=? 0*),
+  {fv96365_m : Z}
+  (fv96366_n : Z) (_ : mword fv96365_m) (_ : mword (8 * fv96366_n))
+  (*fv96366_n >=? 0*) (*fv96365_m >=? 0*),
   unit.
 
 Axiom __TraceMemoryRead :
   forall
-  {fv96313_m : Z}
-  (fv96314_n : Z) (_ : mword fv96313_m) (_ : mword (8 * fv96314_n))
-  (*fv96314_n >=? 0*) (*fv96313_m >=? 0*),
+  {fv96367_m : Z}
+  (fv96368_n : Z) (_ : mword fv96367_m) (_ : mword (8 * fv96368_n))
+  (*fv96368_n >=? 0*) (*fv96367_m >=? 0*),
   unit.
 
 Definition accessFaultFromAccessType (access : MemoryAccessType mem_payload) : M (ExceptionType) :=
@@ -24972,13 +24972,13 @@ Definition csr_read_callback (_ : mword 12) (_ : mword 64) : unit := tt.
 
 Definition redirect_callback (_ : mword 64) : unit := tt.
 
-Definition trap_callback (ex1942553_ : bool) (_ : mword 6) : unit := tt.
+Definition trap_callback (ex1942541_ : bool) (_ : mword 6) : unit := tt.
 
-Definition xret_callback (ex1942554_ : bool) : unit := tt.
+Definition xret_callback (ex1942542_ : bool) : unit := tt.
 
-Definition trigger_match_callback (ex1942555_ : Z) (*0 <=? ex1942555_*) : unit := tt.
+Definition trigger_match_callback (ex1942543_ : Z) (*0 <=? ex1942543_*) : unit := tt.
 
-Definition trigger_fire_callback (ex1942556_ : Z) (*0 <=? ex1942556_*) : unit := tt.
+Definition trigger_fire_callback (ex1942544_ : Z) (*0 <=? ex1942544_*) : unit := tt.
 
 Definition long_csr_write_callback (csr : mword 12) (csr_high : mword 12) (value : mword 64) : unit :=
    let '(_) :=
@@ -28914,8 +28914,8 @@ Definition write_mhpmcounter (index : Z) (value : mword 64) (*(3 <=? index) && (
     else returnM (tt))
     : M (unit).
 
-Definition event_csr_write_callback (ex1942655_ : Z) (_ : mword 64) (_ : mword 64)
-(*(3 <=? ex1942655_) && (ex1942655_ <=? 31)*)
+Definition event_csr_write_callback (ex1942643_ : Z) (_ : mword 64) (_ : mword 64)
+(*(3 <=? ex1942643_) && (ex1942643_ <=? 31)*)
 : unit :=
    tt.
 
@@ -29182,21 +29182,21 @@ Axiom riscv_f64Eq : forall  (_ : mword 64) (_ : mword 64) , (mword 5 * bool).
 Axiom riscv_f16roundToInt :
   forall
 
-  (_ : mword 3) (_ : mword 16) (ex2250367_ : bool)
+  (_ : mword 3) (_ : mword 16) (ex2250361_ : bool)
   ,
   (mword 5 * mword 16).
 
 Axiom riscv_f32roundToInt :
   forall
 
-  (_ : mword 3) (_ : mword 32) (ex2250368_ : bool)
+  (_ : mword 3) (_ : mword 32) (ex2250362_ : bool)
   ,
   (mword 5 * mword 32).
 
 Axiom riscv_f64roundToInt :
   forall
 
-  (_ : mword 3) (_ : mword 64) (ex2250369_ : bool)
+  (_ : mword 3) (_ : mword 64) (ex2250363_ : bool)
   ,
   (mword 5 * mword 64).
 
@@ -36030,18 +36030,35 @@ Definition pm_transform_PA '((Virtaddr effective_address) : virtaddr) (pmlen : Z
      ((zero_extend' (64)
          ((subrange_vec_dec (effective_address) ((Z.sub ((Z.sub (xlen) (pmlen))) (1))) (0))))).
 
-Axiom load_reservation :
-  forall
+Definition load_reservation (addr : mword ((if 64 =? 32 then 34 else 64))) (width : Z)
+(*(0 <? width) && (width <? 4096)*)
+: M (unit) :=
+   let granule := plat_reservation_set_size_exp in
+   assert_exp (eq_vec ((shiftr (addr) (granule)))
+                 ((shiftr ((add_vec_int (addr) ((Z.sub (width) (1))))) (granule)))) "sys/sys_reservation.sail:16.63-16.64" >>
+   write_reg rocq_reservation_addr (Some (addr))
+    : M (unit).
 
-  (_ : mword ((if 64 =? 32 then 34 else 64))) (fv96663_n : Z)
-  (*(0 <? fv96663_n) && (fv96663_n <? 4096)*),
-  M (unit).
+Definition match_reservation (addr : mword ((if 64 =? 32 then 34 else 64))) : M (bool) :=
+   read_reg rocq_reservation_addr >>= fun (w__0 : option (mword ((if 64 =? 32 then 34 else 64)))) =>
+   let w__1 : bool :=
+     match w__0 with
+     | None => false
+     | Some old =>
+        if plat_reservation_require_exact_addr_match then eq_vec (addr) (old)
+        else
+          eq_vec ((shiftr (addr) (plat_reservation_set_size_exp)))
+            ((shiftr (old) (plat_reservation_set_size_exp)))
+     end in
+   returnM (w__1).
 
-Axiom match_reservation : forall  (_ : mword ((if 64 =? 32 then 34 else 64))) , bool.
+Definition cancel_reservation '(tt : unit) : M (unit) :=
+   write_reg rocq_reservation_addr None  : M (unit).
 
-Axiom cancel_reservation : forall  (_ : unit) , M (unit).
-
-Axiom valid_reservation : forall  (_ : unit) , bool.
+Definition valid_reservation '(tt : unit) : M (bool) :=
+   read_reg rocq_reservation_addr >>= fun (w__0 : option (mword ((if 64 =? 32 then 34 else 64)))) =>
+   let w__1 : bool := match w__0 with | None => false | Some _ => true end in
+   returnM (w__1).
 
 Definition effectivePrivilege
 (access : MemoryAccessType mem_payload) (m : mword 64) (priv : Privilege)
@@ -39628,25 +39645,25 @@ Definition translationException (access : MemoryAccessType mem_payload) (err : P
     : M (ExceptionType).
 
 Definition ptw_start_callback
-(_ : TranslationStage) (ex1943007_ : Z) (_ : mword 64) (_ : MemoryAccessType mem_payload)
-(_ : Privilege) (*(0 <=? ex1943007_) && (ex1943007_ <=? 4)*)
+(_ : TranslationStage) (ex1942995_ : Z) (_ : mword 64) (_ : MemoryAccessType mem_payload)
+(_ : Privilege) (*(0 <=? ex1942995_) && (ex1942995_ <=? 4)*)
 : unit :=
    tt.
 
 Definition ptw_step_callback
-(_ : TranslationStage) (ex1943008_ : Z) (_ : mword ((if 64 =? 32 then 34 else 64))) (_ : mword 64)
-(*(0 <=? ex1943008_) && (ex1943008_ <=? 4)*)
+(_ : TranslationStage) (ex1942996_ : Z) (_ : mword ((if 64 =? 32 then 34 else 64))) (_ : mword 64)
+(*(0 <=? ex1942996_) && (ex1942996_ <=? 4)*)
 : unit :=
    tt.
 
-Definition ptw_success_callback (_ : TranslationStage) (ex1943009_ : Z) (_ : mword 64)
-(*(0 <=? ex1943009_) && (ex1943009_ <=? 4)*)
+Definition ptw_success_callback (_ : TranslationStage) (ex1942997_ : Z) (_ : mword 64)
+(*(0 <=? ex1942997_) && (ex1942997_ <=? 4)*)
 : unit :=
    tt.
 
 Definition ptw_fail_callback
-(_ : TranslationStage) (ex1943010_ : Z) (_ : PTW_Error) (_ : mword ((if 64 =? 32 then 34 else 64)))
-(*(0 <=? ex1943010_) && (ex1943010_ <=? 4)*)
+(_ : TranslationStage) (ex1942998_ : Z) (_ : PTW_Error) (_ : mword ((if 64 =? 32 then 34 else 64)))
+(*(0 <=? ex1942998_) && (ex1942998_ <=? 4)*)
 : unit :=
    tt.
 
@@ -39681,14 +39698,14 @@ Definition tlb_get_pbmt (ent : TLB_Entry) : page_based_mem_type := ent.(TLB_Entr
 
 Definition num_tlb_entries_exp := 6.
 #[export] Hint Unfold num_tlb_entries_exp : sail.
-Definition tlb_add_callback (_ : vec (option TLB_Entry) (2 ^ 6)) (ex1943020_ : Z)
-(*(0 <=? ex1943020_) && (ex1943020_ <=? (2 ^ 6))*)
+Definition tlb_add_callback (_ : vec (option TLB_Entry) (2 ^ 6)) (ex1943008_ : Z)
+(*(0 <=? ex1943008_) && (ex1943008_ <=? (2 ^ 6))*)
 : unit :=
    tt.
 
 Definition tlb_flush_begin_callback (_ : unit) : unit := tt.
 
-Definition tlb_flush_callback (ex1943021_ : Z) (*(0 <=? ex1943021_) && (ex1943021_ <=? (2 ^ 6))*)
+Definition tlb_flush_callback (ex1943009_ : Z) (*(0 <=? ex1943009_) && (ex1943009_ <=? (2 ^ 6))*)
 : unit :=
    tt.
 
@@ -41632,32 +41649,33 @@ Definition translate_and_write_value
    match w__0 with
    | Err (e, _) => (trap (e)) >>= fun (w__1 : ExecutionResult) => returnM ((Err (w__1)))
    | Ok (paddr, pbmt, _) =>
-      (if andb (res) ((not ((match_reservation ((bits_of_physaddr (paddr)))))))
-         return
-         M (result bool ExecutionResult) then
-         (phys_access_check (access) (pbmt) (eff_priv) (paddr) (width) (true)) >>= fun (w__2 : result Phys_Mem_Access_Info ExceptionType) =>
-         match w__2 with
+      (and_boolM (returnM (res))
+         ((match_reservation ((bits_of_physaddr (paddr)))) >>= fun (w__2 : bool) =>
+          returnM (((not (w__2))  : bool)))) >>= fun w__3 =>
+      (if w__3 return M (result bool ExecutionResult) then
+         (phys_access_check (access) (pbmt) (eff_priv) (paddr) (width) (true)) >>= fun (w__4 : result Phys_Mem_Access_Info ExceptionType) =>
+         match w__4 with
          | Err e =>
             (exception_vaddr (access_info) (vaddr) (paddr) (paddr)) >>= fun exc_vaddr =>
-            (memory_exception (e) (exc_vaddr) (access_info)) >>= fun (w__3 : ExecutionResult) =>
-            returnM ((Err (w__3)))
+            (memory_exception (e) (exc_vaddr) (access_info)) >>= fun (w__5 : ExecutionResult) =>
+            returnM ((Err (w__5)))
          | Ok _ => returnM ((Ok (false)))
          end
           : M (result bool ExecutionResult)
        else
-         (mem_write_ea (paddr) (width) (eff_priv) (access) (pbmt) (aq) (rl) (res)) >>= fun (w__5 : result unit ((physaddr * ExceptionType))) =>
-         match w__5 with
+         (mem_write_ea (paddr) (width) (eff_priv) (access) (pbmt) (aq) (rl) (res)) >>= fun (w__7 : result unit ((physaddr * ExceptionType))) =>
+         match w__7 with
          | Err (exc_paddr, e) =>
             (exception_vaddr (access_info) (vaddr) (paddr) (exc_paddr)) >>= fun exc_vaddr =>
-            (memory_exception (e) (exc_vaddr) (access_info)) >>= fun (w__6 : ExecutionResult) =>
-            returnM ((Err (w__6)))
+            (memory_exception (e) (exc_vaddr) (access_info)) >>= fun (w__8 : ExecutionResult) =>
+            returnM ((Err (w__8)))
          | Ok tt =>
-            (mem_write_value (paddr) (width) (value) (eff_priv) (access) (pbmt) (aq) (rl) (res)) >>= fun (w__7 : result bool ((physaddr * ExceptionType))) =>
-            match w__7 with
+            (mem_write_value (paddr) (width) (value) (eff_priv) (access) (pbmt) (aq) (rl) (res)) >>= fun (w__9 : result bool ((physaddr * ExceptionType))) =>
+            match w__9 with
             | Err (exc_paddr, e) =>
                (exception_vaddr (access_info) (vaddr) (paddr) (exc_paddr)) >>= fun exc_vaddr =>
-               (memory_exception (e) (exc_vaddr) (access_info)) >>= fun (w__8 : ExecutionResult) =>
-               returnM ((Err (w__8)))
+               (memory_exception (e) (exc_vaddr) (access_info)) >>= fun (w__10 : ExecutionResult) =>
+               returnM ((Err (w__10)))
             | Ok s => returnM ((Ok (s)))
             end
              : M (result bool ExecutionResult)
@@ -107192,108 +107210,109 @@ Definition run_hart_waiting
       write_reg hart_state (HART_ACTIVE (tt)) >>
       returnM ((Step_Execute ((Retire_Success (tt), instr_info))))
     else
-      match (wr, valid_reservation (tt), exit_wait) with
+      match wr with | WAIT_WFI => returnM (false) | _ => (valid_reservation (tt))  : M (bool) end >>= fun (reserved : bool) =>
+      match (wr, reserved, exit_wait) with
       | (WAIT_WRS_STO, false, _) =>
          (if get_config_print_instr (tt) return M (unit) then
-            ((read_reg PC)  : M (mword 64)) >>= fun (w__2 : mword 64) =>
+            ((read_reg PC)  : M (mword 64)) >>= fun (w__3 : mword 64) =>
             returnM ((print_endline
                         ((String.append ("reservation invalid exit from ")
                             ((String.append ((wait_name_forwards (WAIT_WRS_STO)))
-                                ((String.append (" state at PC ") ((string_of_bits (w__2)))))))))))
+                                ((String.append (" state at PC ") ((string_of_bits (w__3)))))))))))
           else returnM (tt)) >>
          write_reg hart_state (HART_ACTIVE (tt)) >>
          returnM ((Step_Execute ((Retire_Success (tt), instr_info))))
       | (WAIT_WRS_NTO, false, _) =>
          (if get_config_print_instr (tt) return M (unit) then
-            ((read_reg PC)  : M (mword 64)) >>= fun (w__3 : mword 64) =>
+            ((read_reg PC)  : M (mword 64)) >>= fun (w__4 : mword 64) =>
             returnM ((print_endline
                         ((String.append ("reservation invalid exit from ")
                             ((String.append ((wait_name_forwards (WAIT_WRS_NTO)))
-                                ((String.append (" state at PC ") ((string_of_bits (w__3)))))))))))
+                                ((String.append (" state at PC ") ((string_of_bits (w__4)))))))))))
           else returnM (tt)) >>
          write_reg hart_state (HART_ACTIVE (tt)) >>
          returnM ((Step_Execute ((Retire_Success (tt), instr_info))))
       | (WAIT_WFI, _, true) =>
          (if get_config_print_instr (tt) return M (unit) then
-            ((read_reg PC)  : M (mword 64)) >>= fun (w__4 : mword 64) =>
+            ((read_reg PC)  : M (mword 64)) >>= fun (w__5 : mword 64) =>
             returnM ((print_endline
                         ((String.append ("forced exit from ")
                             ((String.append ((wait_name_forwards (WAIT_WFI)))
-                                ((String.append (" state at PC ") ((string_of_bits (w__4)))))))))))
+                                ((String.append (" state at PC ") ((string_of_bits (w__5)))))))))))
           else returnM (tt)) >>
          write_reg hart_state (HART_ACTIVE (tt)) >>
-         read_reg cur_privilege >>= fun (w__5 : Privilege) =>
-         match w__5 with
+         read_reg cur_privilege >>= fun (w__6 : Privilege) =>
+         match w__6 with
          | Machine => returnM ((Step_Execute ((Retire_Success (tt), instr_info))))
          | User =>
             (or_boolM
-               (((read_reg mstatus)  : M (mword 64)) >>= fun (w__6 : mword 64) =>
-                returnM (((eq_vec ((_get_Mstatus_TW (w__6))) (('b"1")))  : bool)))
+               (((read_reg mstatus)  : M (mword 64)) >>= fun (w__7 : mword 64) =>
+                returnM (((eq_vec ((_get_Mstatus_TW (w__7))) (('b"1")))  : bool)))
                ((currentlyEnabled (Ext_S))
-                : M (bool))) >>= fun (w__8 : bool) =>
-            let w__9 : Step :=
-              if w__8 then Step_Execute ((Illegal_Instruction (tt), instr_info))
+                : M (bool))) >>= fun (w__9 : bool) =>
+            let w__10 : Step :=
+              if w__9 then Step_Execute ((Illegal_Instruction (tt), instr_info))
               else Step_Execute ((Retire_Success (tt), instr_info)) in
-            returnM (w__9)
+            returnM (w__10)
          | VirtualSupervisor =>
-            ((read_reg hstatus)  : M (mword 64)) >>= fun (w__10 : mword 64) =>
-            let w__11 : Step :=
-              if eq_vec ((_get_Hstatus_VTW (w__10))) (('b"1")) then
+            ((read_reg hstatus)  : M (mword 64)) >>= fun (w__11 : mword 64) =>
+            let w__12 : Step :=
+              if eq_vec ((_get_Hstatus_VTW (w__11))) (('b"1")) then
                 Step_Execute ((Virtual_Instruction (tt), instr_info))
               else Step_Execute ((Retire_Success (tt), instr_info)) in
-            returnM (w__11)
+            returnM (w__12)
          | _ =>
-            ((read_reg mstatus)  : M (mword 64)) >>= fun (w__12 : mword 64) =>
-            let w__13 : Step :=
-              if eq_vec ((_get_Mstatus_TW (w__12))) (('b"1")) then
+            ((read_reg mstatus)  : M (mword 64)) >>= fun (w__13 : mword 64) =>
+            let w__14 : Step :=
+              if eq_vec ((_get_Mstatus_TW (w__13))) (('b"1")) then
                 Step_Execute ((Illegal_Instruction (tt), instr_info))
               else Step_Execute ((Retire_Success (tt), instr_info)) in
-            returnM (w__13)
+            returnM (w__14)
          end
           : M (Step)
       | (WAIT_WRS_STO, _, true) =>
          (if get_config_print_instr (tt) return M (unit) then
-            ((read_reg PC)  : M (mword 64)) >>= fun (w__15 : mword 64) =>
+            ((read_reg PC)  : M (mword 64)) >>= fun (w__16 : mword 64) =>
             returnM ((print_endline
                         ((String.append ("timed-out exit from ")
                             ((String.append ((wait_name_forwards (WAIT_WRS_STO)))
-                                ((String.append (" state at PC ") ((string_of_bits (w__15)))))))))))
+                                ((String.append (" state at PC ") ((string_of_bits (w__16)))))))))))
           else returnM (tt)) >>
          write_reg hart_state (HART_ACTIVE (tt)) >>
          returnM ((Step_Execute ((Retire_Success (tt), instr_info))))
       | (WAIT_WRS_NTO, _, true) =>
          (if get_config_print_instr (tt) return M (unit) then
-            ((read_reg PC)  : M (mword 64)) >>= fun (w__16 : mword 64) =>
+            ((read_reg PC)  : M (mword 64)) >>= fun (w__17 : mword 64) =>
             returnM ((print_endline
                         ((String.append ("timed-out exit from ")
                             ((String.append ((wait_name_forwards (WAIT_WRS_NTO)))
-                                ((String.append (" state at PC ") ((string_of_bits (w__16)))))))))))
+                                ((String.append (" state at PC ") ((string_of_bits (w__17)))))))))))
           else returnM (tt)) >>
          write_reg hart_state (HART_ACTIVE (tt)) >>
-         read_reg cur_privilege >>= fun (w__17 : Privilege) =>
-         (if generic_eq (w__17) (Machine) then
+         read_reg cur_privilege >>= fun (w__18 : Privilege) =>
+         (if generic_eq (w__18) (Machine) then
             returnM ((Step_Execute ((Retire_Success (tt), instr_info))))
           else
-            ((read_reg mstatus)  : M (mword 64)) >>= fun (w__18 : mword 64) =>
-            (if eq_vec ((_get_Mstatus_TW (w__18))) (('b"1")) then
+            ((read_reg mstatus)  : M (mword 64)) >>= fun (w__19 : mword 64) =>
+            (if eq_vec ((_get_Mstatus_TW (w__19))) (('b"1")) then
                returnM ((Step_Execute ((Illegal_Instruction (tt), instr_info))))
              else
                (and_boolM ((inVirtualPrivilege (tt))  : M (bool))
-                  (((read_reg hstatus)  : M (mword 64)) >>= fun (w__20 : mword 64) =>
-                   returnM (((eq_vec ((_get_Hstatus_VTW (w__20))) (('b"1")))  : bool)))) >>= fun (w__21 : bool) =>
-               let w__22 : Step :=
-                 if w__21 then Step_Execute ((Virtual_Instruction (tt), instr_info))
+                  (((read_reg hstatus)  : M (mword 64)) >>= fun (w__21 : mword 64) =>
+                   returnM (((eq_vec ((_get_Hstatus_VTW (w__21))) (('b"1")))  : bool)))) >>= fun (w__22 : bool) =>
+               let w__23 : Step :=
+                 if w__22 then Step_Execute ((Virtual_Instruction (tt), instr_info))
                  else Step_Execute ((Retire_Success (tt), instr_info)) in
-               returnM (w__22))
+               returnM (w__23))
              : M (Step))
           : M (Step)
       | (_, _, false) =>
          (if get_config_print_instr (tt) return M (unit) then
-            ((read_reg PC)  : M (mword 64)) >>= fun (w__25 : mword 64) =>
+            ((read_reg PC)  : M (mword 64)) >>= fun (w__26 : mword 64) =>
             returnM ((print_endline
                         ((String.append ("remaining in ")
                             ((String.append ((wait_name_forwards (wr)))
-                                ((String.append (" state at PC ") ((string_of_bits (w__25)))))))))))
+                                ((String.append (" state at PC ") ((string_of_bits (w__26)))))))))))
           else returnM (tt)) >>
          returnM ((Step_Waiting (wr)))
       end
@@ -107490,7 +107509,7 @@ Definition handle_pending_trigger
          ((make_exception_context ((E_Breakpoint (Brk_Hardware))) (trigger_tval) (is_gva) (None))))
        : M (unit)
    | _ =>
-      (internal_error ("postlude/step.sail") (233)
+      (internal_error ("postlude/step.sail") (238)
          ((String.append ("Trigger action ")
              ((String.append ((trigger_action_name_forwards (action))) (" not supported."))))))
        : M (unit)
@@ -107545,12 +107564,12 @@ Definition try_step (step_no : Z) (exit_wait : bool) (*0 <=? step_no*) : M (bool
        : M (unit)
    | Step_Execute (Retire_Success tt, instr_info) =>
       read_reg hart_state >>= fun (w__6 : HartState) =>
-      assert_exp (hart_is_active (w__6)) "postlude/step.sail:314.39-314.40" >>
+      assert_exp (hart_is_active (w__6)) "postlude/step.sail:319.39-319.40" >>
       (match_icount_triggers (instr_info.(instr_info_fetch_privilege))
          (instr_info.(instr_info_fetch_trigger_reentrance)))
        : M (unit)
    | Step_Execute (ExecuteAs _, _) =>
-      (internal_error ("postlude/step.sail") (320)
+      (internal_error ("postlude/step.sail") (325)
          ("Multiple chained ExecuteAs (only one redirection is supported)."))
        : M (unit)
    | Step_Execute (Trap (priv, ctx, pc), instr_info) =>
@@ -107571,7 +107590,7 @@ Definition try_step (step_no : Z) (exit_wait : bool) (*0 <=? step_no*) : M (bool
    | Step_Execute (Enter_Wait wr, instr_info) =>
       (if wait_is_nop (wr) return M (unit) then
          read_reg hart_state >>= fun (w__8 : HartState) =>
-         assert_exp (hart_is_active (w__8)) "postlude/step.sail:333.41-333.42" >>
+         assert_exp (hart_is_active (w__8)) "postlude/step.sail:338.41-338.42" >>
          (match_icount_triggers (instr_info.(instr_info_fetch_privilege))
             (instr_info.(instr_info_fetch_trigger_reentrance)))
           : M (unit)
@@ -110635,6 +110654,7 @@ Definition sail_model_init (_ : unit) : M (unit) :=
    write_reg tcontrol (Mk_TControl ((zeros' (64)))) >>
    write_reg scontext (Mk_SContext ((zeros' (64)))) >>
    write_reg mcontext (Mk_MContext ((zeros' (64)))) >>
+   write_reg rocq_reservation_addr None >>
    write_reg pc_reset_address (zeros' (64)) >>
    write_reg htif_tohost_base None >>
    write_reg htif_tohost (zeros' (64)) >>

@@ -12,31 +12,14 @@ From RocqVMProofs.SailEquiv Require Import SailBridge SailRun HartStateEquiv Fen
 Import ListNotations Sv39EquivWalkRun.
 Open Scope Z_scope.
 
-(** Only a witness selected by both operands needs agreement on G.
-    Address selection uses the witness's own ASID to isolate its VPN tag. *)
-Definition sv39_sfence_global_compatible (tlb : TlbState) s asid addr : Prop :=
-  forall slot e sent a,
-    0 <= slot < 64 ->
-    vec_access_dec (ST.register_lookup sail_tlb_reg s) slot = Some sent ->
-    e ∈ tlb -> R_sv39_tlb_hit_entry e sent ->
-    asid = Some a -> tlb_asid e = a ->
-    (match addr with None => true | Some va => tlb_entry_matches_va e (tlb_asid e) va end) = true ->
-    ST.TLB_Entry_global sent = pte_G (tlb_pte e).
-
 Lemma sv39_sfence_filter_preserves_tlb asid addr tlb s :
   R_sv39_tlb_well_formed tlb s ->
   (forall va, addr = Some va -> sv39_va_canonical va = true) ->
-  sv39_sfence_global_compatible tlb s asid addr ->
   R_sv39_tlb_well_formed (sfence_vma_filter addr asid tlb) (sail_sv39_flush_regs asid addr s).
 Proof.
-  intros Hwf Hcanonical Hcompatible. destruct addr as [va |].
-  - apply sv39_flush_va_preserves_tlb; [now apply Hcanonical | exact Hwf |].
-    intros slot e sent a Hbounds Hslot Hin Hentry Hasid Hsame Htag Hglob.
-    rewrite <- (Hcompatible slot e sent a Hbounds Hslot Hin Hentry Hasid Hsame Htag).
-    exact Hglob.
-  - apply sv39_flush_all_va_preserves_tlb; [exact Hwf |].
-    intros slot e sent a Hbounds Hslot Hin Hentry Hasid Hsame.
-    exact (Hcompatible slot e sent a Hbounds Hslot Hin Hentry Hasid Hsame eq_refl).
+  intros Hwf Hcanonical. destruct addr as [va |].
+  - apply sv39_flush_va_preserves_tlb; [now apply Hcanonical | exact Hwf].
+  - now apply sv39_flush_all_va_preserves_tlb.
 Qed.
 
 Lemma R_sv39_tlb_well_formed_put_pc tlb s pc :
@@ -58,49 +41,6 @@ Lemma sfence_run_no_pte_reads base size A (m : ST.M A) s v s' tr :
 Proof.
   induction 1 as [|T oc k st value st' answer finish tr Hhandle Hrun IH]; [reflexivity |].
   destruct oc; cbn [sfence_handler] in Hhandle; try discriminate; exact IH.
-Qed.
-
-Lemma sv39_sfence_global_compatible_all_asids tlb s addr :
-  sv39_sfence_global_compatible tlb s None addr.
-Proof.
-  intros slot e sent a Hbounds Hslot Hin Hentry Hbad. discriminate Hbad.
-Qed.
-
-(** Executing an ASID-specific SFENCE can expose the inherited-global
-    mismatch in the occupied-slot relation after the instruction body. *)
-Theorem sv39_execute_sfence_inherited_global_mismatch h s tlb rs1 rs2 slot e sent a :
-  let addr := sfence_va_selector h rs1 in
-  let asid := sfence_asid_selector h rs2 in
-  let s' := sail_sv39_flush_regs asid addr s in
-  R_hart h s ->
-  (hart_priv h = PrivM \/
-    (hart_priv h = PrivS /\ bv_bit (csr_mstatus (hart_csr h)) mstatus_TVM_bit = false)) ->
-  asid = Some a ->
-  (forall va, addr = Some va -> sv39_va_canonical va = true /\
-    tlb_entry_matches_va e (tlb_asid e) va = true) ->
-  0 <= slot < 64 ->
-  vec_access_dec (ST.register_lookup sail_tlb_reg s) slot = Some sent ->
-  e ∈ tlb ->
-  R_sv39_tlb_hit_entry e sent ->
-  tlb_asid e = a ->
-  ST.TLB_Entry_global sent = true ->
-  pte_G (tlb_pte e) = false ->
-  exists tr, sail_run sfence_handler
-    (Sail.execute (ST.SFENCE_VMA (ST.Regidx rs1, ST.Regidx rs2)))
-    s Sail.RETIRE_SUCCESS s' tr /\
-    ~ R_sv39_tlb (sfence_vma_filter addr asid tlb) s'.
-Proof.
-  intros addr asid s' Hhart Hpriv Hasid Haddr Hbounds Hslot Hin Hentry Hsame Hglobal Hlocal.
-  destruct (sail_sv39_flush_sfence_handler_run asid addr s) as [tflush Hflush].
-  destruct (sail_execute_sfence_vma_from_flush h s s' rs1 rs2 tflush Hhart Hpriv Hflush)
-    as [tr Hrun].
-  exists tr. split; [exact Hrun |].
-  unfold s'. rewrite Hasid. destruct addr as [va |].
-  - destruct (Haddr va eq_refl) as [Hcanonical Htag].
-    exact (sv39_flush_va_inherited_global_breaks_relation tlb s slot e sent a va
-      Hcanonical Hbounds Hslot Hin Hentry Hsame Htag Hglobal Hlocal).
-  - exact (sv39_flush_all_va_inherited_global_breaks_relation tlb s slot e sent a
-      Hbounds Hslot Hin Hentry Hsame Hglobal Hlocal).
 Qed.
 
 Lemma sv39_sfence_all_filter_empty (tlb : TlbState) :
@@ -134,7 +74,6 @@ Proof.
   eapply (sail_sv39_related_tlb_misses_from_no_match s ∅ asid vmid va).
   - exact Hrel.
   - intros e Hin. now rewrite elem_of_empty in Hin.
-  - intros e sent Hslot Hin. now rewrite elem_of_empty in Hin.
 Qed.
 
 Section SfenceStep.
@@ -152,7 +91,6 @@ Theorem sv39_sfence_vma_step_agrees h s txns len raw tlb1 ic1 rs1 rs2 :
   R_hart h s ->
   R_sv39_tlb_well_formed tlb1 s ->
   (forall va, addr = Some va -> sv39_va_canonical va = true) ->
-  sv39_sfence_global_compatible tlb1 s asid addr ->
   hart_wait h = false ->
   select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
   fetch_instr cfg h txns (FetchOk len raw (Some (I_SFenceVMA rs1 rs2)) tlb1 ic1) ->
@@ -167,7 +105,7 @@ Theorem sv39_sfence_vma_step_agrees h s txns len raw tlb1 ic1 rs1 rs2 :
     (Sail.execute (ST.SFENCE_VMA (ST.Regidx rs1, ST.Regidx rs2)))
     s Sail.RETIRE_SUCCESS s' tr /\ forall base size, ptw_read_txns base size tr = [].
 Proof.
-  intros pc' addr asid tlb2 s' Hhart Hwf Hcanonical Hcompatible Hwait Hsel Hfetch Hpriv Hsbuf.
+  intros pc' addr asid tlb2 s' Hhart Hwf Hcanonical Hwait Hsel Hfetch Hpriv Hsbuf.
   destruct (sail_sv39_flush_sfence_handler_run asid addr s) as [tflush Hflush].
   destruct (sail_execute_sfence_vma_from_flush h s s' rs1 rs2 tflush Hhart Hpriv Hflush)
     as [tr Hrun].
@@ -175,7 +113,7 @@ Proof.
     Hhart Hwait Hsel Hfetch Hpriv Hsbuf Hrun) as [Hstep Hhart'].
   split; [exact Hstep |]. split; [exact Hhart' |]. split.
   - apply R_sv39_tlb_well_formed_put_pc.
-    exact (sv39_sfence_filter_preserves_tlb asid addr tlb1 s Hwf Hcanonical Hcompatible).
+    exact (sv39_sfence_filter_preserves_tlb asid addr tlb1 s Hwf Hcanonical).
   - exists tr. split; [exact Hrun |]. intros base size. exact (sfence_run_no_pte_reads base size _ _ _ _ _ _ Hrun).
 Qed.
 
@@ -254,8 +192,8 @@ Theorem sv39_sfence_vma_all_then_translate_twice h s fence_txns len raw tlb1 ic1
   let eff := effective_priv cs vm_priv vm_access in
   let table := Sail._get_Satp64_PPN (Sail.Mk_Satp64 (csr_satp cs)) in
   let pa := pte_compose_paddr (level_of_nat leaf_level) leaf_pte va in
-  let new_tlb := {[mkTlbEntry (satp_asid (csr_satp cs)) (va_vpn va)
-    (level_of_nat leaf_level) leaf_pte]} in
+  let new_tlb := {[BuildTlbEntry (satp_asid (csr_satp cs)) (va_vpn va)
+    (level_of_nat leaf_level) leaf_pte (ptw_trace_global ptw_txns)]} in
   R_hart h s ->
   hart_wait h = false ->
   select_pending_interrupt cs vm_priv irqs mtime = None ->

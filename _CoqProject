@@ -15,6 +15,7 @@ src/ISA/Sv39.v
 src/ISA/Hart.v
 src/Bus/RAM.v
 src/Bus/CLINT.v
+src/Bus/SailInterruptGenerator.v
 src/Bus/PLIC.v
 src/Bus/UART.v
 src/Bus/VirtioBlk.v

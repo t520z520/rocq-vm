@@ -208,14 +208,29 @@ Definition interrupt_code (i : Interrupt) : Z :=
   | IrqMExternal => 11
   end.
 
-(** External combinational interrupt pins driven by CLINT and PLIC.
-    Passed as read-only inputs to [hart_step]. *)
-Record IrqLines : Type := mkIrqLines {
+(** External inputs sampled by a hart step. The established four interrupt
+    lines are driven by CLINT and PLIC; [irq_ssip] is an optional additional
+    platform SSIP source. The scheduler can separately request a bounded
+    exit from WFI when no enabled interrupt is pending. *)
+Record IrqLines : Type := BuildIrqLines {
   irq_msip : bool;
   irq_mtip : bool;
   irq_meip : bool;
   irq_seip : bool;
+  irq_ssip : bool;  (* Optional platform supervisor-software interrupt. *)
+  irq_exit_wfi : bool;
 }.
+
+Definition mkIrqLines (msip mtip meip seip : bool) : IrqLines :=
+  BuildIrqLines msip mtip meip seip false false.
+
+Definition with_wfi_exit (irqs : IrqLines) (exit_wait : bool) : IrqLines :=
+  BuildIrqLines (irq_msip irqs) (irq_mtip irqs) (irq_meip irqs)
+    (irq_seip irqs) (irq_ssip irqs) exit_wait.
+
+Definition mkIrqLinesWithSSIP
+    (msip mtip meip seip ssip : bool) : IrqLines :=
+  BuildIrqLines msip mtip meip seip ssip false.
 
 Definition empty_irq_lines : IrqLines :=
   mkIrqLines false false false false.

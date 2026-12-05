@@ -783,6 +783,23 @@ Definition take_trap_mstatus_pre (ms : word64) (pm : PrivilegeMode) : word64 :=
       (bv_bit ms mstatus_MIE_bit)) mstatus_MIE_bit false)
     mstatus_MPP_lo (priv_to_bv pm).
 
+Lemma take_trap_mstatus_pre_preserves_sd ms mode :
+  mstatus_sync_sd ms = ms ->
+  mstatus_sync_sd (take_trap_mstatus_pre ms mode) = take_trap_mstatus_pre ms mode.
+Proof.
+  intro Hsd. apply mstatus_sync_sd_preserves with (ms := ms).
+  - exact Hsd.
+  - unfold take_trap_mstatus_pre.
+    rewrite bv_extract_13_2_set_field by (unfold mstatus_MPP_lo; lia).
+    rewrite !bv_extract_13_2_set_bit by
+      (unfold mstatus_MPIE_bit, mstatus_MIE_bit, mstatus_SD_bit; lia).
+    reflexivity.
+  - unfold take_trap_mstatus_pre.
+    rewrite bv_bit_bv_set_field by (unfold mstatus_MPP_lo, mstatus_SD_bit; lia).
+    rewrite !bv_bit_bv_set_bit by (unfold mstatus_MPIE_bit, mstatus_MIE_bit, mstatus_SD_bit; lia).
+    reflexivity.
+Qed.
+
 Definition take_trap_mstatus_word (ms : word64) (pm : PrivilegeMode) : word64 :=
   mstatus_sync_sd (take_trap_mstatus_pre ms pm).
 
@@ -997,22 +1014,22 @@ Qed.
 (* Reassembling [R_hart] for a body-level machine trap                *)
 (* ------------------------------------------------------------------ *)
 
-Lemma R_hart_trap_body (h : HartState) (s s_trap : ST.regstate)
-    (code : Z) (tval : word64)
+Lemma R_hart_trap_body_with_cause (h : HartState) (s s_trap : ST.regstate)
+    (is_irq : bool) (code : Z) (tval : word64)
     (Hh : R_hart h s)
     (Hpriv : hart_priv h = PrivM)
     (Hpc : sail_pc s_trap =
-      hart_pc (trap_body_hart h false code tval))
+      hart_pc (trap_body_hart h is_irq code tval))
     (Hprivs : ST.register_lookup sail_priv_reg_eb s_trap =
-      sail_privilege_of (hart_priv (trap_body_hart h false code tval)))
+      sail_privilege_of (hart_priv (trap_body_hart h is_irq code tval)))
     (Hms : ST.register_lookup sail_mstatus_reg s_trap =
-      csr_mstatus (hart_csr (trap_body_hart h false code tval)))
+      csr_mstatus (hart_csr (trap_body_hart h is_irq code tval)))
     (Hmepc : ST.register_lookup sail_mepc_reg s_trap =
-      csr_mepc (hart_csr (trap_body_hart h false code tval)))
+      csr_mepc (hart_csr (trap_body_hart h is_irq code tval)))
     (Hmcause : ST.register_lookup sail_mcause_reg s_trap =
-      csr_mcause (hart_csr (trap_body_hart h false code tval)))
+      csr_mcause (hart_csr (trap_body_hart h is_irq code tval)))
     (Hmtval : ST.register_lookup sail_mtval_reg s_trap =
-      csr_mtval (hart_csr (trap_body_hart h false code tval)))
+      csr_mtval (hart_csr (trap_body_hart h is_irq code tval)))
     (Hframe : forall q : ST.register,
       q <> sail_mcause_reg ->
       q <> sail_mstatus_reg ->
@@ -1023,24 +1040,24 @@ Lemma R_hart_trap_body (h : HartState) (s s_trap : ST.regstate)
       q <> sail_priv_reg_eb ->
       q <> sail_pc_reg ->
       ST.register_lookup q s_trap = ST.register_lookup q s) :
-  R_hart (trap_body_hart h false code tval) s_trap.
+  R_hart (trap_body_hart h is_irq code tval) s_trap.
 Proof.
-  set (h' := trap_body_hart h false code tval).
+  set (h' := trap_body_hart h is_irq code tval).
   assert (Hxregs : hart_xregs h' = hart_xregs h).
   { unfold h', trap_body_hart.
-    destruct (take_trap (hart_csr h) (hart_priv h) (hart_pc h) false code tval)
+    destruct (take_trap (hart_csr h) (hart_priv h) (hart_pc h) is_irq code tval)
       as [[priv' pc'] cs']. reflexivity. }
   assert (Hfregs : hart_fregs h' = hart_fregs h).
   { unfold h', trap_body_hart.
-    destruct (take_trap (hart_csr h) (hart_priv h) (hart_pc h) false code tval)
+    destruct (take_trap (hart_csr h) (hart_priv h) (hart_pc h) is_irq code tval)
       as [[priv' pc'] cs']. reflexivity. }
   assert (Hwait : hart_wait h' = hart_wait h).
   { unfold h', trap_body_hart.
-    destruct (take_trap (hart_csr h) (hart_priv h) (hart_pc h) false code tval)
+    destruct (take_trap (hart_csr h) (hart_priv h) (hart_pc h) is_irq code tval)
       as [[priv' pc'] cs']. reflexivity. }
   assert (Hsbuf : hart_sbuf h' = hart_sbuf h).
   { unfold h', trap_body_hart.
-    destruct (take_trap (hart_csr h) (hart_priv h) (hart_pc h) false code tval)
+    destruct (take_trap (hart_csr h) (hart_priv h) (hart_pc h) is_irq code tval)
       as [[priv' pc'] cs']. reflexivity. }
   constructor.
   - unfold R_pc. rewrite Hpc. unfold h'. reflexivity.
@@ -1235,6 +1252,38 @@ Proof.
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
       exact Help.
+Qed.
+
+Lemma R_hart_trap_body (h : HartState) (s s_trap : ST.regstate)
+    (code : Z) (tval : word64)
+    (Hh : R_hart h s)
+    (Hpriv : hart_priv h = PrivM)
+    (Hpc : sail_pc s_trap =
+      hart_pc (trap_body_hart h false code tval))
+    (Hprivs : ST.register_lookup sail_priv_reg_eb s_trap =
+      sail_privilege_of (hart_priv (trap_body_hart h false code tval)))
+    (Hms : ST.register_lookup sail_mstatus_reg s_trap =
+      csr_mstatus (hart_csr (trap_body_hart h false code tval)))
+    (Hmepc : ST.register_lookup sail_mepc_reg s_trap =
+      csr_mepc (hart_csr (trap_body_hart h false code tval)))
+    (Hmcause : ST.register_lookup sail_mcause_reg s_trap =
+      csr_mcause (hart_csr (trap_body_hart h false code tval)))
+    (Hmtval : ST.register_lookup sail_mtval_reg s_trap =
+      csr_mtval (hart_csr (trap_body_hart h false code tval)))
+    (Hframe : forall q : ST.register,
+      q <> sail_mcause_reg ->
+      q <> sail_mstatus_reg ->
+      q <> sail_mepc_reg ->
+      q <> sail_mtval_reg ->
+      q <> sail_mtval2_reg ->
+      q <> sail_mtinst_reg ->
+      q <> sail_priv_reg_eb ->
+      q <> sail_pc_reg ->
+      ST.register_lookup q s_trap = ST.register_lookup q s) :
+  R_hart (trap_body_hart h false code tval) s_trap.
+Proof.
+  exact (R_hart_trap_body_with_cause h s s_trap false code tval
+    Hh Hpriv Hpc Hprivs Hms Hmepc Hmcause Hmtval Hframe).
 Qed.
 
 Lemma trap_body_hart_priv (h : HartState) (code : Z) (tval : word64)

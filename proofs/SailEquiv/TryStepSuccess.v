@@ -29,14 +29,17 @@ Proof.
     try discriminate; inversion H; reflexivity.
 Qed.
 
-(* Factor the real generated [try_step] around its two remaining large
-   obligations: IRQ materialization and the successful active instruction
-   path. Both premises run the actual Sail terms, not alternative models. *)
-Theorem sail_try_step_success_from_active {B} (fallback : effect_handler_on (ST.regstate * B))
-    step_no exit_wait s b s_irq b_irq s_body b_body info ti tb :
+(* The generated active instruction path and the waiting path share the
+   retirement postlude whenever their body returns Retire_Success. *)
+Theorem sail_try_step_success_from_hart_state {B} (fallback : effect_handler_on (ST.regstate * B))
+    step_no exit_wait s b s_irq b_irq s_body b_body initial info ti tb :
   sail_run (with_registers_and_bus fallback) (Sail.update_mip tt) (s, b) tt (s_irq, b_irq) ti ->
-  ST.register_lookup SailPostlude.sail_hart_state_reg s_irq = ST.HART_ACTIVE tt ->
-  sail_run (with_registers_and_bus fallback) (Sail.run_hart_active step_no)
+  ST.register_lookup SailPostlude.sail_hart_state_reg s_irq = initial ->
+  sail_run (with_registers_and_bus fallback)
+    (match initial with
+     | ST.HART_ACTIVE tt => Sail.run_hart_active step_no
+     | ST.HART_WAITING (reason, wait_info) => Sail.run_hart_waiting step_no reason wait_info exit_wait
+     end)
     (sample_retirement_state s_irq, b_irq)
     (ST.Step_Execute (ST.Retire_Success tt, info)) (s_body, b_body) tb ->
   ST.register_lookup SailPostlude.sail_hart_state_reg s_body = ST.HART_ACTIVE tt ->
@@ -44,7 +47,7 @@ Theorem sail_try_step_success_from_active {B} (fallback : effect_handler_on (ST.
   exists tr, sail_run (with_registers_and_bus fallback) (Sail.try_step step_no exit_wait)
     (s, b) false (successful_try_step_state s_body, b_body) tr.
 Proof.
-  intros Hirq Hactive Hbody Hafter Hno_trigger.
+  intros Hirq Hinitial Hbody Hafter Hno_trigger.
   set (s_pc := put_sail_pc s_body (sail_nextpc s_body)).
   set (s_ret := retire_counter_state true s_pc).
   assert (Hno_ret : ST.register_lookup SailPostlude.sail_written_trigger_index_reg s_ret = None).
@@ -53,8 +56,7 @@ Proof.
   destruct (SailPostlude.sail_read_reg_runs reject_effects s_irq sail_priv_reg) as [tp Hp].
   destruct (sail_retire_gate_runs reject_effects s_irq (ST.register_lookup sail_priv_reg s_irq)) as [tg Hg].
   set (s_sample := sample_retirement_state s_irq) in *.
-  assert (Hactive_sample : ST.register_lookup SailPostlude.sail_hart_state_reg s_sample =
-    ST.HART_ACTIVE tt).
+  assert (Hinitial_sample : ST.register_lookup SailPostlude.sail_hart_state_reg s_sample = initial).
   { unfold s_sample. now rewrite sample_retirement_lookup_other by reflexivity. }
   destruct (SailPostlude.sail_read_reg_runs reject_effects s_sample SailPostlude.sail_hart_state_reg)
     as [th Hh].
@@ -81,7 +83,7 @@ Proof.
   eapply sail_run_bind.
   { eapply sail_run_bind; [|exact (lift_register_fragment fallback b_irq _ _ _ _ _ _ Hh)].
     econstructor; [reflexivity | constructor]. }
-  rewrite Hactive_sample.
+  rewrite Hinitial_sample.
   eapply sail_run_bind; [exact Hbody |].
   cbn beta iota zeta.
   eapply sail_run_bind.
@@ -103,6 +105,32 @@ Proof.
                         exact (lift_register_fragment fallback b_body _ _ _ _ _ _ Hdisp)].
 Qed.
 
+Theorem sail_try_step_success_from_active {B} (fallback : effect_handler_on (ST.regstate * B))
+    step_no exit_wait s b s_irq b_irq s_body b_body info ti tb :
+  sail_run (with_registers_and_bus fallback) (Sail.update_mip tt) (s, b) tt (s_irq, b_irq) ti ->
+  ST.register_lookup SailPostlude.sail_hart_state_reg s_irq = ST.HART_ACTIVE tt ->
+  sail_run (with_registers_and_bus fallback) (Sail.run_hart_active step_no)
+    (sample_retirement_state s_irq, b_irq)
+    (ST.Step_Execute (ST.Retire_Success tt, info)) (s_body, b_body) tb ->
+  ST.register_lookup SailPostlude.sail_hart_state_reg s_body = ST.HART_ACTIVE tt ->
+  ST.register_lookup SailPostlude.sail_written_trigger_index_reg s_body = None ->
+  exists tr, sail_run (with_registers_and_bus fallback) (Sail.try_step step_no exit_wait)
+    (s, b) false (successful_try_step_state s_body, b_body) tr.
+Proof. intros. eapply sail_try_step_success_from_hart_state; eassumption. Qed.
+
+Theorem sail_try_step_success_from_wfi {B} (fallback : effect_handler_on (ST.regstate * B))
+    step_no exit_wait s b s_irq b_irq s_body b_body info ti tb :
+  sail_run (with_registers_and_bus fallback) (Sail.update_mip tt) (s, b) tt (s_irq, b_irq) ti ->
+  ST.register_lookup SailPostlude.sail_hart_state_reg s_irq = ST.HART_WAITING (ST.WAIT_WFI, info) ->
+  sail_run (with_registers_and_bus fallback) (Sail.run_hart_waiting step_no ST.WAIT_WFI info exit_wait)
+    (sample_retirement_state s_irq, b_irq)
+    (ST.Step_Execute (ST.Retire_Success tt, info)) (s_body, b_body) tb ->
+  ST.register_lookup SailPostlude.sail_hart_state_reg s_body = ST.HART_ACTIVE tt ->
+  ST.register_lookup SailPostlude.sail_written_trigger_index_reg s_body = None ->
+  exists tr, sail_run (with_registers_and_bus fallback) (Sail.try_step step_no exit_wait)
+    (s, b) false (successful_try_step_state s_body, b_body) tr.
+Proof. intros. eapply sail_try_step_success_from_hart_state; eassumption. Qed.
+
 Corollary sail_macro_success_from_active {B} (fallback : effect_handler_on (ST.regstate * B))
     step_no exit_wait s b s_irq b_irq s_body b_body info ti tb :
   sail_run (with_registers_and_bus fallback) (Sail.update_mip tt) (s, b) tt (s_irq, b_irq) ti ->
@@ -117,6 +145,29 @@ Corollary sail_macro_success_from_active {B} (fallback : effect_handler_on (ST.r
 Proof.
   intros Hirq Hactive Hbody Hafter Hno_trigger.
   destruct (sail_try_step_success_from_active fallback step_no exit_wait
+    s b s_irq b_irq s_body b_body info ti tb Hirq Hactive Hbody Hafter Hno_trigger) as [tr Hstep].
+  destruct (sail_tick_clock_exact reject_effects (successful_try_step_state s_body)) as [tc Hclock].
+  exists (tr ++ (tc ++ nil))%list. unfold sail_macro_step, sail_macro_program.
+  eapply sail_run_bind; [exact Hstep |].
+  cbn beta iota. eapply sail_run_bind.
+  - exact (lift_register_fragment fallback b_body _ _ _ _ _ _ Hclock).
+  - constructor.
+Qed.
+
+Corollary sail_macro_success_from_wfi {B} (fallback : effect_handler_on (ST.regstate * B))
+    step_no exit_wait s b s_irq b_irq s_body b_body info ti tb :
+  sail_run (with_registers_and_bus fallback) (Sail.update_mip tt) (s, b) tt (s_irq, b_irq) ti ->
+  ST.register_lookup SailPostlude.sail_hart_state_reg s_irq = ST.HART_WAITING (ST.WAIT_WFI, info) ->
+  sail_run (with_registers_and_bus fallback) (Sail.run_hart_waiting step_no ST.WAIT_WFI info exit_wait)
+    (sample_retirement_state s_irq, b_irq)
+    (ST.Step_Execute (ST.Retire_Success tt, info)) (s_body, b_body) tb ->
+  ST.register_lookup SailPostlude.sail_hart_state_reg s_body = ST.HART_ACTIVE tt ->
+  ST.register_lookup SailPostlude.sail_written_trigger_index_reg s_body = None ->
+  exists tr, sail_macro_step (with_registers_and_bus fallback) step_no exit_wait (fun _ => true)
+    s b false (tick_clock_state (successful_try_step_state s_body)) b_body tr.
+Proof.
+  intros Hirq Hactive Hbody Hafter Hno_trigger.
+  destruct (sail_try_step_success_from_wfi fallback step_no exit_wait
     s b s_irq b_irq s_body b_body info ti tb Hirq Hactive Hbody Hafter Hno_trigger) as [tr Hstep].
   destruct (sail_tick_clock_exact reject_effects (successful_try_step_state s_body)) as [tc Hclock].
   exists (tr ++ (tc ++ nil))%list. unfold sail_macro_step, sail_macro_program.

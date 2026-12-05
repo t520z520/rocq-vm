@@ -1,7 +1,7 @@
 From Stdlib Require Import ZArith List Bool.
 From stdpp Require Import base numbers bitvector.definitions gmap sets.
 From RocqVM.Base Require Import Types BitOps Platform.
-From RocqVM.Bus Require Import Interface RAM CLINT PLIC UART VirtioBlk.
+From RocqVM.Bus Require Import Interface RAM CLINT PLIC UART VirtioBlk SailInterruptGenerator.
 From RocqVM.ISA Require Import FloatOps PMP CSR Sv39 Hart.
 
 Import ListNotations.
@@ -20,13 +20,14 @@ Open Scope Z_scope.
 
 (** ** Board Configuration (Single Source of Truth) *)
 
-Record VirtBoardConfig : Type := mkVirtBoardConfig {
+Record VirtBoardConfig : Type := BuildVirtBoardConfig {
   vb_num_harts  : nat;
   vb_rom_base   : Z;
   vb_rom_size   : Z;
   vb_dtb_addr   : Z;      (* Typically vb_rom_base *)
   vb_clint_base : Z;
   vb_clint_size : Z;
+  vb_clint_profile : ClintProfile;
   vb_plic_base  : Z;
   vb_plic_size  : Z;
   vb_uart_base  : Z;
@@ -38,38 +39,71 @@ Record VirtBoardConfig : Type := mkVirtBoardConfig {
   vb_ram_base   : Z;
   vb_ram_size   : Z;
   vb_rsrv_exp   : N;      (* 3 => 8-byte reservation granule *)
+  vb_sail_profile : bool;
 }.
 
-(** Concrete QEMU [virt] instance configuration.
-    NOTE: Keep in sync with [tests/virt.dts] (peripheral bases/sizes, PLIC IRQs,
-    single-hart [cpu@0], and 128 MiB default RAM at [0x80000000]). *)
-Definition qemu_virt_config (num_harts : nat) (ram_size : Z) : VirtBoardConfig :=
+Definition mkVirtBoardConfig num_harts rom_base rom_size dtb_addr
+    clint_base clint_size clint_profile plic_base plic_size
+    uart_base uart_size uart_irq blk_base blk_size blk_irq ram_base ram_size rsrv_exp :=
+  BuildVirtBoardConfig num_harts rom_base rom_size dtb_addr
+    clint_base clint_size clint_profile plic_base plic_size
+    uart_base uart_size uart_irq blk_base blk_size blk_irq ram_base ram_size rsrv_exp false.
+
+Local Definition virt_config_with_clint
+    (num_harts : nat) (ram_size clint_size : Z) (profile : ClintProfile) : VirtBoardConfig :=
   mkVirtBoardConfig
     num_harts
     0x00001000 0x0000F000 0x00001000 (* Boot ROM / DTB: 60 KiB at 0x1000 *)
-    0x02000000 0x00010000            (* CLINT: 64 KiB *)
+    0x02000000 clint_size profile
     0x0C000000 0x04000000            (* PLIC: 64 MiB *)
     0x10000000 0x00000100 10%nat     (* UART0: 256 B, PLIC IRQ 10 *)
     0x10001000 0x00001000 1%nat      (* virtio-blk: 4 KiB, PLIC IRQ 1 *)
     0x80000000 ram_size              (* Main RAM *)
     3%N.
 
+(** Concrete QEMU [virt] instance configuration.
+    Keep the peripheral ranges and UART interrupt source in sync with [tests/virt.dts]. *)
+Definition qemu_virt_config (num_harts : nat) (ram_size : Z) : VirtBoardConfig :=
+  virt_config_with_clint num_harts ram_size 0x10000 ClintQemuVirt.
+
+(** One-hart Virt configuration with the Sail CLINT aperture and access rules. *)
+Definition sail_clint_virt_config (ram_size : Z) : VirtBoardConfig :=
+  virt_config_with_clint 1 ram_size 0xC0000 ClintSailHartZero.
+
+(** Single-hart Sail board with the configured SIG instead of a PLIC.
+    The UART and virtio MMIO regions are disabled in this profile. *)
+Definition sail_rva20s64_board_config (ram_size : Z) : VirtBoardConfig :=
+  BuildVirtBoardConfig
+    1 0x1000 0x1000 0x1000
+    0x02000000 0xC0000 ClintSailHartZero
+    0 0 0 0 0%nat 0 0 0%nat
+    0x80000000 ram_size 3%N true.
+
+Definition sail_sig_irq_input (clint : ClintState) (sig : SailSigState) : IrqLines :=
+  mkIrqLinesWithSSIP
+    (clint_get_msip clint 0%nat || sail_sig_msip sig)
+    (clint_get_mtip clint 0%nat)
+    (sail_sig_meip sig) (sail_sig_seip sig) (sail_sig_ssip sig).
+
 (** Derive each hart's [PlatformConfig] (PMA regions) directly from [VirtBoardConfig]. *)
 Definition board_to_platform_cfg (bcfg : VirtBoardConfig) (hid : nat) : PlatformConfig :=
-  mkPlatformConfig
+  BuildPlatformConfig
+    ((if vb_sail_profile bcfg then
+        [mkPMARegion (Z_to_bv 64 sail_sig_base) sail_sig_size pma_mmio_attrs]
+      else []) ++
     [ mkPMARegion (Z_to_bv 64 (vb_rom_base bcfg))   (vb_rom_size bcfg)   pma_rom_attrs
     ; mkPMARegion (Z_to_bv 64 (vb_clint_base bcfg)) (vb_clint_size bcfg) pma_mmio_attrs
     ; mkPMARegion (Z_to_bv 64 (vb_plic_base bcfg))  (vb_plic_size bcfg)  pma_mmio_attrs
     ; mkPMARegion (Z_to_bv 64 (vb_uart_base bcfg))  (vb_uart_size bcfg)  pma_mmio_attrs
     ; mkPMARegion (Z_to_bv 64 (vb_blk_base bcfg))   (vb_blk_size bcfg)   pma_mmio_attrs
     ; mkPMARegion (Z_to_bv 64 (vb_ram_base bcfg))   (vb_ram_size bcfg)   pma_ram_attrs
-    ]
+    ])
     (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 (Z.of_nat hid))
-    (vb_rsrv_exp bcfg) false.
+    (vb_rsrv_exp bcfg) false (negb (vb_sail_profile bcfg)).
 
 (** ** Whole-Machine Cartesian-Product State *)
 
-Record SysState : Type := mkSysState {
+Record SysState : Type := BuildSysState {
   sys_harts : gmap nat HartState;
   sys_rom   : RomState;
   sys_ram   : RamState;
@@ -77,7 +111,11 @@ Record SysState : Type := mkSysState {
   sys_plic  : PlicState;
   sys_uart  : UartState;
   sys_blk   : VirtioBlkState;
+  sys_sig   : SailSigState;
 }.
+
+Definition mkSysState harts rom ram clint plic uart blk :=
+  BuildSysState harts rom ram clint plic uart blk init_sail_sig_state.
 
 (** ** Initial State Construction (with Per-Instance DTB) *)
 
@@ -136,6 +174,8 @@ Definition effective_plic (bcfg : VirtBoardConfig) (sys : SysState) : PlicState 
   plic_latch_sources (sys_plic sys) (device_irq_mask bcfg sys).
 
 Definition derive_irqs (bcfg : VirtBoardConfig) (sys : SysState) (hid : nat) : IrqLines :=
+  if vb_sail_profile bcfg then sail_sig_irq_input (sys_clint sys) (sys_sig sys)
+  else
   let plic := effective_plic bcfg sys in
   mkIrqLines
     (clint_get_msip (sys_clint sys) hid)
@@ -196,44 +236,47 @@ Definition req_in_range (base size : Z) (req : BusReq) : bool :=
   end.
 
 (** Route a single bus request to the addressed slave (and snoop reservations on RAM writes). *)
+Definition req_in_sail_sig_range (bcfg : VirtBoardConfig) (req : BusReq) : bool :=
+  vb_sail_profile bcfg && req_in_range sail_sig_base sail_sig_size req.
+
 Inductive bus_route_step (bcfg : VirtBoardConfig) (master : BusMaster)
   : BusReq -> SysState -> BusResp -> SysState -> Prop :=
 | Route_ROM req sys resp rom' :
     req_in_range (vb_rom_base bcfg) (vb_rom_size bcfg) req = true ->
     rom_bus_step (vb_rom_base bcfg) (vb_rom_size bcfg) req (sys_rom sys) resp rom' ->
     bus_route_step bcfg master req sys resp
-      (mkSysState (sys_harts sys) rom' (sys_ram sys) (sys_clint sys)
-         (sys_plic sys) (sys_uart sys) (sys_blk sys))
+      (BuildSysState (sys_harts sys) rom' (sys_ram sys) (sys_clint sys)
+         (sys_plic sys) (sys_uart sys) (sys_blk sys) (sys_sig sys))
 
 | Route_CLINT req sys resp clint' :
     req_in_range (vb_clint_base bcfg) (vb_clint_size bcfg) req = true ->
-    clint_bus_step (vb_clint_base bcfg) (vb_clint_size bcfg) (vb_num_harts bcfg)
-      req (sys_clint sys) resp clint' ->
+    clint_profile_step (vb_clint_profile bcfg) (vb_clint_base bcfg) (vb_clint_size bcfg)
+      (vb_num_harts bcfg) req (sys_clint sys) resp clint' ->
     bus_route_step bcfg master req sys resp
-      (mkSysState (sys_harts sys) (sys_rom sys) (sys_ram sys) clint'
-         (sys_plic sys) (sys_uart sys) (sys_blk sys))
+      (BuildSysState (sys_harts sys) (sys_rom sys) (sys_ram sys) clint'
+         (sys_plic sys) (sys_uart sys) (sys_blk sys) (sys_sig sys))
 
 | Route_PLIC req sys resp plic' :
     req_in_range (vb_plic_base bcfg) (vb_plic_size bcfg) req = true ->
     plic_bus_step (vb_plic_base bcfg) (vb_plic_size bcfg)
       req (effective_plic bcfg sys) resp plic' ->
     bus_route_step bcfg master req sys resp
-      (mkSysState (sys_harts sys) (sys_rom sys) (sys_ram sys) (sys_clint sys)
-         plic' (sys_uart sys) (sys_blk sys))
+      (BuildSysState (sys_harts sys) (sys_rom sys) (sys_ram sys) (sys_clint sys)
+         plic' (sys_uart sys) (sys_blk sys) (sys_sig sys))
 
 | Route_UART req sys resp uart' :
     req_in_range (vb_uart_base bcfg) (vb_uart_size bcfg) req = true ->
     uart_bus_step (vb_uart_base bcfg) (vb_uart_size bcfg) req (sys_uart sys) resp uart' ->
     bus_route_step bcfg master req sys resp
-      (mkSysState (sys_harts sys) (sys_rom sys) (sys_ram sys) (sys_clint sys)
-         (sys_plic sys) uart' (sys_blk sys))
+      (BuildSysState (sys_harts sys) (sys_rom sys) (sys_ram sys) (sys_clint sys)
+         (sys_plic sys) uart' (sys_blk sys) (sys_sig sys))
 
 | Route_VirtioBlk req sys resp blk' :
     req_in_range (vb_blk_base bcfg) (vb_blk_size bcfg) req = true ->
     blk_bus_step (vb_blk_base bcfg) (vb_blk_size bcfg) req (sys_blk sys) resp blk' ->
     bus_route_step bcfg master req sys resp
-      (mkSysState (sys_harts sys) (sys_rom sys) (sys_ram sys) (sys_clint sys)
-         (sys_plic sys) (sys_uart sys) blk')
+      (BuildSysState (sys_harts sys) (sys_rom sys) (sys_ram sys) (sys_clint sys)
+         (sys_plic sys) (sys_uart sys) blk' (sys_sig sys))
 
 | Route_RAM req sys resp ram' :
     req_in_range (vb_ram_base bcfg) (vb_ram_size bcfg) req = true ->
@@ -245,10 +288,18 @@ Inductive bus_route_step (bcfg : VirtBoardConfig) (master : BusMaster)
       end
     in
     bus_route_step bcfg master req sys resp
-      (mkSysState harts' (sys_rom sys) ram' (sys_clint sys)
-         (sys_plic sys) (sys_uart sys) (sys_blk sys))
+      (BuildSysState harts' (sys_rom sys) ram' (sys_clint sys)
+         (sys_plic sys) (sys_uart sys) (sys_blk sys) (sys_sig sys))
+
+| Route_SailSig req sys resp sig' :
+    req_in_sail_sig_range bcfg req = true ->
+    sail_sig_bus_step req (sys_sig sys) resp sig' ->
+    bus_route_step bcfg master req sys resp
+      (BuildSysState (sys_harts sys) (sys_rom sys) (sys_ram sys) (sys_clint sys)
+         (sys_plic sys) (sys_uart sys) (sys_blk sys) sig')
 
 | Route_Unmapped req sys :
+    req_in_sail_sig_range bcfg req = false ->
     req_in_range (vb_rom_base bcfg) (vb_rom_size bcfg) req = false ->
     req_in_range (vb_clint_base bcfg) (vb_clint_size bcfg) req = false ->
     req_in_range (vb_plic_base bcfg) (vb_plic_size bcfg) req = false ->
@@ -267,53 +318,60 @@ Inductive SysEvent : Type :=
 Section VirtMachine.
   Context `{FloatOps}.
 
+  Definition board_hart_step (bcfg : VirtBoardConfig) (hid : nat)
+      (sys : SysState) :=
+    let cfg := board_to_platform_cfg bcfg hid in
+    let lines := derive_irqs bcfg sys hid in
+    let time := clint_mtime (sys_clint sys) in
+    if vb_sail_profile bcfg then hart_step_direct cfg lines time
+    else hart_step cfg lines time.
+
   Inductive sys_step (bcfg : VirtBoardConfig) : SysState -> SysEvent -> SysState -> Prop :=
   | Sys_HartInternal sys hid h h' :
       sys_harts sys !! hid = Some h ->
-      hart_step (board_to_platform_cfg bcfg hid)
-        (derive_irqs bcfg sys hid) (clint_mtime (sys_clint sys))
-        h HInternal h' ->
+      board_hart_step bcfg hid sys h HInternal h' ->
       sys_step bcfg sys EvSilent
-        (mkSysState (<[hid := h']> (sys_harts sys))
+        (BuildSysState (<[hid := h']> (sys_harts sys))
            (sys_rom sys) (sys_ram sys) (sys_clint sys)
-           (sys_plic sys) (sys_uart sys) (sys_blk sys))
+           (sys_plic sys) (sys_uart sys) (sys_blk sys) (sys_sig sys))
 
   | Sys_HartBus sys hid h h' txns sys1 :
       sys_harts sys !! hid = Some h ->
-      hart_step (board_to_platform_cfg bcfg hid)
-        (derive_irqs bcfg sys hid) (clint_mtime (sys_clint sys))
-        h (HBus txns) h' ->
+      board_hart_step bcfg hid sys h (HBus txns) h' ->
       bus_txns_step (bus_route_step bcfg (MasterHart hid)) txns sys sys1 ->
       (* Preserve any reservation snooping performed on other harts in [sys1],
          while updating hart [hid] to [h']. *)
       sys_step bcfg sys EvSilent
-        (mkSysState (<[hid := h']> (sys_harts sys1))
+        (BuildSysState (<[hid := h']> (sys_harts sys1))
            (sys_rom sys1) (sys_ram sys1) (sys_clint sys1)
-           (sys_plic sys1) (sys_uart sys1) (sys_blk sys1))
+           (sys_plic sys1) (sys_uart sys1) (sys_blk sys1) (sys_sig sys1))
 
   | Sys_DmaBus sys req resp blk' sys1 :
+      vb_sail_profile bcfg = false ->
       (* virtio-blk acts as a symmetric bus master issuing DMA transactions *)
       blk_dma_step (sys_blk sys) (req, resp) blk' ->
       bus_route_step bcfg MasterVirtioBlk req sys resp sys1 ->
       sys_step bcfg sys EvSilent
-        (mkSysState (sys_harts sys1) (sys_rom sys1) (sys_ram sys1)
-           (sys_clint sys1) (sys_plic sys1) (sys_uart sys1) blk')
+        (BuildSysState (sys_harts sys1) (sys_rom sys1) (sys_ram sys1)
+           (sys_clint sys1) (sys_plic sys1) (sys_uart sys1) blk' (sys_sig sys1))
 
   | Sys_UartTx sys b uart' :
+      vb_sail_profile bcfg = false ->
       uart_env_tx (sys_uart sys) b uart' ->
       sys_step bcfg sys (EvUartTx b)
-        (mkSysState (sys_harts sys) (sys_rom sys) (sys_ram sys)
-           (sys_clint sys) (sys_plic sys) uart' (sys_blk sys))
+        (BuildSysState (sys_harts sys) (sys_rom sys) (sys_ram sys)
+           (sys_clint sys) (sys_plic sys) uart' (sys_blk sys) (sys_sig sys))
 
   | Sys_UartRx sys b uart' :
+      vb_sail_profile bcfg = false ->
       uart_env_rx (sys_uart sys) b uart' ->
       sys_step bcfg sys (EvUartRx b)
-        (mkSysState (sys_harts sys) (sys_rom sys) (sys_ram sys)
-           (sys_clint sys) (sys_plic sys) uart' (sys_blk sys))
+        (BuildSysState (sys_harts sys) (sys_rom sys) (sys_ram sys)
+           (sys_clint sys) (sys_plic sys) uart' (sys_blk sys) (sys_sig sys))
 
   | Sys_ClintTick sys :
       sys_step bcfg sys EvSilent
-        (mkSysState (sys_harts sys) (sys_rom sys) (sys_ram sys)
-           (clint_tick (sys_clint sys)) (sys_plic sys) (sys_uart sys) (sys_blk sys)).
+        (BuildSysState (sys_harts sys) (sys_rom sys) (sys_ram sys)
+           (clint_tick (sys_clint sys)) (sys_plic sys) (sys_uart sys) (sys_blk sys) (sys_sig sys)).
 
 End VirtMachine.

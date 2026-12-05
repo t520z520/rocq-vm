@@ -181,6 +181,53 @@ Proof.
   - constructor.
 Qed.
 
+Corollary sail_macro_machine_interrupt_from_inner_exact {B}
+    (fallback : effect_handler_on (ST.regstate * B)) step_no exit_wait
+    s b s_irq s_trap intr dest ti tb tt_inner :
+  sail_run (with_registers_and_bus fallback) (Sail.update_mip tt)
+    (s, b) tt (s_irq, b) ti ->
+  ST.register_lookup SailPostlude.sail_hart_state_reg s_irq = ST.HART_ACTIVE tt ->
+  let s_body := sample_retirement_state s_irq in
+  sail_run (with_registers_and_bus fallback) (Sail.run_hart_active step_no)
+    (s_body, b) (ST.Step_Pending_Interrupt (intr, ST.Machine)) (s_body, b) tb ->
+  sail_run (with_registers reject_effects)
+    (Sail.trap_handler_inner ST.Machine (ST.Interrupt intr) (sail_pc s_body))
+    s_body dest s_trap tt_inner ->
+  ST.register_lookup SailPostlude.sail_hart_state_reg s_trap = ST.HART_ACTIVE tt ->
+  ST.register_lookup SailPostlude.sail_written_trigger_index_reg s_trap = None ->
+  exists s' tr,
+    sail_macro_step (with_registers_and_bus fallback) step_no exit_wait (fun _ => true)
+      s b false s' b tr /\
+    s' = tick_clock_state (interrupt_try_step_state (put_sail_nextpc s_trap dest)) /\
+    sail_pc s' = dest /\
+    ST.register_lookup sail_minstret_reg s' = ST.register_lookup sail_minstret_reg s_trap /\
+    ST.register_lookup sail_mtime_reg s' = bv_add_Z (ST.register_lookup sail_mtime_reg s_trap) 1.
+Proof.
+  intros Hirq Hactive s_body Hbody Hinner Hafter Hno_trigger.
+  destruct (sail_handle_machine_interrupt_from_inner s_body intr dest s_trap
+    tt_inner Hinner) as [th Hhandler].
+  set (s_next := put_sail_nextpc s_trap dest).
+  assert (Hafter' : ST.register_lookup SailPostlude.sail_hart_state_reg s_next = ST.HART_ACTIVE tt).
+  { unfold s_next, put_sail_nextpc. now rewrite register_lookup_set_other by reflexivity. }
+  assert (Hno_trigger' : ST.register_lookup SailPostlude.sail_written_trigger_index_reg s_next = None).
+  { unfold s_next, put_sail_nextpc. now rewrite register_lookup_set_other by reflexivity. }
+  destruct (sail_macro_interrupt_from_handler fallback step_no exit_wait
+    s b s_irq b s_body b s_next b intr ST.Machine ti tb th Hirq Hactive Hbody
+    (lift_register_fragment fallback b _ _ _ _ _ _ Hhandler) Hafter' Hno_trigger')
+    as [tr Hmacro].
+  eexists _, tr. split; [exact Hmacro |].
+  split; [reflexivity |]. split.
+  - unfold sail_pc. rewrite tick_clock_lookup_other by reflexivity.
+    unfold interrupt_try_step_state.
+    rewrite SailPostlude.sail_postlude_dispatch_lookup_other by reflexivity.
+    change (sail_pc (put_sail_pc s_next (sail_nextpc s_next)) = dest).
+    rewrite sail_pc_put_pc. unfold s_next. apply sail_nextpc_put_nextpc.
+  - rewrite interrupt_tick_minstret, interrupt_tick_mtime.
+    unfold s_next, put_sail_nextpc. split.
+    + exact (register_lookup_set_other sail_nextpc_reg sail_minstret_reg dest s_trap eq_refl).
+    + now rewrite (register_lookup_set_other sail_nextpc_reg sail_mtime_reg dest s_trap eq_refl).
+Qed.
+
 Corollary sail_macro_machine_interrupt_from_inner {B}
     (fallback : effect_handler_on (ST.regstate * B)) step_no exit_wait
     s b s_irq s_trap intr dest ti tb tt_inner :
@@ -203,26 +250,8 @@ Corollary sail_macro_machine_interrupt_from_inner {B}
     ST.register_lookup sail_mtime_reg s' = bv_add_Z (ST.register_lookup sail_mtime_reg s_trap) 1.
 Proof.
   intros Hirq Hactive s_body Hbody Hinner Hafter Hno_trigger.
-  destruct (sail_handle_machine_interrupt_from_inner s_body intr dest s_trap
-    tt_inner Hinner) as [th Hhandler].
-  set (s_next := put_sail_nextpc s_trap dest).
-  assert (Hafter' : ST.register_lookup SailPostlude.sail_hart_state_reg s_next = ST.HART_ACTIVE tt).
-  { unfold s_next, put_sail_nextpc. now rewrite register_lookup_set_other by reflexivity. }
-  assert (Hno_trigger' : ST.register_lookup SailPostlude.sail_written_trigger_index_reg s_next = None).
-  { unfold s_next, put_sail_nextpc. now rewrite register_lookup_set_other by reflexivity. }
-  destruct (sail_macro_interrupt_from_handler fallback step_no exit_wait
-    s b s_irq b s_body b s_next b intr ST.Machine ti tb th Hirq Hactive Hbody
-    (lift_register_fragment fallback b _ _ _ _ _ _ Hhandler) Hafter' Hno_trigger')
-    as [tr Hmacro].
-  eexists _, tr. split; [exact Hmacro |].
-  split.
-  - unfold sail_pc. rewrite tick_clock_lookup_other by reflexivity.
-    unfold interrupt_try_step_state.
-    rewrite SailPostlude.sail_postlude_dispatch_lookup_other by reflexivity.
-    change (sail_pc (put_sail_pc s_next (sail_nextpc s_next)) = dest).
-    rewrite sail_pc_put_pc. unfold s_next. apply sail_nextpc_put_nextpc.
-  - rewrite interrupt_tick_minstret, interrupt_tick_mtime.
-    unfold s_next, put_sail_nextpc. split.
-    + exact (register_lookup_set_other sail_nextpc_reg sail_minstret_reg dest s_trap eq_refl).
-    + now rewrite (register_lookup_set_other sail_nextpc_reg sail_mtime_reg dest s_trap eq_refl).
+  destruct (sail_macro_machine_interrupt_from_inner_exact fallback step_no exit_wait
+    s b s_irq s_trap intr dest ti tb tt_inner Hirq Hactive Hbody Hinner Hafter Hno_trigger)
+    as (s' & tr & Hmacro & _ & Hrest).
+  exists s', tr. auto.
 Qed.

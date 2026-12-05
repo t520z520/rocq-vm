@@ -16,13 +16,13 @@ Lemma sv39_flush_va_filter_entry (tlb : TlbState) e asid va :
   e ∈ sfence_vma_filter (Some va) asid tlb <->
   negb ((match asid with
         | None => true
-        | Some a => bool_decide (tlb_asid e = a) && negb (pte_G (tlb_pte e))
+        | Some a => bool_decide (tlb_asid e = a) && negb (tlb_global e)
         end) && tlb_entry_matches_va e (tlb_asid e) va)%bool = true /\ e ∈ tlb.
 Proof.
   unfold sfence_vma_filter, tlb_entry_matches_va. rewrite elem_of_filter, Is_true_true.
   assert (Hown : bool_decide (tlb_asid e = tlb_asid e) = true) by now apply bool_decide_eq_true.
   rewrite Hown, orb_true_r, andb_true_l.
-  destruct asid as [a |]; [rewrite (andb_comm (negb (pte_G (tlb_pte e))) (bool_decide (tlb_asid e = a))) |]; reflexivity.
+  destruct asid as [a |]; [rewrite (andb_comm (negb (tlb_global e)) (bool_decide (tlb_asid e = a))) |]; reflexivity.
 Qed.
 
 Lemma sv39_flush_va_retains_witness (tlb : TlbState) e sent asid va :
@@ -31,7 +31,7 @@ Lemma sv39_flush_va_retains_witness (tlb : TlbState) e sent asid va :
   R_sv39_tlb_entry e sent ->
   (forall a, asid = Some a -> tlb_asid e = a ->
     tlb_entry_matches_va e (tlb_asid e) va = true ->
-    ST.TLB_Entry_global sent = true -> pte_G (tlb_pte e) = true) ->
+    ST.TLB_Entry_global sent = true -> tlb_global e = true) ->
   Sail.flush_TLB_Entry sent asid None (Some va) ST.S_Stage = false ->
   e ∈ sfence_vma_filter (Some va) asid tlb.
 Proof.
@@ -49,29 +49,21 @@ Proof.
     now rewrite Hdiff.
 Qed.
 
-(** The compatibility condition applies when both the selected VA tag
-    and the selected ASID match a surviving cache witness. *)
+(** Address and ASID selection preserve the related surviving slots. *)
 Theorem sv39_flush_va_preserves_tlb asid va tlb s :
   sv39_va_canonical va = true ->
   R_sv39_tlb_well_formed tlb s ->
-  (forall slot e sent a,
-    0 <= slot < 64 ->
-    vec_access_dec (ST.register_lookup flush_va_reg s) slot = Some sent ->
-    e ∈ tlb -> R_sv39_tlb_hit_entry e sent ->
-    asid = Some a -> tlb_asid e = a ->
-    tlb_entry_matches_va e (tlb_asid e) va = true ->
-    ST.TLB_Entry_global sent = true -> pte_G (tlb_pte e) = true) ->
   R_sv39_tlb_well_formed (sfence_vma_filter (Some va) asid tlb)
     (sail_sv39_flush_regs asid (Some va) s).
 Proof.
-  intros Hcanon [Hrel Hwf] Hcompatible. split.
+  intros Hcanon [Hrel Hwf]. split.
   - intros slot sent Hbounds Hslot Hstage.
     destruct (sail_sv39_flush_survivor asid (Some va) s slot sent Hbounds Hslot) as [Hbefore Hkeep].
     destruct (Hrel slot sent Hbounds Hbefore Hstage) as [e [Hin Hentry]].
     exists e. split; [|exact Hentry].
     eapply sv39_flush_va_retains_witness;
       [exact Hcanon | exact Hin | exact (sv39_tlb_hit_lookup _ _ Hentry) | |exact Hkeep].
-    intros a Hasid Hsame Htag Hsail. eapply Hcompatible; eassumption.
+    intros a Hasid Hsame Htag Hsail. rewrite <- (sv39_tlb_hit_global _ _ Hentry). exact Hsail.
   - intros slot sent Hbounds Hslot Hstage.
     destruct (sail_sv39_flush_survivor asid (Some va) s slot sent Hbounds Hslot) as [Hbefore _].
     exact (Hwf slot sent Hbounds Hbefore Hstage).
@@ -90,50 +82,5 @@ Proof.
   intros Hcanon Hwf.
   destruct (sail_sv39_flush_run base size None (Some va) s ram) as [tr [Hrun Htrace]].
   exists tr. split; [exact Hrun |]. split; [exact Htrace |].
-  apply sv39_flush_va_preserves_tlb; [exact Hcanon | exact Hwf |].
-  intros slot e sent a Hbounds Hslot Hin Hentry Habsurd. discriminate Habsurd.
-Qed.
-
-(** A targeted flush can leave an inherited-global slot without any
-    RocqVM witness. The same Sail tag fixes the address match for every
-    possible witness, including overlapping entries in the abstract set. *)
-Theorem sv39_flush_va_inherited_global_breaks_relation (tlb : TlbState) s slot e sent a va :
-  sv39_va_canonical va = true ->
-  0 <= slot < 64 ->
-  vec_access_dec (ST.register_lookup flush_va_reg s) slot = Some sent ->
-  e ∈ tlb ->
-  R_sv39_tlb_hit_entry e sent ->
-  tlb_asid e = a ->
-  tlb_entry_matches_va e (tlb_asid e) va = true ->
-  ST.TLB_Entry_global sent = true ->
-  pte_G (tlb_pte e) = false ->
-  ~ R_sv39_tlb (sfence_vma_filter (Some va) (Some a) tlb)
-      (sail_sv39_flush_regs (Some a) (Some va) s).
-Proof.
-  intros Hcanon Hbounds Hslot Hin Hentry Hasid Htag Hglobal Hlocal Hrel.
-  pose proof (sv39_tlb_hit_lookup _ _ Hentry) as Hlookup.
-  assert (Hafter :
-    vec_access_dec (ST.register_lookup flush_va_reg (sail_sv39_flush_regs (Some a) (Some va) s))
-      slot = Some sent).
-  { rewrite sail_sv39_flush_slots by exact Hbounds.
-    change (sail_sv39_tlb_keep (Some a) (Some va)
-      (vec_access_dec (ST.register_lookup flush_va_reg s) slot) = Some sent).
-    rewrite Hslot. unfold sail_sv39_tlb_keep.
-    now rewrite (sail_sv39_flush_va_matches e sent (Some a) va Hlookup Hcanon),
-      Hglobal, andb_false_r. }
-  destruct (Hrel slot sent Hbounds Hafter (sv39_tlb_stage _ _ Hlookup))
-    as [other [Hother Hotherentry]].
-  pose proof (sv39_tlb_hit_lookup _ _ Hotherentry) as Hotherlookup.
-  assert (Hother_asid : tlb_asid other = a).
-  { rewrite <- (sv39_tlb_asid _ _ Hotherlookup), (sv39_tlb_asid _ _ Hlookup). exact Hasid. }
-  assert (Hother_local : pte_G (tlb_pte other) = false).
-  { rewrite <- (sv39_tlb_hit_pte _ _ Hotherentry), (sv39_tlb_hit_pte _ _ Hentry). exact Hlocal. }
-  assert (Hother_tag : tlb_entry_matches_va other (tlb_asid other) va = true).
-  { pose proof (sail_sv39_flush_va_matches e sent None va Hlookup Hcanon) as Htag1.
-    pose proof (sail_sv39_flush_va_matches other sent None va Hotherlookup Hcanon) as Htag2.
-    cbn beta iota in Htag1, Htag2. rewrite andb_true_l in Htag1, Htag2.
-    now rewrite <- Htag2, Htag1. }
-  apply sv39_flush_va_filter_entry in Hother as [Hkeep _].
-  rewrite bool_decide_eq_true_2, Hother_local, Hother_tag in Hkeep by exact Hother_asid.
-  discriminate Hkeep.
+  now apply sv39_flush_va_preserves_tlb.
 Qed.

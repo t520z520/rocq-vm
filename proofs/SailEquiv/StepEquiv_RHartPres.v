@@ -178,26 +178,6 @@ Proof.
     apply register_bitvector_64_beq_false. exact (abo_mip _ _ H).
 Qed.
 
-(** Floating-point register names sit in ordinals 96..127, disjoint from
-    every bitvector-64 write above (and from the x-register window 20..50). *)
-
-Lemma sail_freg_num_range (r : freg_id) :
-  96 <= ST.num_of_register_bitvector_64 (sail_freg r) <= 127.
-Proof.
-  unfold sail_freg.
-  pose proof (bv_unsigned_in_range 5 r) as Hr.
-  change (0 <= bv_unsigned r < 32) in Hr.
-  assert (Hlen : (Z.to_nat (bv_unsigned r) < length sail_freg_names)%nat).
-  { change (length sail_freg_names) with 32%nat. lia. }
-  assert (Hf : Forall
-      (fun f => 96 <= ST.num_of_register_bitvector_64 f <= 127)
-      sail_freg_names).
-  { unfold sail_freg_names.
-    repeat constructor; cbn [ST.num_of_register_bitvector_64]; lia. }
-  rewrite Forall_forall in Hf.
-  apply Hf. apply nth_In. exact Hlen.
-Qed.
-
 Lemma alu_frame_freg rd r :
   alu_frame rd (ST.R_bitvector_64 (sail_freg r)).
 Proof.

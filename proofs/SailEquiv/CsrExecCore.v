@@ -327,7 +327,9 @@ Lemma hart_csr_reg_step `{FloatOps} cfg irqs mtime h csr rs1 rd op txns len raw 
    else cs' = hart_csr h) ->
   hart_step cfg irqs mtime h (HBus txns)
     (retire_csr_to (hart_csr h) csr do_write
-       (write_xreg (set_csr (set_icache (set_tlb h tlb) ic) cs') rd old_v)
+       (write_xreg (set_csr (set_icache (set_tlb h tlb) ic)
+         (if do_write then csr_latch_stip_on_stce_disable csr mtime (hart_csr h) cs'
+          else cs')) rd old_v)
        (bv_add_Z (hart_pc h) len)).
 Proof.
   intros Hw Hi Hf Hsrc Hdw Hdr Hread Hwrite.
@@ -361,7 +363,9 @@ Lemma hart_csr_imm_step `{FloatOps} cfg irqs mtime h csr uimm rd op txns len raw
    else cs' = hart_csr h) ->
   hart_step cfg irqs mtime h (HBus txns)
     (retire_csr_to (hart_csr h) csr do_write
-       (write_xreg (set_csr (set_icache (set_tlb h tlb) ic) cs') rd old_v)
+       (write_xreg (set_csr (set_icache (set_tlb h tlb) ic)
+         (if do_write then csr_latch_stip_on_stce_disable csr mtime (hart_csr h) cs'
+          else cs')) rd old_v)
        (bv_add_Z (hart_pc h) len)).
 Proof.
   intros Hw Hi Hf Hdw Hdr Hread Hwrite.

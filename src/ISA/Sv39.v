@@ -33,11 +33,12 @@ Proof.
   intros []; reflexivity.
 Defined.
 
-Record TlbEntry : Type := mkTlbEntry {
+Record TlbEntry : Type := BuildTlbEntry {
   tlb_asid  : asid_t;
   tlb_vpn   : bv 27;     (* VPN[2:0] of the translated address *)
   tlb_level : Sv39Level;
   tlb_pte   : word64;
+  tlb_global : bool;    (* G in the leaf or one of its nonleaf ancestors *)
 }.
 
 Global Instance TlbEntry_eq_dec : EqDecision TlbEntry.
@@ -46,8 +47,8 @@ Proof. solve_decision. Defined.
 Global Instance TlbEntry_countable : Countable TlbEntry.
 Proof.
   refine (inj_countable'
-    (fun e => (tlb_asid e, tlb_vpn e, tlb_level e, tlb_pte e))
-    (fun '(a, v, l, p) => mkTlbEntry a v l p)
+    (fun e => (tlb_asid e, tlb_vpn e, tlb_level e, tlb_pte e, tlb_global e))
+    (fun '(a, v, l, p, g) => BuildTlbEntry a v l p g)
     _).
   intros []; reflexivity.
 Defined.
@@ -80,6 +81,12 @@ Definition pte_W (pte : word64) : bool := bv_bit pte 2.
 Definition pte_X (pte : word64) : bool := bv_bit pte 3.
 Definition pte_U (pte : word64) : bool := bv_bit pte 4.
 Definition pte_G (pte : word64) : bool := bv_bit pte 5.
+(** Cache a leaf without additional inherited global information. A page
+    walk supplies the effective G bit with [BuildTlbEntry]. *)
+Definition mkTlbEntry (asid : asid_t) (vpn : bv 27) (level : Sv39Level)
+    (pte : word64) : TlbEntry :=
+  BuildTlbEntry asid vpn level pte (pte_G pte).
+
 Definition pte_A (pte : word64) : bool := bv_bit pte 6.
 Definition pte_D (pte : word64) : bool := bv_bit pte 7.
 Definition pte_ppn (pte : word64) : Z := bv_unsigned (bv_extract 10 44 pte).
@@ -168,7 +175,7 @@ Definition translation_active (cs : CsrState) (eff_priv : PrivilegeMode) : bool 
 (** ** TLB Lookup & [SFENCE.VMA] 4-Mode Invalidation *)
 
 Definition tlb_entry_matches_va (e : TlbEntry) (asid : asid_t) (va : vaddr) : bool :=
-  let asid_ok := pte_G (tlb_pte e) || bool_decide (tlb_asid e = asid) in
+  let asid_ok := tlb_global e || bool_decide (tlb_asid e = asid) in
   let vpn := va_vpn va in
   let vpn_ok :=
     match tlb_level e with
@@ -185,7 +192,7 @@ Definition sfence_vma_filter
     let match_asid :=
       match asid_opt with
       | None => true
-      | Some a => negb (pte_G (tlb_pte e)) && bool_decide (tlb_asid e = a)
+      | Some a => negb (tlb_global e) && bool_decide (tlb_asid e = a)
       end
     in
     let match_va :=
@@ -314,6 +321,15 @@ Inductive sv39_ptw
     sv39_ptw cfg cs eff_priv acc va lvl table_ppn
       [(BusLoad pte_pa W8 RPTW, BusOk pte)] None (Some (page_fault_exc acc)).
 
+(** Only successful PTE reads from the walk contribute G. The cached leaf
+    retains its original bits for permission checking and PA construction. *)
+Definition ptw_trace_global (txns : list BusTxn) : bool :=
+  existsb (fun '(req, resp) =>
+    match req, resp with
+    | BusLoad _ W8 RPTW, BusOk pte => pte_G pte
+    | _, _ => false
+    end) txns.
+
 (** Top-level virtual-to-physical translation relation (Bare, TLB hit, or PTW). *)
 Inductive translate_addr
     (cfg : PlatformConfig) (cs : CsrState) (tlb : TlbState)
@@ -354,7 +370,8 @@ Inductive translate_addr
     translation_active cs eff = true ->
     sv39_va_canonical va = true ->
     sv39_ptw cfg cs eff acc va 2%nat (satp_ppn (csr_satp cs)) txns (Some (lvl, pte)) None ->
-    let entry := mkTlbEntry (satp_asid (csr_satp cs)) (va_vpn va) lvl pte in
+    let entry := BuildTlbEntry (satp_asid (csr_satp cs)) (va_vpn va) lvl pte
+      (ptw_trace_global txns) in
     translate_addr cfg cs tlb priv acc va txns
       (TransOk (pte_compose_paddr lvl pte va) ({[entry]} ∪ tlb))
 
@@ -364,3 +381,84 @@ Inductive translate_addr
     sv39_va_canonical va = true ->
     sv39_ptw cfg cs eff acc va 2%nat (satp_ppn (csr_satp cs)) txns None (Some exc) ->
     translate_addr cfg cs tlb priv acc va txns (TransFault exc).
+
+
+Definition tlb_slot_index (vpn : bv 27) : Z :=
+  bv_unsigned (bv_extract 0 6 vpn).
+
+Definition tlb_entry_slot (e : TlbEntry) : Z := tlb_slot_index (tlb_vpn e).
+
+Definition tlb_va_slot (va : vaddr) : Z := tlb_slot_index (va_vpn va).
+
+(** [TlbState] stays a set for compatibility with the rest of the machine.
+    The selected entry is the canonical first entry at this slot; reachable
+    direct-mapped states have at most one entry per slot. *)
+Definition tlb_direct_slot_entry (tlb : TlbState) (slot : Z) : option TlbEntry :=
+  find (fun e => Z.eqb (tlb_entry_slot e) slot) (elements tlb).
+
+Definition tlb_direct_lookup (tlb : TlbState) (asid : asid_t) (va : vaddr)
+    : option TlbEntry :=
+  match tlb_direct_slot_entry tlb (tlb_va_slot va) with
+  | Some e => if tlb_entry_matches_va e asid va then Some e else None
+  | None => None
+  end.
+
+Definition tlb_direct_fill (tlb : TlbState) (e : TlbEntry) : TlbState :=
+  let slot := tlb_entry_slot e in
+  {[e]} ∪ filter (fun old => negb (Z.eqb (tlb_entry_slot old) slot)) tlb.
+
+(** Exact relation for the direct-mapped configuration. A lookup consults
+    only the selected low-six-bit slot; a page walk evicts that slot before
+    inserting the new entry. Faulting walks leave the TLB unchanged. *)
+Inductive translate_addr_direct
+    (cfg : PlatformConfig) (cs : CsrState) (tlb : TlbState)
+    (priv : PrivilegeMode) (acc : AccessType) (va : vaddr)
+  : list BusTxn -> TransResult -> Prop :=
+| TransDirect_Bare :
+    let eff := effective_priv cs priv acc in
+    translation_active cs eff = false ->
+    translate_addr_direct cfg cs tlb priv acc va [] (TransOk va tlb)
+
+| TransDirect_NonCanonical :
+    let eff := effective_priv cs priv acc in
+    translation_active cs eff = true ->
+    sv39_va_canonical va = false ->
+    translate_addr_direct cfg cs tlb priv acc va [] (TransFault (page_fault_exc acc))
+
+| TransDirect_TlbHitOk e :
+    let eff := effective_priv cs priv acc in
+    translation_active cs eff = true ->
+    sv39_va_canonical va = true ->
+    tlb_direct_lookup tlb (satp_asid (csr_satp cs)) va = Some e ->
+    pte_check_perm cs eff acc (tlb_pte e) = true ->
+    translate_addr_direct cfg cs tlb priv acc va []
+      (TransOk (pte_compose_paddr (tlb_level e) (tlb_pte e) va) tlb)
+
+| TransDirect_TlbHitFault e :
+    let eff := effective_priv cs priv acc in
+    translation_active cs eff = true ->
+    sv39_va_canonical va = true ->
+    tlb_direct_lookup tlb (satp_asid (csr_satp cs)) va = Some e ->
+    pte_check_perm cs eff acc (tlb_pte e) = false ->
+    translate_addr_direct cfg cs tlb priv acc va [] (TransFault (page_fault_exc acc))
+
+| TransDirect_PtwOk txns lvl pte :
+    let eff := effective_priv cs priv acc in
+    translation_active cs eff = true ->
+    sv39_va_canonical va = true ->
+    tlb_direct_lookup tlb (satp_asid (csr_satp cs)) va = None ->
+    sv39_ptw cfg cs eff acc va 2%nat (satp_ppn (csr_satp cs)) txns
+      (Some (lvl, pte)) None ->
+    let entry := BuildTlbEntry (satp_asid (csr_satp cs)) (va_vpn va) lvl pte
+      (ptw_trace_global txns) in
+    translate_addr_direct cfg cs tlb priv acc va txns
+      (TransOk (pte_compose_paddr lvl pte va) (tlb_direct_fill tlb entry))
+
+| TransDirect_PtwFault txns exc :
+    let eff := effective_priv cs priv acc in
+    translation_active cs eff = true ->
+    sv39_va_canonical va = true ->
+    tlb_direct_lookup tlb (satp_asid (csr_satp cs)) va = None ->
+    sv39_ptw cfg cs eff acc va 2%nat (satp_ppn (csr_satp cs)) txns
+      None (Some exc) ->
+    translate_addr_direct cfg cs tlb priv acc va txns (TransFault exc).

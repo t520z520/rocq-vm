@@ -155,14 +155,14 @@ Proof.
   cbn beta iota zeta. constructor.
 Qed.
 
-Lemma sail_write_scause_exact fallback s (v : word64) :
+Lemma sail_write_scause_legalized fallback s (v wv : word64) :
   ST.register_lookup sail_priv_reg s = ST.Machine ->
   Sail.legalize_cause (ST.register_lookup plain_scause_reg s) v true =
-    ST.returnM v ->
+    ST.returnM wv ->
   exists tr, sail_run (with_registers fallback)
     (Sail.write_CSR plain_scause_addr v) s
-    (@Values.Ok word64 unit v)
-    (ST.register_set plain_scause_reg v s) tr.
+    (@Values.Ok word64 unit wv)
+    (ST.register_set plain_scause_reg wv s) tr.
 Proof.
   intros Hpriv Hlegal.
   change (exists tr, sail_run (with_registers fallback)
@@ -181,12 +181,12 @@ Proof.
             (fun w => ST.Defs.bind (ST.Defs.write_reg plain_scause_reg w)
               (fun _ => ST.Defs.bind (ST.Defs.read_reg plain_scause_reg)
                 (fun x => ST.returnM (@Values.Ok word64 unit x))))))) s
-      (@Values.Ok word64 unit v)
-      (ST.register_set plain_scause_reg v s) tr).
+      (@Values.Ok word64 unit wv)
+      (ST.register_set plain_scause_reg wv s) tr).
   destruct (sail_read_reg_runs fallback s sail_priv_reg) as [tr1 Hp1].
   destruct (sail_read_reg_runs fallback s plain_scause_reg) as [tr2 Hp2].
-  destruct (write_reg_runs fallback s plain_scause_reg v) as [tw Hw].
-  destruct (sail_read_reg_runs fallback (ST.register_set plain_scause_reg v s)
+  destruct (write_reg_runs fallback s plain_scause_reg wv) as [tw Hw].
+  destruct (sail_read_reg_runs fallback (ST.register_set plain_scause_reg wv s)
     plain_scause_reg) as [tr3 Hr].
   exists (tr1 ++ tr2 ++ tw ++ tr3 ++ [])%list.
   eapply sail_run_bind; [exact Hp1 |].
@@ -200,6 +200,16 @@ Proof.
   eapply sail_run_bind; [exact Hr |].
   constructor.
 Qed.
+
+Lemma sail_write_scause_exact fallback s (v : word64) :
+  ST.register_lookup sail_priv_reg s = ST.Machine ->
+  Sail.legalize_cause (ST.register_lookup plain_scause_reg s) v true =
+    ST.returnM v ->
+  exists tr, sail_run (with_registers fallback)
+    (Sail.write_CSR plain_scause_addr v) s
+    (@Values.Ok word64 unit v)
+    (ST.register_set plain_scause_reg v s) tr.
+Proof. intros. eapply sail_write_scause_legalized; eassumption. Qed.
 
 (** ** Agreement with the handwritten [csr_read] *)
 
@@ -291,9 +301,12 @@ Lemma csr_write_sepc_preserves_stimecmp cs cs' v :
   csr_stimecmp cs' = csr_stimecmp cs.
 Proof. intro H. inversion H. reflexivity. Qed.
 
+Definition scause_write_value (cs : CsrState) (v : word64) : word64 :=
+  legalize_cause_rva20s64 (csr_scause cs) v true.
+
 Lemma csr_write_scause_value cs cs' v :
   csr_write cs PrivM plain_scause_addr v = Some cs' ->
-  csr_scause cs' = v.
+  csr_scause cs' = scause_write_value cs v.
 Proof. intro H. inversion H. reflexivity. Qed.
 
 Lemma csr_write_scause_preserves_stvec cs cs' v :
@@ -377,37 +390,39 @@ Qed.
 
 Lemma R_supervisor_csrs_scause_write cs cs' s v :
   R_supervisor_csrs cs s ->
+  scause_write_value cs v = v ->
   csr_write cs PrivM plain_scause_addr v = Some cs' ->
   R_supervisor_csrs cs' (ST.register_set plain_scause_reg v s).
 Proof.
-  intros H Hw.
-  destruct H as [Hstvec Hss Hsepc Hscause Hstval Hsatp Hscounteren Hsenvcfg
+  intros Hrel Hsource Hwrite.
+  destruct Hrel as [Hstvec Hss Hsepc Hscause Hstval Hsatp Hscounteren Hsenvcfg
     Hstimecmp].
   constructor.
   - unfold plain_scause_reg. rewrite register_lookup_set_other.
-    + rewrite (csr_write_scause_preserves_stvec cs cs' v Hw). exact Hstvec.
+    + rewrite (csr_write_scause_preserves_stvec cs cs' v Hwrite). exact Hstvec.
     + apply register_bitvector_64_beq_false. rewrite stvec_num_eq, scause_num_eq. lia.
   - unfold plain_scause_reg. rewrite register_lookup_set_other.
-    + rewrite (csr_write_scause_preserves_sscratch cs cs' v Hw). exact Hss.
+    + rewrite (csr_write_scause_preserves_sscratch cs cs' v Hwrite). exact Hss.
     + apply register_bitvector_64_beq_false. rewrite sscratch_num_eq, scause_num_eq. lia.
   - unfold plain_scause_reg. rewrite register_lookup_set_other.
-    + rewrite (csr_write_scause_preserves_sepc cs cs' v Hw). exact Hsepc.
+    + rewrite (csr_write_scause_preserves_sepc cs cs' v Hwrite). exact Hsepc.
     + apply register_bitvector_64_beq_false. rewrite sepc_num_eq, scause_num_eq. lia.
   - unfold plain_scause_reg. rewrite register_lookup_set_same.
-    symmetry. exact (csr_write_scause_value cs cs' v Hw).
+    symmetry. rewrite (csr_write_scause_value cs cs' v Hwrite).
+    exact Hsource.
   - unfold plain_scause_reg. rewrite register_lookup_set_other.
-    + rewrite (csr_write_scause_preserves_stval cs cs' v Hw). exact Hstval.
+    + rewrite (csr_write_scause_preserves_stval cs cs' v Hwrite). exact Hstval.
     + apply register_bitvector_64_beq_false. rewrite stval_num_eq, scause_num_eq. lia.
   - unfold plain_scause_reg. rewrite register_lookup_set_other.
-    + rewrite (csr_write_scause_preserves_satp cs cs' v Hw). exact Hsatp.
+    + rewrite (csr_write_scause_preserves_satp cs cs' v Hwrite). exact Hsatp.
     + apply register_bitvector_64_beq_false. rewrite satp_num_eq, scause_num_eq. lia.
   - unfold plain_scause_reg. rewrite register_lookup_set_other by reflexivity.
-    rewrite (csr_write_scause_preserves_scounteren cs cs' v Hw). exact Hscounteren.
+    rewrite (csr_write_scause_preserves_scounteren cs cs' v Hwrite). exact Hscounteren.
   - unfold plain_scause_reg. rewrite register_lookup_set_other.
-    + rewrite (csr_write_scause_preserves_senvcfg cs cs' v Hw). exact Hsenvcfg.
+    + rewrite (csr_write_scause_preserves_senvcfg cs cs' v Hwrite). exact Hsenvcfg.
     + apply register_bitvector_64_beq_false. rewrite senvcfg_num_eq, scause_num_eq. lia.
   - unfold plain_scause_reg. rewrite register_lookup_set_other.
-    + rewrite (csr_write_scause_preserves_stimecmp cs cs' v Hw). exact Hstimecmp.
+    + rewrite (csr_write_scause_preserves_stimecmp cs cs' v Hwrite). exact Hstimecmp.
     + apply register_bitvector_64_beq_false. rewrite stimecmp_num_eq, scause_num_eq. lia.
 Qed.
 
@@ -440,6 +455,7 @@ Theorem sail_write_scause_agrees s cs cs' v :
   ST.register_lookup sail_priv_reg s = ST.Machine ->
   Sail.legalize_cause (ST.register_lookup plain_scause_reg s) v true =
     ST.returnM v ->
+  scause_write_value cs v = v ->
   csr_write cs PrivM plain_scause_addr v = Some cs' ->
   exists tr,
     sail_run (with_registers reject_effects)
@@ -450,13 +466,14 @@ Theorem sail_write_scause_agrees s cs cs' v :
     ST.register_lookup plain_scause_reg
       (ST.register_set plain_scause_reg v s) = csr_scause cs'.
 Proof.
-  intros Hrel Hpriv Hlegal Hwrite.
+  intros Hrel Hpriv Hlegal Hsource Hwrite.
   destruct (sail_write_scause_exact reject_effects s v Hpriv Hlegal)
     as [tr Hrun].
   exists tr. split; [exact Hrun |]. split.
-  - apply (R_supervisor_csrs_scause_write cs cs' s v); assumption.
+  - apply (R_supervisor_csrs_scause_write cs cs' s v); [exact Hrel | exact Hsource | exact Hwrite].
   - rewrite register_lookup_set_same.
-    symmetry. exact (csr_write_scause_value cs cs' v Hwrite).
+    symmetry. rewrite (csr_write_scause_value cs cs' v Hwrite).
+    exact Hsource.
 Qed.
 
 (** ** Address-specific [doCSR] branch tests *)
@@ -1209,16 +1226,17 @@ Qed.
 
 Lemma R_sc_scause_write_xwrite cs cs' s v rd w :
   R_supervisor_csrs cs s ->
+  scause_write_value cs v = v ->
   csr_write cs PrivM plain_scause_addr v = Some cs' ->
   ST.register_lookup plain_scause_reg
     (sail_xwrite (ST.register_set plain_scause_reg v s) rd w) =
     csr_scause cs'.
 Proof.
-  intros H Hw.
+  intros H Hsource Hw.
   exact (R_sc_scause cs' _
     (R_supervisor_csrs_xwrite cs'
       (ST.register_set plain_scause_reg v s) rd w
-      (R_supervisor_csrs_scause_write cs cs' s v H Hw))).
+      (R_supervisor_csrs_scause_write cs cs' s v H Hsource Hw))).
 Qed.
 
 Theorem doCSR_csrrw_sepc_agrees s cs cs' rd (src : word64) b
@@ -1275,6 +1293,7 @@ Theorem doCSR_csrrw_scause_agrees s cs cs' rd (src : word64) b
       (Sail.currentlyEnabled ST.Ext_S) s true s tr)
     (Hlegal : Sail.legalize_cause
       (ST.register_lookup plain_scause_reg s) src true = ST.returnM src)
+    (Hsource : scause_write_value cs src = src)
     (Hrel : R_supervisor_csrs cs s)
     (Hwrite : csr_write cs PrivM plain_scause_addr src = Some cs') :
   exists s_body tr,
@@ -1303,12 +1322,13 @@ Proof.
   destruct (Instances.generic_eq (ST.Regidx rd) Sail.zreg) eqn:Hz.
   - split.
     + apply R_supervisor_csrs_xwrite.
-      apply (R_supervisor_csrs_scause_write cs cs' s src Hrel Hwrite).
+      apply (R_supervisor_csrs_scause_write cs cs' s src Hrel Hsource Hwrite).
     + apply (R_sc_scause_write_xwrite cs cs' s src rd (Sail.zeros' 64));
-        assumption.
+        [exact Hrel | exact Hsource | exact Hwrite].
   - split.
     + apply R_supervisor_csrs_xwrite.
-      apply (R_supervisor_csrs_scause_write cs cs' s src Hrel Hwrite).
+      apply (R_supervisor_csrs_scause_write cs cs' s src Hrel Hsource Hwrite).
     + apply (R_sc_scause_write_xwrite cs cs' s src rd
-        (ST.register_lookup plain_scause_reg s)); assumption.
+        (ST.register_lookup plain_scause_reg s));
+      [exact Hrel | exact Hsource | exact Hwrite].
 Qed.

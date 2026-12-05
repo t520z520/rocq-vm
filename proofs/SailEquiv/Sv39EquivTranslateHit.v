@@ -36,7 +36,6 @@ Theorem sv39_translate_cached_success_agrees cfg cs tlb vm_priv vm_access
     MachineWord.N_to_word 1 0 ->
   e ∈ tlb ->
   R_sv39_tlb_hit_entry e sent ->
-  (ST.TLB_Entry_global sent = pte_G (tlb_pte e) \/ tlb_asid e = asid) ->
   vec_access_dec (ST.register_lookup (ST.R_vector_64_option_TLB_Entry ST.tlb) s)
     (Sail.tlb_hash 39 (va_vpn va) ST.S_Stage) = Some sent ->
   tlb_entry_matches_va e asid va = true ->
@@ -50,13 +49,13 @@ Theorem sv39_translate_cached_success_agrees cfg cs tlb vm_priv vm_access
     ptw_read_txns base size tr = [].
 Proof.
   intros eff asid pa Hactive Hcanonical Hpriv Haccess Hsatp Hstatus Hmisa Hsxl Huser Hsse Hpbmte
-    Hin Hentry Hglobal Hslot Hmatch Hshape Hleaf Hallow.
+    Hin Hentry Hslot Hmatch Hshape Hleaf Hallow.
   pose proof (sail_sv39_tlb_hit_paddr_agrees e sent va Hentry) as Hpa.
-  destruct Hentry as [Hentry Hpte _ Hpbmt].
+  destruct Hentry as [Hentry Hpte _ Hpbmt Hcached_global].
   split.
   { eapply Trans_TlbHitOk; eassumption. }
   destruct (sail_sv39_tlb_lookup_agrees base size s ram e sent asid (Sail.zeros' 14) va
-    (va_vpn va) Hentry Hglobal Hslot eq_refl Hmatch) as [t_lookup [Hlookup Hlookup_trace]].
+    (va_vpn va) Hentry (or_introl Hcached_global) Hslot eq_refl Hmatch) as [t_lookup [Hlookup Hlookup_trace]].
   destruct (sail_sv39_tlb_hit_body_success base size s ram cs eff vm_access priv access
     asid (Sail.zeros' 14) (va_vpn va) (Sail.tlb_hash 39 (va_vpn va) ST.S_Stage) sent
     (tlb_pte e) Hpriv Haccess Hsse Hpbmte Hpte Hshape Hleaf Hallow) as [t_hit [Hhit Hhit_trace]].
@@ -105,7 +104,7 @@ Qed.
 
 Corollary R_sv39_tlb_walk_fill s tlb asid vmid va pte pte_addr lvl global :
   R_sv39_tlb tlb s ->
-  R_sv39_tlb ({[mkTlbEntry asid (va_vpn va) lvl pte]} ∪ tlb)
+  R_sv39_tlb ({[BuildTlbEntry asid (va_vpn va) lvl pte global]} ∪ tlb)
     (sail_sv39_tlb_fill_regs s asid vmid (va_vpn va)
       (sail_sv39_leaf_ppn (sv39_level_nat lvl) va pte) pte pte_addr ST.PBMT_PMA
       (Z.of_nat (sv39_level_nat lvl)) global).

@@ -459,7 +459,7 @@ Proof.
   assert (Hseq0 : hart_seq_macro_step cfg irqs mtime (ram_bus_step base size)
       h ram (hart_event_txns (HBus txns) ++ map drain_txn (hart_sbuf h'))
       (set_sbuf h' []) ram).
-  { refine (SeqMacro (H := H) cfg irqs mtime (ram_bus_step base size)
+  { refine (SeqMacro (H := H) cfg irqs mtime (ram_bus_step base size) translate_addr
       h ram (HBus txns) h' ram ram _ _ _ _).
     - exact Hempty.
     - eapply BoundaryBus. exact Hvm.

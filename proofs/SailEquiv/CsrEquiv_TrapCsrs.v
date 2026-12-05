@@ -22,7 +22,7 @@ From RocqVM.ISA Require Import Ast Hart CSR FloatOps Decode.
 From RocqVMProofs.SailEquiv Require Import
   SailBridge SailRun SailWordOps XRegBridge ClockBridge SailPostlude
   MachineRegisterEquiv HartStateEquiv CsrEquiv_PlainRw CsrEquiv_Mstatus
-  CsrEquiv_SupervisorRw CsrEquiv_SepcScause PrivEquiv_MretSret TrapEquivEntry.
+  CsrEquiv_SupervisorRw CsrEquiv_SepcScause PrivEquiv_MretSret TrapEquivEntry CauseLegalizationFull.
 
 Import ListNotations.
 Open Scope Z_scope.
@@ -681,4 +681,41 @@ Theorem doCSR_trap_csrrc_machine addr (reg : ST.register_bitvector_64)
            (wr old (bv_and old' (bv_not src))) s) rd old') tr.
 Proof.
   eapply CsrEquiv_Mstatus.doCSR_csrrc_factored_machine; eassumption.
+Qed.
+
+Theorem sail_write_mcause_full_word_agrees fallback s cs cs' v :
+  R_machine_csrs cs s ->
+  csr_write cs PrivM trap_mcause_addr v = Some cs' ->
+  exists tr, sail_run (with_registers fallback)
+    (Sail.write_CSR trap_mcause_addr v) s
+    (@Values.Ok word64 unit (csr_mcause cs'))
+    (ST.register_set trap_mcause_reg (csr_mcause cs') s) tr.
+Proof.
+  intros Hrel Hwrite.
+  assert (Hvalue : csr_mcause cs' = legalize_cause_rva20s64 (csr_mcause cs) v false).
+  { inversion Hwrite. reflexivity. }
+  apply sail_write_mcause_exact.
+  rewrite (legalize_cause_rva20s64_agrees _ _ false).
+  change (ST.register_lookup trap_mcause_reg s) with
+    (ST.register_lookup (ST.R_bitvector_64 ST.mcause) s).
+  rewrite (R_mc_mcause _ _ Hrel), <- Hvalue.
+  exists nil. constructor.
+Qed.
+
+Theorem sail_write_scause_full_word_agrees fallback s cs cs' v :
+  R_supervisor_csrs cs s ->
+  ST.register_lookup sail_priv_reg s = ST.Machine ->
+  csr_write cs PrivM plain_scause_addr v = Some cs' ->
+  exists tr, sail_run (with_registers fallback)
+    (Sail.write_CSR plain_scause_addr v) s
+    (@Values.Ok word64 unit (csr_scause cs'))
+    (ST.register_set plain_scause_reg (csr_scause cs') s) tr.
+Proof.
+  intros Hrel Hpriv Hwrite.
+  apply sail_write_scause_legalized; [exact Hpriv |].
+  rewrite legalize_cause_rva20s64_agrees.
+  change (ST.register_lookup plain_scause_reg s) with
+    (ST.register_lookup (ST.R_bitvector_64 ST.scause) s).
+  rewrite (R_sc_scause _ _ Hrel), (csr_write_scause_value _ _ _ Hwrite).
+  reflexivity.
 Qed.

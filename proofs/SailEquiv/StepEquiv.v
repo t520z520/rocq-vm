@@ -216,6 +216,7 @@ Proof.
   - exact (R_hart_machine_csrs h s Hrh).
   - exact (R_hart_privilege h s Hrh).
   - exact Hmach.
+  - exact Hwait.
   - exact (R_hart_active h s Hrh Hwait).
   - exact (R_hart_sbuf_nil h s Hrh).
   - exact Hmip.

@@ -118,20 +118,18 @@ Definition active_base_alu_body_state h s c rd :=
   sail_xwrite (put_sail_nextpc s (@add_vec_int 64 (sail_pc s) 4)) rd
     (base_alu_value c h).
 
-Definition active_base_alu_instruction_info s word c rd reentrant : ST.instr_info :=
-  let ins := sail_base_alu c rd in
+Definition active_base_instruction_info s word instruction reentrant : ST.instr_info :=
   {| ST.instr_info_fetch_privilege := ST.register_lookup sail_priv_reg s;
      ST.instr_info_fetch_trigger_reentrance := reentrant;
-     ST.instr_info_fetched_instruction := ins;
-     ST.instr_info_executed_instruction := Some ins;
+     ST.instr_info_fetched_instruction := instruction;
+     ST.instr_info_executed_instruction := Some instruction;
      ST.instr_info_instbits := @Sail.zero_extend' 32 32 word;
      ST.instr_info_compressed := false |}.
 
-(* Non-exceptional 32-bit path of the actual active step. Interrupt
-   selection and physical fetch are intentionally separate premises. *)
-Theorem sail_run_hart_active_base_alu base size h s ram step_no word c rd reentrant
-    t_irq t_reenter t_fetch :
-  R_xregs h s ->
+(* The common 32-bit fetch and execution shell for instructions that
+   return directly from their execution body. *)
+Theorem sail_run_hart_active_base_direct base size s ram step_no word instruction
+    result s_body reentrant t_irq t_reenter t_fetch t_exec :
   sail_run (registers_and_ram_reads base size)
     (Sail.dispatchInterrupt (ST.register_lookup sail_priv_reg s))
     (s, ram) None (s, ram) t_irq ->
@@ -140,25 +138,21 @@ Theorem sail_run_hart_active_base_alu base size h s ram step_no word c rd reentr
     (s, ram) reentrant (s, ram) t_reenter ->
   sail_run (registers_and_ram_reads base size) (Sail.fetch tt)
     (s, ram) (ST.F_Base word) (s, ram) t_fetch ->
-  Sail.ext_decode word = ST.returnM (sail_base_alu c rd) ->
+  Sail.ext_decode word = ST.returnM instruction ->
   ST.register_lookup (ST.R_bitvector_1 ST.elp) s = ('b"0") ->
+  (match result with ST.ExecuteAs _ => False | _ => True end) ->
+  sail_run (registers_and_ram_reads base size) (Sail.execute instruction)
+    (put_sail_nextpc s (@add_vec_int 64 (sail_pc s) 4), ram) result (s_body, ram) t_exec ->
   exists tr, sail_run (registers_and_ram_reads base size) (Sail.run_hart_active step_no)
-    (s, ram)
-    (ST.Step_Execute (ST.Retire_Success tt, active_base_alu_instruction_info s word c rd reentrant))
-    (active_base_alu_body_state h s c rd, ram) tr.
+    (s, ram) (ST.Step_Execute (result, active_base_instruction_info s word instruction reentrant))
+    (s_body, ram) tr.
 Proof.
-  intros Hx Hirq Hreenter Hfetch Hdecode Help.
+  intros Hirq Hreenter Hfetch Hdecode Help Hdirect Hexec.
   assert (Hlanding : exists tr, sail_run (registers_and_ram_reads base size)
     (Sail.is_landing_pad_expected tt) (s, ram) false (s, ram) tr).
   { eexists. unfold Sail.is_landing_pad_expected.
     econstructor; [reflexivity |]. cbn beta. rewrite Help. constructor. }
   destruct Hlanding as [tlp Hlp].
-  set (s_pc := put_sail_nextpc s (@add_vec_int 64 (sail_pc s) 4)).
-  assert (Hx_pc : R_xregs h s_pc).
-  { intro r. unfold s_pc. rewrite nextpc_write_preserves_xread. apply Hx. }
-  destruct (execute_base_alu_body reject_effects c h s_pc rd Hx_pc)
-    as [tex Hex].
-  pose proof (register_run_embeds_into_ram_reads base size ram _ _ _ _ _ _ Hex) as Hexec.
   unfold Sail.run_hart_active.
   eexists.
   active_reg.
@@ -185,7 +179,41 @@ Proof.
   eapply run_lift_then_catch2; [intros; reflexivity | |].
   { econstructor; [reflexivity | constructor]. }
   cbn beta iota zeta.
-  active_step Hexec. constructor.
+  active_step Hexec. destruct result; try contradiction; constructor.
+Qed.
+
+Definition active_base_alu_instruction_info s word c rd reentrant : ST.instr_info :=
+  active_base_instruction_info s word (sail_base_alu c rd) reentrant.
+
+(* Non-exceptional 32-bit path of the actual active step. Interrupt
+   selection and physical fetch are intentionally separate premises. *)
+Theorem sail_run_hart_active_base_alu base size h s ram step_no word c rd reentrant
+    t_irq t_reenter t_fetch :
+  R_xregs h s ->
+  sail_run (registers_and_ram_reads base size)
+    (Sail.dispatchInterrupt (ST.register_lookup sail_priv_reg s))
+    (s, ram) None (s, ram) t_irq ->
+  sail_run (registers_and_ram_reads base size)
+    (Sail.prevent_reentrance ST.TA_Breakpoint (ST.register_lookup sail_priv_reg s))
+    (s, ram) reentrant (s, ram) t_reenter ->
+  sail_run (registers_and_ram_reads base size) (Sail.fetch tt)
+    (s, ram) (ST.F_Base word) (s, ram) t_fetch ->
+  Sail.ext_decode word = ST.returnM (sail_base_alu c rd) ->
+  ST.register_lookup (ST.R_bitvector_1 ST.elp) s = ('b"0") ->
+  exists tr, sail_run (registers_and_ram_reads base size) (Sail.run_hart_active step_no)
+    (s, ram)
+    (ST.Step_Execute (ST.Retire_Success tt, active_base_alu_instruction_info s word c rd reentrant))
+    (active_base_alu_body_state h s c rd, ram) tr.
+Proof.
+  intros Hx Hirq Hreenter Hfetch Hdecode Help.
+  set (s_pc := put_sail_nextpc s (@add_vec_int 64 (sail_pc s) 4)).
+  assert (Hx_pc : R_xregs h s_pc).
+  { intro r. unfold s_pc. rewrite nextpc_write_preserves_xread. apply Hx. }
+  destruct (execute_base_alu_body reject_effects c h s_pc rd Hx_pc)
+    as [tex Hex].
+  pose proof (register_run_embeds_into_ram_reads base size ram _ _ _ _ _ _ Hex) as Hexec.
+  eapply sail_run_hart_active_base_direct;
+    [exact Hirq | exact Hreenter | exact Hfetch | exact Hdecode | exact Help | exact I | exact Hexec].
 Qed.
 
 Definition active_opimm_body_state h s op imm rs rd :=

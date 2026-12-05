@@ -66,12 +66,27 @@ Theorem hart_step_halfword_fetch `{FloatOps} cfg irqs mtime h ev h' :
   match ev with HInternal => True | HBus ts => Forall halfword_fetch ts end.
 Proof.
   destruct 1; cbn; eauto 8.
-  (* Atomic access fault: translation failed, or it succeeded and protection
-     failed. Both branches expose only the translation trace. *)
-  match goal with
-  | H : translate_addr _ _ _ _ _ _ _ (TransFault _) \/ _ |- _ =>
-      destruct H as [Htrans | (? & ? & Htrans & _)]; eauto
-  end.
+  all: first
+    [ match goal with
+      | H : (translate_addr _ _ _ _ _ _ _ (TransFault _) /\ _) \/ _ |- _ =>
+          destruct H as [[Htrans _] | (? & Htrans & _)]; eauto
+      end
+    | match goal with
+      | H : (exists aq rl rd, _ /\ _ /\ _ /\ ?req = BusLoad _ _ RData) \/ _ |- _ =>
+          destruct H as
+            [(? & ? & ? & _ & _ & _ & Hreq) |
+             [(? & ? & ? & ? & _ & _ & _ & _ & Hreq) |
+              (? & ? & ? & ? & ? & _ & _ & _ & Hreq)]];
+          subst req; cbn;
+          match goal with
+          | Hfetch : fetch_instr_using translate_addr ?cfg ?h ?fts ?fres,
+            Hwalk : translate_addr ?cfg ?cs ?tlb ?priv ?acc ?va ?wts ?wres |- _ =>
+              pose proof (fetch_instr_halfword_fetch cfg h fts fres Hfetch) as Hfok;
+              pose proof (translate_halfword_fetch cfg cs tlb priv acc va wts wres Hwalk) as Hwok;
+              repeat apply halfword_fetch_app; try assumption;
+              constructor; [reflexivity | constructor]
+          end
+      end ].
 Qed.
 
 Corollary no_hart_step_four_byte_fetch `{FloatOps}

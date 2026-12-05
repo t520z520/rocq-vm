@@ -95,21 +95,24 @@ Definition active_rvc_alu_body_state h s body rd : ST.regstate :=
   sail_xwrite (put_sail_nextpc s (@add_vec_int 64 (sail_pc s) 2)) rd
     (rvc_body_value body h).
 
-Definition active_rvc_alu_instruction_info half s ins body rd reentrant : ST.instr_info :=
+Definition active_rvc_redirect_info half s ins redirected reentrant : ST.instr_info :=
   {| ST.instr_info_fetch_privilege := ST.register_lookup sail_priv_reg s;
      ST.instr_info_fetch_trigger_reentrance := reentrant;
      ST.instr_info_fetched_instruction := ins;
-     ST.instr_info_executed_instruction := Some (sail_rvc_body body rd);
+     ST.instr_info_executed_instruction := Some redirected;
      ST.instr_info_instbits := @Sail.zero_extend' 16 32 half;
      ST.instr_info_compressed := true |}.
 
-Theorem sail_run_hart_active_rvc_alu base size hs s ram step_no half ins body rd reentrant
-    t_irq t_reenter t_fetch :
-  R_xregs hs s ->
+(** The execution tail of [sail_run_hart_active_rvc_alu], generalized from
+    RETIRE_SUCCESS after an ALU body to any result/state produced by the one
+    ExecuteAs redirect. [put_sail_nextpc] changes nextPC only; PC is framed by
+    [sail_pc_put_nextpc] from PCBridge. *)
+Theorem sail_run_hart_active_rvc_redirect base size s ram step_no half ins
+    redirected result s_final reentrant t_irq t_reenter t_fetch t_redirect :
   sail_misa_c_enabled s ->
   (exists tr, sail_run (with_registers reject_effects)
     (Sail.ext_decode_compressed half) s ins s tr) ->
-  Sail.execute ins = ST.returnM (ST.ExecuteAs (sail_rvc_body body rd)) ->
+  Sail.execute ins = ST.returnM (ST.ExecuteAs redirected) ->
   sail_run (registers_and_ram_reads base size)
     (Sail.dispatchInterrupt (ST.register_lookup sail_priv_reg s))
     (s, ram) None (s, ram) t_irq ->
@@ -119,35 +122,32 @@ Theorem sail_run_hart_active_rvc_alu base size hs s ram step_no half ins body rd
   sail_run (registers_and_ram_reads base size) (Sail.fetch tt)
     (s, ram) (ST.F_RVC half) (s, ram) t_fetch ->
   ST.register_lookup (ST.R_bitvector_1 ST.elp) s = ('b"0") ->
+  sail_run (registers_and_ram_reads base size)
+    (Sail.execute redirected)
+    (put_sail_nextpc s (@add_vec_int 64 (sail_pc s) 2), ram)
+    result (s_final, ram) t_redirect ->
   exists tr, sail_run (registers_and_ram_reads base size) (Sail.run_hart_active step_no)
     (s, ram)
-    (ST.Step_Execute (ST.Retire_Success tt,
-       active_rvc_alu_instruction_info half s ins body rd reentrant))
-    (active_rvc_alu_body_state hs s body rd, ram) tr.
+    (ST.Step_Execute (result, active_rvc_redirect_info half s ins redirected reentrant))
+    (s_final, ram) tr.
 Proof.
-  intros Hx Hc [td Hd] Hlower Hirq Hreenter Hfetch Help.
+  intros Hc [td Hd] Hlower Hirq Hreenter Hfetch Help Hredirect.
   pose proof (register_run_embeds_into_ram_reads base size ram _ _ _ _ _ _ Hd)
     as Hdec.
   destruct (sail_zca_check_runs reject_effects s Hc) as [tz Hz].
   pose proof (register_run_embeds_into_ram_reads base size ram _ _ _ _ _ _ Hz)
     as Hzca.
   set (s_pc := put_sail_nextpc s (@add_vec_int 64 (sail_pc s) 2)).
-  assert (Hx_pc : R_xregs hs s_pc).
-  { intro r. unfold s_pc. rewrite nextpc_write_preserves_xread. exact (Hx r). }
   assert (Hlanding : exists tr, sail_run (registers_and_ram_reads base size)
     (Sail.is_landing_pad_expected tt) (s, ram) false (s, ram) tr).
   { eexists. unfold Sail.is_landing_pad_expected.
     econstructor; [reflexivity |]. cbn beta. rewrite Help. constructor. }
   destruct Hlanding as [tlp Hlp].
-  assert (Hpure : exists tp, sail_run (registers_and_ram_reads base size)
-    (Sail.execute ins) (s_pc, ram) (ST.ExecuteAs (sail_rvc_body body rd)) (s_pc, ram) tp).
+  assert (Hfirst : exists tp, sail_run (registers_and_ram_reads base size)
+    (Sail.execute ins) (s_pc, ram) (ST.ExecuteAs redirected) (s_pc, ram) tp).
   { eexists. rewrite Hlower. apply SailRunRet. }
-  destruct Hpure as [tp Htp].
-  destruct (execute_rvc_body reject_effects body hs s_pc rd Hx_pc) as [tb Hb].
-  pose proof (register_run_embeds_into_ram_reads base size ram _ _ _ _ _ _ Hb)
-    as Hbody.
-  unfold Sail.run_hart_active.
-  eexists.
+  destruct Hfirst as [tp Htp].
+  unfold Sail.run_hart_active. eexists.
   active_reg.
   rewrite pending_trigger_disabled, mr_lift_return, mr_bind_return.
   cbn beta iota zeta. try rewrite mr_seq_return.
@@ -175,9 +175,52 @@ Proof.
   cbn beta iota zeta.
   active_step Htp.
   cbn beta iota zeta.
-  eapply run_lift_then_catch2; [intros; reflexivity | exact Hbody |].
-  cbn beta iota zeta.
-  constructor.
+  eapply run_lift_then_catch2; [intros; reflexivity | exact Hredirect |].
+  cbn beta iota zeta. constructor.
+Qed.
+
+Definition active_rvc_alu_instruction_info half s ins body rd reentrant :=
+  active_rvc_redirect_info half s ins (sail_rvc_body body rd) reentrant.
+
+Theorem sail_run_hart_active_rvc_alu base size hs s ram step_no half ins body rd reentrant
+    t_irq t_reenter t_fetch :
+  R_xregs hs s ->
+  sail_misa_c_enabled s ->
+  (exists tr, sail_run (with_registers reject_effects)
+    (Sail.ext_decode_compressed half) s ins s tr) ->
+  Sail.execute ins = ST.returnM (ST.ExecuteAs (sail_rvc_body body rd)) ->
+  sail_run (registers_and_ram_reads base size)
+    (Sail.dispatchInterrupt (ST.register_lookup sail_priv_reg s))
+    (s, ram) None (s, ram) t_irq ->
+  sail_run (registers_and_ram_reads base size)
+    (Sail.prevent_reentrance ST.TA_Breakpoint (ST.register_lookup sail_priv_reg s))
+    (s, ram) reentrant (s, ram) t_reenter ->
+  sail_run (registers_and_ram_reads base size) (Sail.fetch tt)
+    (s, ram) (ST.F_RVC half) (s, ram) t_fetch ->
+  ST.register_lookup (ST.R_bitvector_1 ST.elp) s = ('b"0") ->
+  exists tr, sail_run (registers_and_ram_reads base size) (Sail.run_hart_active step_no)
+    (s, ram)
+    (ST.Step_Execute (ST.Retire_Success tt,
+       active_rvc_alu_instruction_info half s ins body rd reentrant))
+    (active_rvc_alu_body_state hs s body rd, ram) tr.
+Proof.
+  intros Hx Hc Hdecode Hlower Hirq Hreenter Hfetch Help.
+  set (s_pc := put_sail_nextpc s (@add_vec_int 64 (sail_pc s) 2)).
+  assert (Hx_pc : R_xregs hs s_pc).
+  { intro r. unfold s_pc. rewrite nextpc_write_preserves_xread. exact (Hx r). }
+  destruct (execute_rvc_body reject_effects body hs s_pc rd Hx_pc) as [tb Hb].
+  unfold active_rvc_alu_instruction_info, active_rvc_alu_body_state.
+  apply (sail_run_hart_active_rvc_redirect base size s ram step_no half ins
+    (sail_rvc_body body rd) (ST.Retire_Success tt) _ reentrant
+    t_irq t_reenter t_fetch tb).
+  - exact Hc.
+  - exact Hdecode.
+  - exact Hlower.
+  - exact Hirq.
+  - exact Hreenter.
+  - exact Hfetch.
+  - exact Help.
+  - exact (register_run_embeds_into_ram_reads base size ram _ _ _ _ _ _ Hb).
 Qed.
 
 (* ------------------------------------------------------------------ *)

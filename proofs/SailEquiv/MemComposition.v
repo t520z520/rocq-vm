@@ -1988,6 +1988,7 @@ Proof.
       eapply run_lift_then_catch3; [intros; reflexivity | |].
       { unfold Sail.translate_and_write_value. cbn [ST.AccessInfo_eff_privilege].
         eapply sail_run_bind; [exact (ram_reads_embeds_into_ram _ _ _ _ _ _ _ _ Htr) |].
+        cbn beta iota. rewrite and_boolM_false, bind_return.
         cbn beta iota. eapply sail_run_bind; [exact Hea |].
         cbn beta iota. fold wval8.
         replace (8 * (0 + width_bytes_Z w) - 1) with (8 * 1 * width_bytes_Z w - 1) by lia.

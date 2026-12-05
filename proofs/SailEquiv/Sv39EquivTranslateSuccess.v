@@ -147,7 +147,8 @@ Theorem sv39_translate_canonical_success_global_agrees_on_miss cfg cs tlb vm_pri
     MachineWord.N_to_word 1 0 ->
   sv39_success_walk_reads cfg cs eff vm_access base size va s ram 2 table txns leaf_level leaf_pte ->
   translate_addr cfg cs tlb vm_priv vm_access va txns
-    (TransOk pa ({[mkTlbEntry asid (va_vpn va) (level_of_nat leaf_level) leaf_pte]} ∪ tlb)) /\
+    (TransOk pa ({[BuildTlbEntry asid (va_vpn va) (level_of_nat leaf_level) leaf_pte
+      (ptw_trace_global txns)]} ∪ tlb)) /\
   exists tr pte_addr global,
     let s' := sail_sv39_tlb_fill_regs s asid (Sail.zeros' 14) (va_vpn va)
       (sail_sv39_leaf_ppn leaf_level va leaf_pte) leaf_pte pte_addr ST.PBMT_PMA
@@ -218,7 +219,8 @@ Theorem sv39_translate_canonical_success_agrees_on_miss cfg cs tlb vm_priv vm_ac
     MachineWord.N_to_word 1 0 ->
   sv39_success_walk_reads cfg cs eff vm_access base size va s ram 2 table txns leaf_level leaf_pte ->
   translate_addr cfg cs tlb vm_priv vm_access va txns
-    (TransOk pa ({[mkTlbEntry asid (va_vpn va) (level_of_nat leaf_level) leaf_pte]} ∪ tlb)) /\
+    (TransOk pa ({[BuildTlbEntry asid (va_vpn va) (level_of_nat leaf_level) leaf_pte
+      (ptw_trace_global txns)]} ∪ tlb)) /\
   exists tr pte_addr global,
     let s' := sail_sv39_tlb_fill_regs s asid (Sail.zeros' 14) (va_vpn va)
       (sail_sv39_leaf_ppn leaf_level va leaf_pte) leaf_pte pte_addr ST.PBMT_PMA
@@ -264,7 +266,8 @@ Theorem sv39_translate_canonical_success_agrees cfg cs tlb vm_priv vm_access
     MachineWord.N_to_word 1 0 ->
   sv39_success_walk_reads cfg cs eff vm_access base size va s ram 2 table txns leaf_level leaf_pte ->
   translate_addr cfg cs tlb vm_priv vm_access va txns
-    (TransOk pa ({[mkTlbEntry asid (va_vpn va) (level_of_nat leaf_level) leaf_pte]} ∪ tlb)) /\
+    (TransOk pa ({[BuildTlbEntry asid (va_vpn va) (level_of_nat leaf_level) leaf_pte
+      (ptw_trace_global txns)]} ∪ tlb)) /\
   exists tr pte_addr global,
     let s' := sail_sv39_tlb_fill_regs s asid (Sail.zeros' 14) (va_vpn va)
       (sail_sv39_leaf_ppn leaf_level va leaf_pte) leaf_pte pte_addr ST.PBMT_PMA

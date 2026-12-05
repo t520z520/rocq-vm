@@ -87,6 +87,63 @@
               chmod -R u+w ./model
 
               cd ./model
+              patch -p1 --fuzz=0 <<'SAIL_RESERVATION_PATCH'
+              --- a/sys/sys_reservation.sail
+              +++ b/sys/sys_reservation.sail
+              @@ -9,11 +9,3 @@
+              -// Reservation handling for LR/SC.
+              -//
+              -// The reservation state is maintained external to the model since the
+              -// reservation behavior is platform-specific anyway and maintaining
+              -// this state outside the model simplifies the concurrency analysis.
+              -//
+              -// These externs are defined here in the system module since
+              -// reservation cancellation can happen on xRET if the corresponding
+              -// config option is enabled (see `platform.reservation.invalidate_on_xret`).
+              -// Ideally, the platform should get more visibility into
+              -// where cancellation can be performed.
+              +// The Rocq interpreter needs explicit reservation state. This register
+              +// implements the single-hart runtime's address, validity and granule check.
+              +register rocq_reservation_addr : option(physaddrbits) = None()
+              @@ -21,4 +13,23 @@
+              -val load_reservation = impure {interpreter: "Platform.load_reservation", cpp: "load_reservation", c: "load_reservation", lem: "load_reservation"} : forall 'n, 0 < 'n < max_mem_access . (/* addr */ physaddrbits, /* width */ int('n)) -> unit
+              -val match_reservation = pure {interpreter: "Platform.match_reservation", cpp: "match_reservation", c: "match_reservation", lem: "match_reservation"} : physaddrbits -> bool
+              -val cancel_reservation = impure {interpreter: "Platform.cancel_reservation", cpp: "cancel_reservation", c: "cancel_reservation", lem: "cancel_reservation"} : unit -> unit
+              -val valid_reservation = pure {interpreter: "Platform.valid_reservation", cpp: "valid_reservation", c: "valid_reservation", lem: "valid_reservation"} : unit -> bool
+              +function load_reservation forall 'n, 0 < 'n < max_mem_access .
+              +    (addr : physaddrbits, width : int('n)) -> unit = {
+              +  let granule = plat_reservation_set_size_exp;
+              +  assert((addr >> granule) == ((addr + (width - 1)) >> granule));
+              +  rocq_reservation_addr = Some(addr)
+              +}
+              +
+              +function match_reservation(addr : physaddrbits) -> bool =
+              +  match rocq_reservation_addr {
+              +    None() => false,
+              +    Some(old) =>
+              +      if plat_reservation_require_exact_addr_match then addr == old
+              +      else (addr >> plat_reservation_set_size_exp) == (old >> plat_reservation_set_size_exp),
+              +  }
+              +
+              +function cancel_reservation() -> unit =
+              +  rocq_reservation_addr = None()
+              +
+              +function valid_reservation() -> bool =
+              +  match rocq_reservation_addr {
+              +    None() => false,
+              +    Some(_) => true,
+              +  }
+              --- a/postlude/step.sail
+              +++ b/postlude/step.sail
+              @@ -35 +35,6 @@
+              -  match (wr, valid_reservation(), exit_wait) {
+              +  // WFI does not consult the LR/SC reservation.
+              +  let reserved : bool = match wr {
+              +    WAIT_WFI => false,
+              +    _ => valid_reservation(),
+              +  };
+              +  match (wr, reserved, exit_wait) {
+              SAIL_RESERVATION_PATCH
               sail \
                 --verbose 1 \
                 --strict-var --strict-bitvector --strict-exponentials \

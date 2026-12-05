@@ -19,7 +19,7 @@ Lemma ram_store_chunk_buffers cfg cs priv tlb va w b bs txns pa tlb' attrs :
 Proof.
   intros Htrans Hpmp Hpma Hram.
   eexists _, _.
-  exact (StoreChunk_RamOk cfg cs priv [] tlb va w (b :: bs)
+  exact (StoreChunk_RamOk translate_addr cfg cs priv [] tlb va w (b :: bs)
     txns pa tlb' attrs Htrans Hpmp Hpma Hram).
 Qed.
 

@@ -33,7 +33,7 @@ Lemma qemu_virt_clint_hole_pte_route num_harts ram_size master sys :
   bus_route_step (qemu_virt_config num_harts ram_size) master
     (BusLoad (Z_to_bv 64 0x02000008) W8 RPTW) sys (BusOk (Z_to_bv 64 0)) sys.
 Proof.
-  destruct sys as [harts rom ram clint plic uart blk].
+  destruct sys as [harts rom ram clint plic uart blk sig].
   eapply Route_CLINT; [reflexivity |].
   apply Clint_Load; reflexivity.
 Qed.
@@ -44,7 +44,8 @@ Lemma qemu_virt_clint_hole_pte_no_busfault num_harts ram_size master sys sys' :
 Proof.
   intro Hroute. inversion Hroute; subst; try discriminate.
   match goal with
-  | Hclint : clint_bus_step _ _ _ _ _ BusFault _ |- _ =>
+  | Hclint : clint_profile_step _ ?base ?size ?count ?req ?st BusFault ?st' |- _ =>
+      change (clint_bus_step base size count req st BusFault st') in Hclint;
       inversion Hclint; subst; cbn beta iota zeta in *
   end.
   match goal with

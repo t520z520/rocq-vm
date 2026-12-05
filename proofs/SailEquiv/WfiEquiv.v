@@ -1,8 +1,8 @@
 From Stdlib Require Import List ZArith Lia Bool.
-From stdpp Require Import decidable bitvector.definitions.
+From stdpp Require Import base decidable list bitvector.definitions.
 From SailStdpp Require Import Operators_mwords Values.
 From RocqVM.Base Require Import Types BitOps Platform.
-From RocqVM.ISA Require Import Ast FloatOps CSR Sv39 Hart.
+From RocqVM.ISA Require Import Ast Decode FloatOps CSR Sv39 Hart.
 From RocqVMProofs.SailEquiv Require Import
   SailBridge SailRun SailMacro XRegBridge PCBridge ClockBridge
   SailPostlude TryStepSuccess SailIrqUpdate.
@@ -10,13 +10,9 @@ From RocqVMProofs.SailEquiv Require Import
 Open Scope Z_scope.
 
 (* ------------------------------------------------------------------ *)
-(* WFI entry: the actual generated Sail body and the handwritten step. *)
-(*                                                                    *)
-(* This file deliberately stops before interrupt selection: the Sail  *)
-(* run of [run_hart_active] is an explicit premise, exactly as in      *)
-(* [ActiveOpImm.v] and [TryStepSuccess.v].  The only new work is the   *)
-(* WFI-specific outcome (Enter_Wait / HART_WAITING) and its comparison *)
-(* with [Step_WFI] / [Step_WfiWake].                                   *)
+(* WFI entry and wait: generated Sail outcomes and current Hart rules. *)
+(* The active instruction run is an explicit premise, while this file  *)
+(* records the handwritten entry, wake, and user fault consequences.    *)
 (* ------------------------------------------------------------------ *)
 
 Module SI := ST.Interface.
@@ -51,114 +47,46 @@ Qed.
 Section Vm.
 Context `{FloatOps} (cfg : PlatformConfig) (irqs : IrqLines) (mtime : word64).
 
-Definition vm_wfi_enter_wait (h : HartState) (len : Z)
-    (tlb1 : TlbState) (ic1 : ICacheState) : HartState :=
-  set_wait (retire_to (set_icache (set_tlb h tlb1) ic1)
-    (bv_add_Z (hart_pc h) len)) true.
-
-(* Keep the generated [enter_wait] expression in the conclusion so that
-   [Step_WFI] applies definitionally; the no-pending corollary below
-   rewrites it to [true]. *)
-Lemma step_wfi_enter_wait_expr h txns len raw tlb1 ic1
+(* Active M/S WFI parks in place and charges its entry cycle without retirement. *)
+Lemma step_wfi_enters_wait h txns len raw tlb1 ic1
     (Hwait : hart_wait h = false)
     (Hsel : select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None)
     (Hfetch : fetch_instr cfg h txns (FetchOk len raw (Some I_WFI) tlb1 ic1))
-    (Hpriv : hart_priv h = PrivM) :
+    (Hpriv : hart_priv h = PrivM \/ hart_priv h = PrivS)
+    (Hnop : cfg_wfi_is_nop cfg = false) :
   hart_step cfg irqs mtime h (HBus txns)
-    (set_wait (retire_to (set_icache (set_tlb h tlb1) ic1)
-      (bv_add_Z (hart_pc h) len))
-      (negb (cfg_wfi_is_nop cfg) &&
-       bool_decide (pending_interrupts (hart_csr h) irqs mtime = Z_to_bv 64 0))).
+    (set_wait (tick_waiting_hart (set_icache (set_tlb h tlb1) ic1)) true).
 Proof.
-  eapply Step_WFI.
-  - exact Hwait.
-  - exact Hsel.
-  - exact Hfetch.
-  - left; exact Hpriv.
+  replace (set_wait (tick_waiting_hart (set_icache (set_tlb h tlb1) ic1)) true)
+    with (enter_wfi cfg (set_icache (set_tlb h tlb1) ic1) len)
+    by (unfold enter_wfi; rewrite Hnop; reflexivity).
+  eapply Step_WFI; eassumption.
 Qed.
 
-(* No-pending entry: the handwritten model retires WFI and sets wait. *)
-Theorem step_wfi_no_pending h txns len raw tlb1 ic1
+Lemma step_wfi_entry_fields h tlb1 ic1
+    (Hnop : cfg_wfi_is_nop cfg = false) :
+  hart_wait (enter_wfi cfg (set_icache (set_tlb h tlb1) ic1) 4) = true /\
+  hart_pc (enter_wfi cfg (set_icache (set_tlb h tlb1) ic1) 4) = hart_pc h /\
+  csr_minstret (hart_csr (enter_wfi cfg (set_icache (set_tlb h tlb1) ic1) 4)) =
+    csr_minstret (hart_csr h).
+Proof.
+  unfold enter_wfi. rewrite Hnop. unfold set_wait, tick_waiting_hart, set_csr, set_icache, set_tlb.
+  repeat split; reflexivity.
+Qed.
+
+Lemma step_wfi_wait_step h (Hwait : hart_wait h = true) :
+  hart_step cfg irqs mtime h HInternal (step_waiting_wfi irqs mtime h).
+Proof. apply Step_WfiWait; assumption. Qed.
+
+Lemma step_wfi_fault_user h txns len raw tlb1 ic1
     (Hwait : hart_wait h = false)
     (Hsel : select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None)
     (Hfetch : fetch_instr cfg h txns (FetchOk len raw (Some I_WFI) tlb1 ic1))
-    (Hpriv : hart_priv h = PrivM)
-    (Hnop : cfg_wfi_is_nop cfg = false)
-    (Hpend : pending_interrupts (hart_csr h) irqs mtime = Z_to_bv 64 0) :
-  hart_step cfg irqs mtime h (HBus txns)
-    (vm_wfi_enter_wait h len tlb1 ic1).
-Proof.
-  assert (Henter : (negb (cfg_wfi_is_nop cfg) &&
-      bool_decide (pending_interrupts (hart_csr h) irqs mtime = Z_to_bv 64 0)) = true).
-  { rewrite Hnop.
-    rewrite (proj2 (bool_decide_eq_true
-      (pending_interrupts (hart_csr h) irqs mtime = Z_to_bv 64 0)) Hpend).
-    reflexivity. }
-  unfold vm_wfi_enter_wait.
-  rewrite <- Henter.
-  exact (step_wfi_enter_wait_expr h txns len raw tlb1 ic1
-    Hwait Hsel Hfetch Hpriv).
-Qed.
-
-(* The fields that the handwritten WFI entry changes.  In particular the
-   PC has already advanced and [bump_counters true] has already run; this
-   is the timing difference discussed at the end of the file. *)
-Lemma vm_wfi_enter_wait_fields h len tlb1 ic1 :
-  hart_wait (vm_wfi_enter_wait h len tlb1 ic1) = true /\
-  hart_pc (vm_wfi_enter_wait h len tlb1 ic1) = bv_add_Z (hart_pc h) len /\
-  hart_priv (vm_wfi_enter_wait h len tlb1 ic1) = hart_priv h /\
-  hart_xregs (vm_wfi_enter_wait h len tlb1 ic1) = hart_xregs h /\
-  hart_fregs (vm_wfi_enter_wait h len tlb1 ic1) = hart_fregs h /\
-  hart_csr (vm_wfi_enter_wait h len tlb1 ic1) = bump_counters true (hart_csr h) /\
-  hart_sbuf (vm_wfi_enter_wait h len tlb1 ic1) = hart_sbuf h /\
-  hart_tlb (vm_wfi_enter_wait h len tlb1 ic1) = tlb1 /\
-  hart_icache (vm_wfi_enter_wait h len tlb1 ic1) = ic1.
-Proof. repeat split; reflexivity. Qed.
-
-(* Wake only clears the wait flag.  This is the narrow, IRQ-selection-free
-   part of [Step_WfiWake]: the caller supplies the arbitrated premises. *)
-Lemma step_wfi_wake_exact h
-    (Hwait : hart_wait h = true)
-    (Hsel : select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None)
-    (Hpending : pending_interrupts (hart_csr h) irqs mtime <> Z_to_bv 64 0) :
-  hart_step cfg irqs mtime h HInternal (set_wait h false).
-Proof.
-  eapply Step_WfiWake; assumption.
-Qed.
-
-Lemma step_wfi_wake_fields h
-    (Hwait : hart_wait h = true)
-    (Hsel : select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None)
-    (Hpending : pending_interrupts (hart_csr h) irqs mtime <> Z_to_bv 64 0) :
-  hart_wait (set_wait h false) = false /\
-  hart_pc (set_wait h false) = hart_pc h /\
-  hart_priv (set_wait h false) = hart_priv h /\
-  hart_xregs (set_wait h false) = hart_xregs h /\
-  hart_csr (set_wait h false) = hart_csr h /\
-  hart_sbuf (set_wait h false) = hart_sbuf h /\
-  hart_tlb (set_wait h false) = hart_tlb h /\
-  hart_icache (set_wait h false) = hart_icache h.
-Proof. repeat split; reflexivity. Qed.
-
-(* Supervisor-mode WFI with mstatus.TW=1 is an illegal-instruction trap on
-   the handwritten side.  This is the branch that disagrees with the
-   generated Sail [execute_WFI]; see [wfi_supervisor_tw_mismatch] below. *)
-Lemma step_wfi_fault_supervisor_tw h txns len raw tlb1 ic1
-    (Hwait : hart_wait h = false)
-    (Hsel : select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None)
-    (Hfetch : fetch_instr cfg h txns (FetchOk len raw (Some I_WFI) tlb1 ic1))
-    (Hpriv : hart_priv h = PrivS)
-    (HTW : bv_bit (csr_mstatus (hart_csr h)) mstatus_TW_bit = true) :
+    (Hpriv : hart_priv h = PrivU) :
   hart_step cfg irqs mtime h (HBus txns)
     (apply_trap (set_icache (set_tlb h tlb1) ic1) false
       (exception_code ExcIllegalInstr) (zext64 raw)).
-Proof.
-  eapply Step_WFIFault.
-  - exact Hwait.
-  - exact Hsel.
-  - exact Hfetch.
-  - right; split; assumption.
-Qed.
+Proof. eapply Step_WFIFault; eassumption. Qed.
 
 End Vm.
 
@@ -310,136 +238,35 @@ Proof.
 Qed.
 
 (* ------------------------------------------------------------------ *)
-(* A checked no-pending WFI-entry agreement, and the source mismatch.  *)
-(* ------------------------------------------------------------------ *)
 
-(* Both sides enter a wait state from the same explicit scheduling
-   premises.  The relation here is intentionally only "the hart is
-   waiting"; it does not claim PC/counter agreement at this instant. *)
-Theorem wfi_no_pending_enters_wait_both
-    `{FloatOps} (cfg : PlatformConfig) (irqs : IrqLines) (mtime : word64)
-    {B} (fallback : effect_handler_on (ST.regstate * B))
-    step_no exit_wait h txns len raw tlb1 ic1 s b s_irq b_irq s_body b_body info ti tb
-    (Hwait : hart_wait h = false)
-    (Hsel : select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None)
-    (Hfetch : fetch_instr cfg h txns (FetchOk len raw (Some I_WFI) tlb1 ic1))
-    (Hpriv : hart_priv h = PrivM)
-    (Hnop : cfg_wfi_is_nop cfg = false)
-    (Hpend : pending_interrupts (hart_csr h) irqs mtime = Z_to_bv 64 0)
-    (Hirq : sail_run (with_registers_and_bus fallback) (Sail.update_mip tt)
-      (s, b) tt (s_irq, b_irq) ti)
-    (Hactive : ST.register_lookup SailPostlude.sail_hart_state_reg s_irq =
-      ST.HART_ACTIVE tt)
-    (Hbody : sail_run (with_registers_and_bus fallback) (Sail.run_hart_active step_no)
-      (sample_retirement_state s_irq, b_irq)
-      (ST.Step_Execute (ST.Enter_Wait ST.WAIT_WFI, info)) (s_body, b_body) tb)
-    (Hafter : ST.register_lookup SailPostlude.sail_hart_state_reg s_body =
-      ST.HART_ACTIVE tt) :
-  hart_step cfg irqs mtime h (HBus txns) (vm_wfi_enter_wait h len tlb1 ic1) /\
-  (exists tr, sail_run (with_registers_and_bus fallback)
-     (Sail.try_step step_no exit_wait) (s, b) true
-     (sail_wfi_wait_state s_body info, b_body) tr).
+(* WFI has no compressed encoding, so every successful fetch decodes it
+   through the 32-bit path and reports length four. *)
+Local Definition excludes_wfi16 (bits : Z) : bool :=
+  match decode16 (Z_to_bv 16 bits) with
+  | Some I_WFI => false
+  | _ => true
+  end.
+
+Local Lemma all_halfwords_exclude_wfi :
+  List.forallb excludes_wfi16 (seqZ 0 65536) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+
+Lemma decode16_not_wfi (raw : word16) : decode16 raw <> Some I_WFI.
 Proof.
-  split.
-  - exact (step_wfi_no_pending cfg irqs mtime h txns len raw tlb1 ic1
-      Hwait Hsel Hfetch Hpriv Hnop Hpend).
-  - exact (sail_try_step_enter_wfi_wait_from_body fallback step_no exit_wait
-      s b s_irq b_irq s_body b_body info ti tb
-      Hirq Hactive Hbody Hafter).
+  intro Hdecoded.
+  assert (Hin : List.In (bv_unsigned raw) (seqZ 0 65536)).
+  { rewrite <- list_elem_of_In, elem_of_seqZ.
+    exact (bv_unsigned_in_range 16 raw). }
+  pose proof (proj1 (List.forallb_forall _ _) all_halfwords_exclude_wfi
+    (bv_unsigned raw) Hin) as Hcheck.
+  unfold excludes_wfi16 in Hcheck.
+  rewrite Z_to_bv_bv_unsigned, Hdecoded in Hcheck. discriminate Hcheck.
 Qed.
 
-(* Entry-phase difference: Sail returns WAIT_WFI here and consults
-   Supervisor TW on the forced-exit path of [run_hart_waiting].
-   The handwritten model takes the TW fault immediately. *)
-Theorem wfi_supervisor_tw_mismatch
-    `{FloatOps} (cfg : PlatformConfig) (irqs : IrqLines) (mtime : word64)
-    fallback h txns len raw tlb1 ic1 s
-    (Hwait : hart_wait h = false)
-    (Hsel : select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None)
-    (Hfetch : fetch_instr cfg h txns (FetchOk len raw (Some I_WFI) tlb1 ic1))
-    (Hpriv : hart_priv h = PrivS)
-    (HTW : bv_bit (csr_mstatus (hart_csr h)) mstatus_TW_bit = true)
-    (Hsail : ST.register_lookup sail_priv_reg_wfi s = ST.Supervisor) :
-  hart_step cfg irqs mtime h (HBus txns)
-    (apply_trap (set_icache (set_tlb h tlb1) ic1) false
-      (exception_code ExcIllegalInstr) (zext64 raw)) /\
-  (exists tr, sail_run (with_registers fallback) (Sail.execute_WFI tt)
-     s (ST.Enter_Wait ST.WAIT_WFI) s tr).
+Theorem fetch_wfi_length_four cfg h txns len raw tlb1 ic1 :
+  fetch_instr cfg h txns (FetchOk len raw (Some I_WFI) tlb1 ic1) -> len = 4.
 Proof.
-  split.
-  - exact (step_wfi_fault_supervisor_tw cfg irqs mtime h txns len raw tlb1 ic1
-      Hwait Hsel Hfetch Hpriv HTW).
-  - exact (sail_execute_WFI_supervisor_runs fallback s Hsail).
-Qed.
-
-(* Checked timing consequence for the no-pending entry above: Sail leaves
-   the architectural PC at the WFI instruction (PC is committed only after
-   a later wake/tick), whereas [Step_WFI] has already advanced it. *)
-Theorem wfi_no_pending_timing_mismatch
-    `{FloatOps} (cfg : PlatformConfig) (irqs : IrqLines) (mtime : word64)
-    {B} (fallback : effect_handler_on (ST.regstate * B))
-    step_no exit_wait h txns len raw tlb1 ic1 s b s_irq b_irq s_body b_body info ti tb
-    (Hwait : hart_wait h = false)
-    (Hsel : select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None)
-    (Hfetch : fetch_instr cfg h txns (FetchOk len raw (Some I_WFI) tlb1 ic1))
-    (Hpriv : hart_priv h = PrivM)
-    (Hnop : cfg_wfi_is_nop cfg = false)
-    (Hpend : pending_interrupts (hart_csr h) irqs mtime = Z_to_bv 64 0)
-    (Hirq : sail_run (with_registers_and_bus fallback) (Sail.update_mip tt)
-      (s, b) tt (s_irq, b_irq) ti)
-    (Hactive : ST.register_lookup SailPostlude.sail_hart_state_reg s_irq =
-      ST.HART_ACTIVE tt)
-    (Hbody : sail_run (with_registers_and_bus fallback) (Sail.run_hart_active step_no)
-      (sample_retirement_state s_irq, b_irq)
-      (ST.Step_Execute (ST.Enter_Wait ST.WAIT_WFI, info)) (s_body, b_body) tb)
-    (Hafter : ST.register_lookup SailPostlude.sail_hart_state_reg s_body =
-      ST.HART_ACTIVE tt) :
-  hart_pc (vm_wfi_enter_wait h len tlb1 ic1) = bv_add_Z (hart_pc h) len /\
-  (exists tr, sail_run (with_registers_and_bus fallback)
-     (Sail.try_step step_no exit_wait) (s, b) true
-     (sail_wfi_wait_state s_body info, b_body) tr /\
-   ST.register_lookup PCBridge.sail_pc_reg
-     (sail_wfi_wait_state s_body info) = ST.register_lookup PCBridge.sail_pc_reg s_body).
-Proof.
-  split.
-  - apply vm_wfi_enter_wait_fields.
-  - destruct (sail_try_step_enter_wfi_wait_from_body fallback step_no exit_wait
-      s b s_irq b_irq s_body b_body info ti tb
-      Hirq Hactive Hbody Hafter) as [tr Hrun].
-    exists tr. split; [exact Hrun | apply sail_wfi_wait_state_pc].
-Qed.
-
-(* The timing difference as a checked inequality, not just a comment:
-   under [R_pc] the handwritten state has advanced by [len] while the
-   Sail state is still parked on the WFI instruction. *)
-Corollary wfi_no_pending_pc_disagrees
-    `{FloatOps} (cfg : PlatformConfig) (irqs : IrqLines) (mtime : word64)
-    {B} (fallback : effect_handler_on (ST.regstate * B))
-    (step_no : Z) (exit_wait : bool) h txns len raw tlb1 ic1 s b s_irq b_irq s_body b_body info ti tb
-    (Hwait : hart_wait h = false)
-    (Hsel : select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None)
-    (Hfetch : fetch_instr cfg h txns (FetchOk len raw (Some I_WFI) tlb1 ic1))
-    (Hpriv : hart_priv h = PrivM)
-    (Hnop : cfg_wfi_is_nop cfg = false)
-    (Hpend : pending_interrupts (hart_csr h) irqs mtime = Z_to_bv 64 0)
-    (Hirq : sail_run (with_registers_and_bus fallback) (Sail.update_mip tt)
-      (s, b) tt (s_irq, b_irq) ti)
-    (Hactive : ST.register_lookup SailPostlude.sail_hart_state_reg s_irq =
-      ST.HART_ACTIVE tt)
-    (Hbody : sail_run (with_registers_and_bus fallback) (Sail.run_hart_active step_no)
-      (sample_retirement_state s_irq, b_irq)
-      (ST.Step_Execute (ST.Enter_Wait ST.WAIT_WFI, info)) (s_body, b_body) tb)
-    (Hafter : ST.register_lookup SailPostlude.sail_hart_state_reg s_body =
-      ST.HART_ACTIVE tt)
-    (Hpc : PCBridge.R_pc h s_body)
-    (Hlenpos : 0 < len) (Hlenlt : len < bv_modulus 64) :
-  hart_pc (vm_wfi_enter_wait h len tlb1 ic1) <>
-  ST.register_lookup PCBridge.sail_pc_reg (sail_wfi_wait_state s_body info).
-Proof.
-  destruct (wfi_no_pending_timing_mismatch cfg irqs mtime fallback
-    step_no exit_wait h txns len raw tlb1 ic1 s b s_irq b_irq s_body b_body
-    info ti tb Hwait Hsel Hfetch Hpriv Hnop Hpend Hirq Hactive Hbody Hafter)
-    as [Hpcvm [tr [Hrun Hpcsail]]].
-  rewrite Hpcvm, Hpcsail, <- Hpc.
-  apply bv_add_Z_neq_self; assumption.
+  intro Hfetch. inversion Hfetch; subst; try reflexivity.
+  exfalso. eapply decode16_not_wfi. eassumption.
 Qed.

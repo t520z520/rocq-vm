@@ -2,7 +2,7 @@ From Stdlib Require Import List ZArith.
 From stdpp Require Import bitvector.definitions.
 From RocqVM.Base Require Import Types Platform.
 From RocqVM.Bus Require Import Interface.
-From RocqVM.ISA Require Import CSR Hart FloatOps.
+From RocqVM.ISA Require Import CSR Hart FloatOps Sv39.
 From RocqVMProofs.SailEquiv Require Import StoreBuffer.
 
 Import ListNotations.
@@ -14,40 +14,57 @@ Section SeqMacro.
   Context `{FloatOps} (cfg : PlatformConfig) (irqs : IrqLines) (mtime : word64).
   Context {B : Type} (bus : BusSlaveRel B).
 
+  Section Translation.
+    Context (translate : PlatformConfig -> CsrState -> TlbState -> PrivilegeMode ->
+      AccessType -> vaddr -> list BusTxn -> TransResult -> Prop).
+
   (* At an empty-buffer boundary a bus step cannot be Step_SbufDrain.
      For HInternal, select the two architectural rules explicitly, rather
      than filtering by state equality (eviction itself can be a no-op). *)
-  Inductive hart_boundary_action : HartState -> HartEvent -> HartState -> Prop :=
+  Inductive hart_boundary_action_using : HartState -> HartEvent -> HartState -> Prop :=
   | BoundaryBus h ts h' :
-      hart_step cfg irqs mtime h (HBus ts) h' ->
-      hart_boundary_action h (HBus ts) h'
+      hart_step_with_translation translate cfg irqs mtime h (HBus ts) h' ->
+      hart_boundary_action_using h (HBus ts) h'
   | BoundaryInterrupt h irq :
+      hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = Some irq ->
-      hart_boundary_action h HInternal
+      hart_boundary_action_using h HInternal
         (apply_trap h true (interrupt_code irq)
           (Z_to_bv 64 0))
-  | BoundaryWake h :
+  | BoundaryWait h :
       hart_wait h = true ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      pending_interrupts (hart_csr h) irqs mtime <>
-        Z_to_bv 64 0 ->
-      hart_boundary_action h HInternal (set_wait h false).
+      hart_boundary_action_using h HInternal (step_waiting_wfi irqs mtime h).
 
-  Lemma hart_boundary_action_sound h ev h' :
-    hart_boundary_action h ev h' -> hart_step cfg irqs mtime h ev h'.
-  Proof. destruct 1; eauto using Step_Interrupt, Step_WfiWake. Qed.
+  Lemma hart_boundary_action_using_sound h ev h' :
+    hart_boundary_action_using h ev h' -> hart_step_with_translation translate cfg irqs mtime h ev h'.
+  Proof.
+    destruct 1.
+    - assumption.
+    - eapply (@StepUsing_Interrupt _ translate HartEvent (fun _ ev => ev)); eassumption.
+    - eapply (@StepUsing_WfiWait _ translate HartEvent (fun _ ev => ev)); eassumption.
+  Qed.
 
   (* Cache coherence and TLB correspondence are external invariants on
      related boundaries, not permissions to fabricate bus responses. *)
-  Inductive hart_seq_macro_step :
+  Inductive hart_seq_macro_step_using :
       HartState -> B -> list BusTxn -> HartState -> B -> Prop :=
   | SeqMacro h b ev h1 b1 b2 :
       hart_sbuf h = [] ->
-      hart_boundary_action h ev h1 ->
+      hart_boundary_action_using h ev h1 ->
       bus_txns_step bus (hart_event_txns ev) b b1 ->
       bus_txns_step bus (map drain_txn (hart_sbuf h1)) b1 b2 ->
-      hart_seq_macro_step h b
+      hart_seq_macro_step_using h b
         (hart_event_txns ev ++ map drain_txn (hart_sbuf h1)) (set_sbuf h1 []) b2.
+
+  End Translation.
+
+  Definition hart_boundary_action := hart_boundary_action_using translate_addr.
+  Definition hart_seq_macro_step := hart_seq_macro_step_using translate_addr.
+  Definition hart_seq_macro_step_direct := hart_seq_macro_step_using translate_addr_direct.
+
+  Lemma hart_boundary_action_sound h ev h' :
+    hart_boundary_action h ev h' -> hart_step cfg irqs mtime h ev h'.
+  Proof. apply hart_boundary_action_using_sound. Qed.
 
   (* Underlying hart/bus execution on the paired state. Each micro-step
      consumes exactly its own bus responses; internal steps have [].

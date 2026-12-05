@@ -79,106 +79,28 @@ Import ListNotations.
 Lemma get_mip_bit7 (cs : CsrState) (irqs : IrqLines) (mtime : word64) :
   bv_bit (get_mip cs irqs mtime) 7 = irq_mtip irqs.
 Proof.
-  unfold get_mip.
-  cbn beta zeta.
-  set (m0 := bv_and (csr_mip_sw cs) mip_sw_mask).
-  fold m0.
-  destruct (sstc_enabled cs); cbn.
-  - change (bv_bit
-      (bv_set_bit
-         (bv_set_bit
-            (bv_set_bit
-               (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs))
-               11 (irq_meip irqs))
-            9 (bv_bit m0 9 || irq_seip irqs))
-         5 (bool_decide (bv_unsigned (csr_stimecmp cs) <= bv_unsigned mtime)))
-      7 = irq_mtip irqs).
-    rewrite (bv_set_bit_other64 (bv_set_bit (bv_set_bit (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs)) 11 (irq_meip irqs)) 9 (bv_bit m0 9 || irq_seip irqs)) 5 7 ltac:(lia) ltac:(lia) ltac:(lia) (bool_decide (bv_unsigned (csr_stimecmp cs) <= bv_unsigned mtime))).
-    rewrite (bv_set_bit_other64 (bv_set_bit (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs)) 11 (irq_meip irqs)) 9 7 ltac:(lia) ltac:(lia) ltac:(lia) (bv_bit m0 9 || irq_seip irqs)).
-    rewrite (bv_set_bit_other64 (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs)) 11 7 ltac:(lia) ltac:(lia) ltac:(lia) (irq_meip irqs)).
-    rewrite (bv_set_bit_same64 (bv_set_bit m0 3 (irq_msip irqs)) 7 ltac:(lia) (irq_mtip irqs)).
-    reflexivity.
-  - change (bv_bit
-      (bv_set_bit
-         (bv_set_bit
-            (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs))
-            11 (irq_meip irqs))
-         9 (bv_bit m0 9 || irq_seip irqs))
-      7 = irq_mtip irqs).
-    rewrite (bv_set_bit_other64 (bv_set_bit (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs)) 11 (irq_meip irqs)) 9 7 ltac:(lia) ltac:(lia) ltac:(lia) (bv_bit m0 9 || irq_seip irqs)).
-    rewrite (bv_set_bit_other64 (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs)) 11 7 ltac:(lia) ltac:(lia) ltac:(lia) (irq_meip irqs)).
-    rewrite (bv_set_bit_same64 (bv_set_bit m0 3 (irq_msip irqs)) 7 ltac:(lia) (irq_mtip irqs)).
-    reflexivity.
+  unfold get_mip. cbn beta zeta.
+  destruct (sstc_enabled cs), (irq_ssip irqs);
+    repeat rewrite bv_set_bit_other64 by lia;
+    apply bv_set_bit_same64; lia.
 Qed.
 
 Lemma get_mip_bit11 (cs : CsrState) (irqs : IrqLines) (mtime : word64) :
   bv_bit (get_mip cs irqs mtime) 11 = irq_meip irqs.
 Proof.
-  unfold get_mip.
-  cbn beta zeta.
-  set (m0 := bv_and (csr_mip_sw cs) mip_sw_mask).
-  fold m0.
-  destruct (sstc_enabled cs); cbn.
-  - change (bv_bit
-      (bv_set_bit
-         (bv_set_bit
-            (bv_set_bit
-               (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs))
-               11 (irq_meip irqs))
-            9 (bv_bit m0 9 || irq_seip irqs))
-         5 (bool_decide (bv_unsigned (csr_stimecmp cs) <= bv_unsigned mtime)))
-      11 = irq_meip irqs).
-    rewrite (bv_set_bit_other64 (bv_set_bit (bv_set_bit (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs)) 11 (irq_meip irqs)) 9 (bv_bit m0 9 || irq_seip irqs)) 5 11 ltac:(lia) ltac:(lia) ltac:(lia) (bool_decide (bv_unsigned (csr_stimecmp cs) <= bv_unsigned mtime))).
-    rewrite (bv_set_bit_other64 (bv_set_bit (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs)) 11 (irq_meip irqs)) 9 11 ltac:(lia) ltac:(lia) ltac:(lia) (bv_bit m0 9 || irq_seip irqs)).
-    rewrite (bv_set_bit_same64 (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs)) 11 ltac:(lia) (irq_meip irqs)).
-    reflexivity.
-  - change (bv_bit
-      (bv_set_bit
-         (bv_set_bit
-            (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs))
-            11 (irq_meip irqs))
-         9 (bv_bit m0 9 || irq_seip irqs))
-      11 = irq_meip irqs).
-    rewrite (bv_set_bit_other64 (bv_set_bit (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs)) 11 (irq_meip irqs)) 9 11 ltac:(lia) ltac:(lia) ltac:(lia) (bv_bit m0 9 || irq_seip irqs)).
-    rewrite (bv_set_bit_same64 (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs)) 11 ltac:(lia) (irq_meip irqs)).
-    reflexivity.
+  unfold get_mip. cbn beta zeta.
+  destruct (sstc_enabled cs), (irq_ssip irqs);
+    repeat rewrite bv_set_bit_other64 by lia;
+    apply bv_set_bit_same64; lia.
 Qed.
 
 Lemma get_mip_bit3 (cs : CsrState) (irqs : IrqLines) (mtime : word64) :
   bv_bit (get_mip cs irqs mtime) 3 = irq_msip irqs.
 Proof.
-  unfold get_mip.
-  cbn beta zeta.
-  set (m0 := bv_and (csr_mip_sw cs) mip_sw_mask).
-  fold m0.
-  destruct (sstc_enabled cs); cbn.
-  - change (bv_bit
-      (bv_set_bit
-         (bv_set_bit
-            (bv_set_bit
-               (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs))
-               11 (irq_meip irqs))
-            9 (bv_bit m0 9 || irq_seip irqs))
-         5 (bool_decide (bv_unsigned (csr_stimecmp cs) <= bv_unsigned mtime)))
-      3 = irq_msip irqs).
-    rewrite (bv_set_bit_other64 (bv_set_bit (bv_set_bit (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs)) 11 (irq_meip irqs)) 9 (bv_bit m0 9 || irq_seip irqs)) 5 3 ltac:(lia) ltac:(lia) ltac:(lia) (bool_decide (bv_unsigned (csr_stimecmp cs) <= bv_unsigned mtime))).
-    rewrite (bv_set_bit_other64 (bv_set_bit (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs)) 11 (irq_meip irqs)) 9 3 ltac:(lia) ltac:(lia) ltac:(lia) (bv_bit m0 9 || irq_seip irqs)).
-    rewrite (bv_set_bit_other64 (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs)) 11 3 ltac:(lia) ltac:(lia) ltac:(lia) (irq_meip irqs)).
-    rewrite (bv_set_bit_other64 (bv_set_bit m0 3 (irq_msip irqs)) 7 3 ltac:(lia) ltac:(lia) ltac:(lia) (irq_mtip irqs)).
-    rewrite (bv_set_bit_same64 m0 3 ltac:(lia) (irq_msip irqs)).
-    reflexivity.
-  - change (bv_bit
-      (bv_set_bit
-         (bv_set_bit
-            (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs))
-            11 (irq_meip irqs))
-         9 (bv_bit m0 9 || irq_seip irqs))
-      3 = irq_msip irqs).
-    rewrite (bv_set_bit_other64 (bv_set_bit (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs)) 11 (irq_meip irqs)) 9 3 ltac:(lia) ltac:(lia) ltac:(lia) (bv_bit m0 9 || irq_seip irqs)).
-    rewrite (bv_set_bit_other64 (bv_set_bit (bv_set_bit m0 3 (irq_msip irqs)) 7 (irq_mtip irqs)) 11 3 ltac:(lia) ltac:(lia) ltac:(lia) (irq_meip irqs)).
-    rewrite (bv_set_bit_other64 (bv_set_bit m0 3 (irq_msip irqs)) 7 3 ltac:(lia) ltac:(lia) ltac:(lia) (irq_mtip irqs)).
-    rewrite (bv_set_bit_same64 m0 3 ltac:(lia) (irq_msip irqs)).
-    reflexivity.
+  unfold get_mip. cbn beta zeta.
+  destruct (sstc_enabled cs), (irq_ssip irqs);
+    repeat rewrite bv_set_bit_other64 by lia;
+    apply bv_set_bit_same64; lia.
 Qed.
 
 Lemma pending_bit7 (cs : CsrState) (irqs : IrqLines) (mtime : word64) :

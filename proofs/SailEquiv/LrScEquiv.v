@@ -16,14 +16,12 @@
         under an explicit LR/SC envelope, together with their exact
         sequential-RAM effect;
       - the reservation-set relation between [hart_reservation] and the
-        opaque Sail externs ([load_reservation], [match_reservation],
-        [cancel_reservation]).
+        Sail [load_reservation], [match_reservation] and [cancel_reservation]
+        state transitions.
 
-    As in the AMO files, this is a sequential value/effect projection.  It
-    does not claim concurrent scheduler equivalence, and it does not unfold
-    the opaque Sail reservation externs: [R_sail_reservation] is the
-    explicit bridge hypothesis for their observable success/failure
-    behaviour. *)
+    The Rocq generator specialization exposes the reservation as a typed
+    register. [R_sail_reservation] ties it to the handwritten reservation
+    and the query agrees for all 64-bit addresses. *)
 
 From Stdlib Require Import List ZArith Lia Bool.
 From stdpp Require Import base decidable numbers bitvector.definitions.
@@ -54,25 +52,18 @@ Lemma lrsc_width_supported_iff w :
   lrsc_width_supported_b w = true <-> (w = W4 \/ w = W8).
 Proof. destruct w; cbn; intuition discriminate. Qed.
 
-(* [execute_LOADRES] passes
-     [vmem_read ... aq (andb aq rl) true],
-   so the generated read kind is [read_kind_of_flags aq (andb aq rl) true].
-   The only legal flag combination for which this is not an internal error
-   satisfies [rl -> aq]. *)
+(* The instruction passes [aq] and [aq && rl] to the generated read kind. *)
 Definition sail_lr_read_kind_value (aq rl : bool) : ST.read_kind :=
   if aq then
     if rl then ST.Read_RISCV_reserved_strong_acquire
     else ST.Read_RISCV_reserved_acquire
   else ST.Read_RISCV_reserved.
 
-(* [execute_STORECON] passes
-     [vmem_write ... (andb aq rl) rl true],
-   so the generated write kind is
-   [write_kind_of_flags (andb aq rl) rl true].  The only legal flag
-   combination for which this is not an internal error satisfies [aq -> rl]. *)
+(* The instruction passes [aq && rl] and [rl] to the generated write kind. *)
 Definition sail_sc_write_kind_value (aq rl : bool) : ST.write_kind :=
-  if aq then ST.Write_RISCV_conditional_strong_release
-  else if rl then ST.Write_RISCV_conditional_release
+  if rl then
+    if aq then ST.Write_RISCV_conditional_strong_release
+    else ST.Write_RISCV_conditional_release
   else ST.Write_RISCV_conditional.
 
 Definition sail_lr_access (aq rl : bool) : ST.MemoryAccessType ST.mem_payload :=
@@ -81,21 +72,15 @@ Definition sail_lr_access (aq rl : bool) : ST.MemoryAccessType ST.mem_payload :=
 Definition sail_sc_access (aq rl : bool) : ST.MemoryAccessType ST.mem_payload :=
   ST.StoreConditional (aq, rl, ST.Data).
 
-Lemma sail_lr_read_kind_exact aq rl (Hlegal : rl = true -> aq = true) :
+Lemma sail_lr_read_kind_exact aq rl :
   Sail.read_kind_of_flags aq (andb aq rl) true =
   ST.returnM (sail_lr_read_kind_value aq rl).
-Proof.
-  destruct aq, rl; try reflexivity;
-    exfalso; specialize (Hlegal eq_refl); discriminate Hlegal.
-Qed.
+Proof. destruct aq, rl; reflexivity. Qed.
 
-Lemma sail_sc_write_kind_exact aq rl (Hlegal : aq = true -> rl = true) :
+Lemma sail_sc_write_kind_exact aq rl :
   Sail.write_kind_of_flags (andb aq rl) rl true =
   ST.returnM (sail_sc_write_kind_value aq rl).
-Proof.
-  destruct aq, rl; try reflexivity;
-    exfalso; specialize (Hlegal eq_refl); discriminate Hlegal.
-Qed.
+Proof. destruct aq, rl; reflexivity. Qed.
 
 (* ------------------------------------------------------------------ *)
 (* Generated request profile                                          *)
@@ -202,9 +187,22 @@ Definition sc_envelope (pa : paddr) (w : AccessWidth) (aq rl : bool)
      lrsc_env_read_kind := sail_lr_read_kind_value aq rl;
      lrsc_env_write_kind := sail_sc_write_kind_value aq rl |}.
 
-(* The envelope is installed explicitly.  It only answers the read/write
-   effect call at exactly the expected width and tag; all other effects
-   fall through to the supplied handler. *)
+Definition lrsc_request_matches (e : LrScEffectEnvelope) (kind : ST.access_kind_typ)
+    (mr : SI.MemReq.t) : bool :=
+  bool_decide (SI.MemReq.address mr = lrsc_env_address e) &&
+  bool_decide (SI.MemReq.access_kind mr = kind) &&
+  N.eqb (SI.MemReq.size mr) (Z.to_N (width_bytes_Z (lrsc_env_width e))) &&
+  N.eqb (SI.MemReq.num_tag mr) 0.
+
+Definition lrsc_read_kind (e : LrScEffectEnvelope) : ST.access_kind_typ :=
+  ST.AK_Read (lrsc_env_read_kind e, lrsc_env_access e).
+
+Definition lrsc_write_kind (e : LrScEffectEnvelope) : ST.access_kind_typ :=
+  ST.AK_Write (lrsc_env_write_kind e, lrsc_env_access e).
+
+(* The supplied handler owns ordinary fetch and register effects. The
+   envelope handles reservation requests with the expected address,
+   access kind, width, and tag count, including SC address announcements. *)
 Definition with_lrsc_envelope
     (fallback : effect_handler_on LrScEffectState) :
     effect_handler_on LrScEffectState :=
@@ -216,9 +214,7 @@ Definition with_lrsc_envelope
         | SI.MemRead mr => fun '(s, (ram, env)) =>
             match env with
             | Some e =>
-                if (N.eqb (SI.MemReq.size mr)
-                           (Z.to_N (width_bytes_Z (lrsc_env_width e))) &&
-                    N.eqb (SI.MemReq.num_tag mr) 0)%bool
+                if lrsc_request_matches e (lrsc_read_kind e) mr
                 then Some
                   (inl (Z_to_bv _
                           (little_endian_to_bv 8
@@ -232,15 +228,20 @@ Definition with_lrsc_envelope
         | SI.MemWrite mr value _tags => fun '(s, (ram, env)) =>
             match env with
             | Some e =>
-                if (N.eqb (SI.MemReq.size mr)
-                           (Z.to_N (width_bytes_Z (lrsc_env_width e))) &&
-                    N.eqb (SI.MemReq.num_tag mr) 0)%bool
+                if lrsc_request_matches e (lrsc_write_kind e) mr
                 then Some
                   (inl (Some true),
                    (s, (apply_ram_write ram
                           (lrsc_env_address e, lrsc_env_width e,
                            Z_to_bv 64 (bv_unsigned value)), env)))
                 else None
+            | None => None
+            end
+        | SI.MemAddressAnnounce mr => fun '((s, (ram, env)) as sr) =>
+            match env with
+            | Some e =>
+                if lrsc_request_matches e (lrsc_write_kind e) mr
+                then Some (tt, sr) else None
             | None => None
             end
         | _ => fun _ => None
@@ -268,7 +269,22 @@ Proof.
   cbn [with_registers_and_bus reject_effects]. reflexivity.
 Qed.
 
+Lemma lrsc_envelope_rejects_mismatched_address s ram e (mr : SI.MemReq.t) :
+  SI.MemReq.address mr <> lrsc_env_address e ->
+  with_lrsc_envelope (with_registers_and_bus reject_effects) _ (SI.MemRead mr)
+    (s, (ram, Some e)) = None /\
+  with_lrsc_envelope (with_registers_and_bus reject_effects) _ (SI.MemAddressAnnounce mr)
+    (s, (ram, Some e)) = None.
+Proof.
+  intro Haddr.
+  unfold with_lrsc_envelope, lrsc_request_matches.
+  cbn [with_registers_and_bus reject_effects].
+  now rewrite (bool_decide_eq_false_2 _ Haddr).
+Qed.
+
 Lemma lrsc_envelope_read_response s ram aq rl pa w (mr : SI.MemReq.t) :
+  SI.MemReq.address mr = pa ->
+  SI.MemReq.access_kind mr = ST.AK_Read (sail_lr_read_kind_value aq rl, sail_lr_access aq rl) ->
   SI.MemReq.size mr = Z.to_N (width_bytes_Z w) ->
   SI.MemReq.num_tag mr = 0%N ->
   with_lrsc_envelope (with_registers_and_bus reject_effects) _ (SI.MemRead mr)
@@ -280,12 +296,12 @@ Lemma lrsc_envelope_read_response s ram aq rl pa w (mr : SI.MemReq.t) :
           Z_to_bv _ 0),
      (s, (ram, Some (lr_envelope pa w aq rl)))).
 Proof.
-  intros Hsize Htag.
-  unfold with_lrsc_envelope, with_registers_and_bus, reject_effects, lr_envelope.
-  cbn [with_registers_and_bus reject_effects].
-  cbn [lrsc_env_width lrsc_env_address].
-  rewrite Hsize, Htag, N.eqb_refl.
-  cbn [andb]. reflexivity.
+  intros Haddr Hkind Hsize Htag.
+  unfold with_lrsc_envelope, lrsc_request_matches, lrsc_read_kind.
+  cbn [with_registers_and_bus reject_effects lr_envelope lrsc_env_width
+    lrsc_env_address lrsc_env_read_kind lrsc_env_access].
+  rewrite Haddr, Hkind, Hsize, Htag, N.eqb_refl.
+  rewrite !bool_decide_eq_true_2 by reflexivity. reflexivity.
 Qed.
 
 Lemma lrsc_envelope_write_response s ram aq rl pa w
@@ -304,11 +320,10 @@ Lemma lrsc_envelope_write_response s ram aq rl pa w
             (pa, w, Z_to_bv 64 (bv_unsigned value)),
           Some (sc_envelope pa w aq rl)))).
 Proof.
-  unfold with_lrsc_envelope, with_registers_and_bus, reject_effects,
-    sc_envelope.
-  cbn [SI.MemReq.size SI.MemReq.num_tag lrsc_env_width lrsc_env_address].
-  rewrite N.eqb_refl.
-  cbn [andb]. reflexivity.
+  unfold with_lrsc_envelope, lrsc_request_matches, lrsc_write_kind.
+  cbn [with_registers_and_bus reject_effects sc_envelope lrsc_env_width
+    lrsc_env_address lrsc_env_write_kind lrsc_env_access].
+  rewrite N.eqb_refl, !bool_decide_eq_true_2 by reflexivity. reflexivity.
 Qed.
 
 (* ------------------------------------------------------------------ *)
@@ -334,8 +349,14 @@ Proof.
     econstructor;
     [ cbn [with_lrsc_envelope with_registers_and_bus
              reject_effects Mem_request_size Mem_request_num_tag
-             lrsc_env_width lr_envelope];
+             lrsc_env_width lr_envelope lrsc_request_matches lrsc_read_kind
+             lrsc_env_address lrsc_env_read_kind lrsc_env_access];
+      unfold lrsc_request_matches, lrsc_read_kind, lr_mem_read_request, lr_envelope;
+      cbn [SI.MemReq.address SI.MemReq.access_kind Mem_request_address
+           Mem_request_access_kind lrsc_env_address lrsc_env_read_kind lrsc_env_access
+           lrsc_env_width];
       try rewrite !autocast_refl, !cast_N_refl;
+      rewrite ?bool_decide_eq_true_2 by reflexivity;
       cbn [N.eqb andb]; unfold sail_lr_payload;
       reflexivity
     | cbn beta iota zeta; constructor ].
@@ -361,8 +382,14 @@ Proof.
     econstructor;
     [ cbn [with_lrsc_envelope with_registers_and_bus
              reject_effects Mem_request_size Mem_request_num_tag
-             lrsc_env_width sc_envelope];
+             lrsc_env_width sc_envelope lrsc_request_matches lrsc_write_kind
+             lrsc_env_address lrsc_env_write_kind lrsc_env_access];
+      unfold lrsc_request_matches, lrsc_write_kind, sc_mem_write_request, sc_envelope;
+      cbn [SI.MemReq.address SI.MemReq.access_kind Mem_request_address
+           Mem_request_access_kind lrsc_env_address lrsc_env_write_kind lrsc_env_access
+           lrsc_env_width];
       try rewrite !autocast_refl, !cast_N_refl;
+      rewrite ?bool_decide_eq_true_2 by reflexivity;
       cbn [N.eqb andb]; reflexivity
     | cbn beta iota zeta; constructor ].
 Qed.
@@ -506,21 +533,12 @@ Proof. destruct b; reflexivity. Qed.
 (* Reservation-set relation                                           *)
 (* ------------------------------------------------------------------ *)
 
-(* The observable request made by the generated Sail [match_reservation]
-   call on a physical address. *)
-Definition sail_reservation_match (pa : paddr) : bool :=
-  Sail.match_reservation (Sail.bits_of_physaddr (ST.Physaddr pa)).
-
 (* [sail_match] stands for the observable [Sail.match_reservation] result.
    The relation says it agrees pointwise with the VM's reservation-set
    granularity check. *)
 Definition R_reservation (cfg : PlatformConfig) (rsrv : option paddr)
     (sail_match : paddr -> bool) : Prop :=
   forall pa, sail_match pa = reservation_matches cfg rsrv pa.
-
-(* The concrete instance for the opaque Sail extern. *)
-Definition R_sail_reservation (cfg : PlatformConfig) (rsrv : option paddr) : Prop :=
-  R_reservation cfg rsrv sail_reservation_match.
 
 Lemma reservation_matches_none cfg pa :
   reservation_matches cfg None pa = false.
@@ -575,16 +593,169 @@ Lemma R_reservation_match_iff cfg rsrv sail_match pa
   sail_match pa = true <-> reservation_matches cfg rsrv pa = true.
 Proof. rewrite H. reflexivity. Qed.
 
-(* The actual opaque Sail [match_reservation] therefore decides SC success
-   exactly as the VM's [reservation_matches]. *)
-Theorem sail_match_reservation_iff_vm cfg rsrv pa
-    (H : R_sail_reservation cfg rsrv) :
-  Sail.match_reservation (Sail.bits_of_physaddr (ST.Physaddr pa)) = true <->
-  reservation_matches cfg rsrv pa = true.
+Definition sail_reservation_addr_reg : ST.register :=
+  ST.R_option_bitvector_64 ST.rocq_reservation_addr.
+
+Definition R_sail_reservation (rsrv : option paddr) (s : ST.regstate) : Prop :=
+  ST.register_lookup sail_reservation_addr_reg s = rsrv.
+
+Local Lemma reservation_shift_unsigned (p : paddr) :
+  bv_unsigned (@shiftr 64 p 3) = Z.shiftr (bv_unsigned p) 3.
 Proof.
-  unfold R_sail_reservation, R_reservation, sail_reservation_match in *.
-  rewrite H. reflexivity.
+  change (bv_unsigned (bv_shiftr p (Z_to_bv 64 3)) = Z.shiftr (bv_unsigned p) 3).
+  rewrite bv_shiftr_unsigned. reflexivity.
 Qed.
+
+Local Lemma reservation_mask_same_iff (a b : Z) :
+  Z.land a (Z.lnot (Z.ones 3)) = Z.land b (Z.lnot (Z.ones 3)) <->
+  Z.shiftr a 3 = Z.shiftr b 3.
+Proof.
+  rewrite <- !Z.ldiff_land, !Z.ldiff_ones_r by lia.
+  rewrite !Z.shiftl_mul_pow2 by lia.
+  change (Z.shiftr a 3 * 8 = Z.shiftr b 3 * 8 <-> Z.shiftr a 3 = Z.shiftr b 3).
+  split; intro H; lia.
+Qed.
+
+Lemma sail_reservation_match_result cfg rsrv pa :
+  cfg_rsrv_exp cfg = 3%N ->
+  (match rsrv with
+   | None => false
+   | Some old => @eq_vec 64 (@shiftr 64 pa 3) (shiftr old 3)
+   end) = reservation_matches cfg rsrv pa.
+Proof.
+  intro Hexp. destruct rsrv as [old|]; [|reflexivity].
+  unfold reservation_matches. rewrite Hexp.
+  destruct (@eq_vec 64 (@shiftr 64 pa 3) (shiftr old 3)) eqn:Hmatch.
+  - symmetry. apply bool_decide_true.
+    apply reservation_mask_same_iff. symmetry.
+    apply eq_vec_true_iff in Hmatch.
+    rewrite <- !reservation_shift_unsigned. now rewrite Hmatch.
+  - symmetry. apply bool_decide_false. intro Hmask.
+    apply reservation_mask_same_iff in Hmask.
+    assert (Hword : @shiftr 64 pa 3 = shiftr old 3).
+    { apply bv_eq. rewrite !reservation_shift_unsigned. symmetry; exact Hmask. }
+    apply eq_vec_false_iff in Hmatch. exact (Hmatch Hword).
+Qed.
+
+Theorem sail_match_reservation_runs cfg rsrv (s : ST.regstate) pa :
+  cfg_rsrv_exp cfg = 3%N ->
+  R_sail_reservation rsrv s ->
+  exists tr, sail_run (with_registers reject_effects)
+    (Sail.match_reservation pa) s (reservation_matches cfg rsrv pa) s tr.
+Proof.
+  intros Hexp Hrel.
+  unfold Sail.match_reservation.
+  eexists. eapply SailRunNext with (v := rsrv) (s1 := s).
+  - change (Some (ST.register_lookup sail_reservation_addr_reg s, s) =
+      Some (rsrv, s)).
+    now rewrite Hrel.
+  - cbn [Sail.plat_reservation_require_exact_addr_match Sail.plat_reservation_set_size_exp].
+    rewrite <- (sail_reservation_match_result cfg rsrv pa Hexp). constructor.
+Qed.
+
+Theorem sail_load_reservation_runs s pa len :
+  @eq_vec 64 (@shiftr 64 pa 3) (@shiftr 64 (@add_vec_int 64 pa (len - 1)) 3) = true ->
+  exists s' tr,
+    sail_run (with_registers reject_effects) (Sail.load_reservation pa len) s tt s' tr /\
+    R_sail_reservation (Some pa) s'.
+Proof.
+  intro Hrange. unfold Sail.load_reservation.
+  cbv beta zeta delta [Sail.plat_reservation_set_size_exp].
+  rewrite Hrange.
+  exists (ST.register_set sail_reservation_addr_reg (Some pa) s).
+  eexists. split.
+  - cbn. econstructor; [reflexivity | constructor].
+  - apply register_lookup_set_same.
+Qed.
+
+Theorem sail_cancel_reservation_runs s :
+  exists s' tr,
+    sail_run (with_registers reject_effects) (Sail.cancel_reservation tt) s tt s' tr /\
+    R_sail_reservation None s'.
+Proof.
+  exists (ST.register_set sail_reservation_addr_reg None s).
+  eexists. split.
+  - unfold Sail.cancel_reservation. econstructor; [reflexivity | constructor].
+  - apply register_lookup_set_same.
+Qed.
+
+(* Aligned LR.W and LR.D fit within the configured reservation granule,
+   including a W4 load in the upper half of the granule. *)
+Lemma aligned_lr_fits_reservation_granule pa aw :
+  paddr_valid pa = true ->
+  is_aligned pa (atomic_width_to_access aw) = true ->
+  let width := width_bytes_Z (atomic_width_to_access aw) in
+  @eq_vec 64 (@shiftr 64 pa 3) (@shiftr 64 (@add_vec_int 64 pa (width - 1)) 3) = true.
+Proof.
+  intros Hpa Hmod width.
+  unfold paddr_valid in Hpa. unfold is_aligned in Hmod.
+  apply bool_decide_eq_true in Hpa, Hmod.
+  pose proof (bv_unsigned_in_range 64 pa) as Hunsigned.
+  change (bv_unsigned pa < 72057594037927936) in Hpa.
+  assert (Hw : width = 4 \/ width = 8) by (destruct aw; simpl; auto).
+  apply eq_vec_true_iff, bv_eq.
+  rewrite !reservation_shift_unsigned, !Z.shiftr_div_pow2 by lia.
+  change (bv_unsigned pa / 8 =
+    bv_unsigned (bv_add pa (Z_to_bv 64 (width - 1))) / 8).
+  rewrite bv_add_unsigned, Z_to_bv_small;
+    try (change (0 <= width - 1 < 18446744073709551616); lia).
+  rewrite bv_wrap_small;
+    try (change (0 <= bv_unsigned pa + (width - 1) < 18446744073709551616);
+         lia).
+  pose proof (Z.div_mod (bv_unsigned pa) 8 ltac:(lia)) as Heq.
+  pose proof (Z.mod_pos_bound (bv_unsigned pa) 8 ltac:(lia)) as Hbound.
+  apply (Z.div_unique _ _ _ (bv_unsigned pa mod 8 + (width - 1))); [|lia].
+  left. destruct aw.
+  - change (bv_unsigned pa mod 4 = 0) in Hmod.
+    apply Z.mod_divide in Hmod; [|lia].
+    destruct Hmod as [k Hk].
+    change width with 4. lia.
+  - change (bv_unsigned pa mod 8 = 0) in Hmod.
+    change width with 8. lia.
+Qed.
+
+Lemma sail_valid_reservation_runs s rsrv :
+  R_sail_reservation rsrv s ->
+  exists tr, sail_run (with_registers reject_effects) (Sail.valid_reservation tt)
+    s (match rsrv with Some _ => true | None => false end) s tr.
+Proof.
+  intro Hrel. unfold Sail.valid_reservation.
+  eexists. eapply SailRunNext with (v := rsrv) (s1 := s).
+  - change (Some (ST.register_lookup sail_reservation_addr_reg s, s) =
+      Some (rsrv, s)).
+    now rewrite Hrel.
+  - constructor.
+Qed.
+
+(* Verify state is threaded by actual generated reservation operations.
+   The LR write affects the later SC query, and cancellation clears it. *)
+Theorem sail_reservation_round_runs cfg s pa probe width :
+  cfg_rsrv_exp cfg = 3%N ->
+  @eq_vec 64 (@shiftr 64 pa 3) (@shiftr 64 (@add_vec_int 64 pa (width - 1)) 3) = true ->
+  exists s' tr,
+    sail_run (with_registers reject_effects)
+      (ST.Defs.bind (Sail.load_reservation pa width) (fun _ =>
+       ST.Defs.bind (Sail.match_reservation probe) (fun matched =>
+       ST.Defs.bind (Sail.cancel_reservation tt) (fun _ =>
+       ST.returnM matched))))
+      s (reservation_matches cfg (Some pa) probe) s' tr /\
+    R_sail_reservation None s'.
+Proof.
+  intros Hexp Hw.
+  destruct (sail_load_reservation_runs s pa width Hw)
+    as (s_lr & t_lr & Hlr & Hinstalled).
+  destruct (sail_match_reservation_runs cfg (Some pa) s_lr probe Hexp Hinstalled)
+    as (t_match & Hmatch).
+  destruct (sail_cancel_reservation_runs s_lr) as (s_sc & t_sc & Hcancel & Hempty).
+  exists s_sc. eexists. split; [|exact Hempty].
+  eapply sail_run_bind; [exact Hlr |].
+  eapply sail_run_bind; [exact Hmatch |].
+  eapply sail_run_bind; [exact Hcancel | constructor].
+Qed.
+
+Lemma sail_initial_reservation_none :
+  R_sail_reservation None ST.init_regstate.
+Proof. reflexivity. Qed.
 
 (* VM-side reservation updates: LR installs the matched physical address,
    SC clears it. *)
@@ -669,9 +840,32 @@ Lemma bind_returnM_lrsc {A B} (a : A) (k : A -> ST.M B) :
   ST.Defs.bind (ST.returnM a) k = k a.
 Proof. reflexivity. Qed.
 
-(* The generated LR body, once the memory read has returned [Ok data], only
-   writes [sign_extend' 64 data] to [rd].  This is the exact register effect
-   paired with [Step_LR] below. *)
+(* The memory subrun may install a new reservation. The generated
+   execution body then writes the signed result without undoing it. *)
+Lemma sail_execute_LOADRES_from_mem {S : Type} (handle : effect_handler_on S)
+    s s_mem s' aq rl rs1 width rd (data : mword (8 * width)) tm tw :
+  Z.leb width Sail.xlen_bytes = true ->
+  sail_run handle
+    (Sail.vmem_read (ST.Regidx rs1) (Sail.zeros' 64) width
+      (ST.LoadReserved (aq, rl, ST.Data)) aq (andb aq rl) true)
+    s (Values.Ok data) s_mem tm ->
+  sail_run handle (Sail.wX_bits (ST.Regidx rd) (@Sail.sign_extend' (8 * width) 64 data))
+    s_mem tt s' tw ->
+  exists tr,
+    sail_run handle
+      (Sail.execute_LOADRES aq rl (ST.Regidx rs1) width (ST.Regidx rd))
+      s Sail.RETIRE_SUCCESS s' tr.
+Proof.
+  intros Hleb Hmem Hw. unfold Sail.execute_LOADRES.
+  rewrite Hleb.
+  cbn [ST.Defs.assert_exp' ST.Defs.bind ST.Interface.iMon_bind
+    ST.returnM ST.Defs.returnm].
+  exists (tm ++ (tw ++ []))%list.
+  eapply sail_run_bind; [exact Hmem |].
+  cbn beta iota zeta. unfold ST.Defs.bind0.
+  eapply sail_run_bind; [exact Hw | constructor].
+Qed.
+
 Lemma sail_execute_LOADRES_ok s aq rl rs1 width rd
     (data : mword (8 * width))
     (Hleb : Z.leb width Sail.xlen_bytes = true)
@@ -685,27 +879,15 @@ Lemma sail_execute_LOADRES_ok s aq rl rs1 width rd
       s Sail.RETIRE_SUCCESS
       (sail_xwrite s rd (@Sail.sign_extend' (8 * width) 64 data)) tr.
 Proof.
-  unfold Sail.execute_LOADRES.
-  rewrite Hleb.
-  cbn [ST.Defs.assert_exp' ST.Defs.bind ST.Interface.iMon_bind
-       ST.returnM ST.Defs.returnm].
-  rewrite Hmem.
-  rewrite bind_returnM_lrsc.
-  cbn beta iota zeta.
   destruct (sail_wX_bits_runs reject_effects s rd
-    (@Sail.sign_extend' (8 * width) 64 data)) as [tr Hw].
-  exists (@app _ tr nil).
-  unfold ST.Defs.bind0.
-  eapply sail_run_bind; [exact Hw |].
-  cbn beta iota zeta. constructor.
+    (@Sail.sign_extend' (8 * width) 64 data)) as [tw Hw].
+  eapply (sail_execute_LOADRES_from_mem (with_registers reject_effects)
+    s s _ aq rl rs1 width rd data [] tw Hleb); [|exact Hw].
+  rewrite Hmem. constructor.
 Qed.
 
-(* The generated SC body writes [sail_sc_result_value b] to [rd] and then
-   calls the opaque [cancel_reservation] extern.  As with the AMO effect
-   adapter, the RAM/write half is proved above; the register result value is
-   recorded by [sail_sc_result_value], and the reservation-clearing effect is
-   related by [R_reservation_after_sc] and [sc_clears_reservation].  The
-   opaque cancellation call itself is deliberately not unfolded. *)
+(* The generated SC body writes [sail_sc_result_value b] to [rd]
+   and clears the reservation after a non-faulting memory result. *)
 
 (* ------------------------------------------------------------------ *)
 (* Exact handwritten step wrappers                                    *)
@@ -782,7 +964,9 @@ Lemma step_sc_fail_exact h txns1 txns2 len raw tlb1 ic1 aw aq rl rd rs1 rs2
       (effective_priv (hart_csr h) (hart_priv h) AccStore)
       pa (atomic_width_to_access aw) AccStore = true)
     (Hpma : pma_check_access cfg pa (atomic_width_to_access aw) AccStore
-      true false = Some attrs) :
+      true false = Some attrs)
+    (Hmatch : cfg_allow_spurious_sc_failure cfg = true \/
+      reservation_matches cfg (hart_reservation h) pa = false) :
   hart_step cfg irqs mtime h
     (HBus (txns1 ++ txns2))
     (retire_to
@@ -793,3 +977,21 @@ Lemma step_sc_fail_exact h txns1 txns2 len raw tlb1 ic1 aw aq rl rd rs1 rs2
 Proof. eapply Step_SC_Fail; eassumption. Qed.
 
 End ExactSteps.
+
+(** The generated pure extern has one global Coq denotation
+    [paddr -> bool]. It cannot represent the reservation changing from empty
+    at boot to the LR address after a successful load-reserved. *)
+Lemma one_matcher_cannot_model_empty_and_lr cfg pa
+    (matcher : paddr -> bool) :
+  R_reservation cfg None matcher ->
+  R_reservation cfg (Some pa) matcher ->
+  False.
+Proof.
+  intros Hempty Hlr.
+  specialize (Hempty pa).
+  specialize (Hlr pa).
+  rewrite reservation_matches_none in Hempty.
+  rewrite reservation_matches_self in Hlr.
+  rewrite Hempty in Hlr.
+  discriminate.
+Qed.

@@ -152,10 +152,11 @@ Definition get_mip (cs : CsrState) (irqs : IrqLines) (mtime : word64) : word64 :
   let m3 := bv_set_bit m2 11 (irq_meip irqs) in
   let seip := bv_bit m0 9 || irq_seip irqs in
   let m4 := bv_set_bit m3 9 seip in
+  let m5 := if irq_ssip irqs then bv_set_bit m4 1 true else m4 in
   if sstc_enabled cs then
     let stip := bool_decide (bv_unsigned (csr_stimecmp cs) <= bv_unsigned mtime) in
-    bv_set_bit m4 5 stip
-  else m4.
+    bv_set_bit m5 5 stip
+  else m5.
 
 Definition get_sie (cs : CsrState) : word64 :=
   bv_and (csr_mie cs) (csr_mideleg cs).
@@ -177,6 +178,27 @@ Definition legalize_xtvec (old_v new_v : word64) : word64 :=
 Definition legalize_satp (old_v new_v : word64) : word64 :=
   let mode := bv_unsigned (bv_extract 60 4 new_v) in
   if bool_decide (mode = 0 \/ mode = 8) then new_v else old_v.
+
+(** Cause legalization for the configured RV64 S64 machine. Sail accepts
+    every S exception/interrupt cause whose code is <= 31 before applying the
+    common checks. For other causes this platform supports the standard
+    exceptions 0 to 9, 11 to 13, and 15, and interrupts 1, 3, 5, 7, 9, 11. The
+    generated Sail profile disables H, Sscofpmf, Ssdbltrp, Zicfilp, and
+    Zicfiss and uses Privileged ISA 1.12. Reserved and unsupported causes,
+    including hardware error (19), are therefore ignored. *)
+Definition legalize_cause_rva20s64 (old_v new_v : word64) (is_scause : bool) : word64 :=
+  let cause := bv_unsigned (bv_extract 0 63 new_v) in
+  let code := bv_unsigned (bv_extract 0 6 new_v) in
+  let high := bv_unsigned (bv_extract 6 57 new_v) in
+  let supported :=
+    if bv_bit new_v 63 then
+      bool_decide (code = 1 \/ code = 3 \/ code = 5 \/ code = 7 \/ code = 9 \/ code = 11)
+    else
+      bool_decide ((0 <= code <= 9) \/ code = 11 \/ (12 <= code <= 13) \/
+        code = 15)
+  in
+  if is_scause && (cause <=? 31) then new_v
+  else if (high =? 0) && supported then new_v else old_v.
 
 Definition legalize_epc (v : word64) : word64 :=
   (* IALIGN = 16 (RVC enabled): bit 0 is hardwired 0 *)
@@ -422,7 +444,8 @@ Definition csr_write
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
                   (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) (csr_mcause cs) (csr_mtval cs)
                   (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
-                  (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) v (csr_stval cs)
+                  (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs)
+                  (legalize_cause_rva20s64 (csr_scause cs) v true) (csr_stval cs)
                   (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_stimecmp cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x143 =>
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
@@ -529,7 +552,8 @@ Definition csr_write
                   (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_stimecmp cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
     | 0x342 =>
         Some (upd (csr_mstatus cs) (csr_medeleg cs) (csr_mideleg cs) (csr_mie cs) (csr_mip_sw cs)
-                  (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs) v (csr_mtval cs)
+                  (csr_mtvec cs) (csr_mscratch cs) (csr_mepc cs)
+                  (legalize_cause_rva20s64 (csr_mcause cs) v false) (csr_mtval cs)
                   (csr_mcounteren cs) (csr_mcountinhibit cs) (csr_menvcfg cs)
                   (csr_stvec cs) (csr_sscratch cs) (csr_sepc cs) (csr_scause cs) (csr_stval cs)
                   (csr_satp cs) (csr_scounteren cs) (csr_senvcfg cs) (csr_stimecmp cs) (csr_fcsr cs) (csr_mcycle cs) (csr_minstret cs) (csr_pmp cs))
@@ -587,6 +611,25 @@ Definition csr_write
           Some cs
         else None
     end.
+
+(** While STCE is set, the pre-instruction timer sample is the stored
+    STIP value in Sail. A write that disables STCE exposes that last sample
+    as the software-writable STIP bit at the next boundary. *)
+Definition csr_latch_stip_on_stce_disable (addr : csr_addr) (mtime : word64)
+    (before after : CsrState) : CsrState :=
+  if Z.eqb (bv_unsigned addr) 0x30A && sstc_enabled before &&
+     negb (sstc_enabled after) then
+    let stip := bool_decide (bv_unsigned (csr_stimecmp before) <= bv_unsigned mtime) in
+    let pending := bv_set_bit (csr_mip_sw after) 5 stip in
+    mkCsrState
+      (csr_misa after) (csr_mstatus after) (csr_medeleg after) (csr_mideleg after)
+      (csr_mie after) pending (csr_mtvec after) (csr_mscratch after) (csr_mepc after)
+      (csr_mcause after) (csr_mtval after) (csr_mcounteren after)
+      (csr_mcountinhibit after) (csr_menvcfg after) (csr_stvec after)
+      (csr_sscratch after) (csr_sepc after) (csr_scause after) (csr_stval after)
+      (csr_satp after) (csr_scounteren after) (csr_senvcfg after) (csr_stimecmp after)
+      (csr_fcsr after) (csr_mcycle after) (csr_minstret after) (csr_pmp after)
+  else after.
 
 (** ** Asynchronous Interrupt Arbitration (RISC-V Standard Priority Order)
 

@@ -137,8 +137,8 @@ Proof.
     exact Hbit.
 Qed.
 
-(** The relation applies to the actual Sail entry selected at the hash of
-    the lookup VPN. The global bits can differ when a nonleaf propagated G. *)
+(** The stage, ASID and VPN tag of a candidate lookup entry. The full
+    cached entry relation also connects the effective global bit. *)
 Record R_sv39_tlb_entry (e : TlbEntry) (sent : ST.TLB_Entry) : Prop := {
   sv39_tlb_stage : ST.TLB_Entry_stage sent = ST.S_Stage;
   sv39_tlb_asid : ST.TLB_Entry_asid sent = tlb_asid e;
@@ -154,7 +154,7 @@ Qed.
 
 Theorem sail_sv39_tlb_match_agrees e sent asid vmid va :
   R_sv39_tlb_entry e sent ->
-  (ST.TLB_Entry_global sent = pte_G (tlb_pte e) \/ tlb_asid e = asid) ->
+  (ST.TLB_Entry_global sent = tlb_global e \/ tlb_asid e = asid) ->
   Sail.match_TLB_Entry sent asid vmid (@Sail.sign_extend' 27 47 (va_vpn va)) ST.S_Stage =
   tlb_entry_matches_va e asid va.
 Proof.
@@ -165,7 +165,7 @@ Proof.
   change (((ST.TLB_Entry_global sent || @eq_vec 16 (tlb_asid e) asid) &&
     (@eq_vec 47 (sv39_tlb_vpn_tag (tlb_level e) (tlb_vpn e))
       (sv39_tlb_vpn_tag (tlb_level e) (va_vpn va)) && true))%bool =
-    ((pte_G (tlb_pte e) || bool_decide (tlb_asid e = asid)) &&
+    ((tlb_global e || bool_decide (tlb_asid e = asid)) &&
       match tlb_level e with
       | Lvl4K => bool_decide (tlb_vpn e = va_vpn va)
       | Lvl2M => bool_decide (bv_extract 9 18 (tlb_vpn e) = bv_extract 9 18 (va_vpn va))
@@ -193,7 +193,7 @@ Qed.
 
 Theorem sail_sv39_tlb_lookup_agrees base size s ram e sent asid vmid va slot_vpn :
   R_sv39_tlb_entry e sent ->
-  (ST.TLB_Entry_global sent = pte_G (tlb_pte e) \/ tlb_asid e = asid) ->
+  (ST.TLB_Entry_global sent = tlb_global e \/ tlb_asid e = asid) ->
   vec_access_dec (ST.register_lookup (ST.R_vector_64_option_TLB_Entry ST.tlb) s)
     (Sail.tlb_hash 39 slot_vpn ST.S_Stage) = Some sent ->
   Sail.tlb_hash 39 slot_vpn ST.S_Stage = Sail.tlb_hash 39 (va_vpn va) ST.S_Stage ->
@@ -235,7 +235,8 @@ Record R_sv39_tlb_hit_entry (e : TlbEntry) (sent : ST.TLB_Entry) : Prop := {
   sv39_tlb_hit_pte : ST.TLB_Entry_pte sent = tlb_pte e;
   sv39_tlb_hit_ppn : ST.TLB_Entry_ppn sent =
     ST.TLB_Entry_ppn (sv39_tlb_entry_template (tlb_level e) (tlb_pte e));
-  sv39_tlb_hit_pbmt : ST.TLB_Entry_pbmt sent = ST.PBMT_PMA
+  sv39_tlb_hit_pbmt : ST.TLB_Entry_pbmt sent = ST.PBMT_PMA;
+  sv39_tlb_hit_global : ST.TLB_Entry_global sent = tlb_global e
 }.
 
 Theorem sail_sv39_tlb_hit_paddr_agrees e sent va :
@@ -243,7 +244,7 @@ Theorem sail_sv39_tlb_hit_paddr_agrees e sent va :
   sail_final_paddr (Sail.tlb_get_ppn 39 sent (va_vpn va)) va =
   pte_compose_paddr (tlb_level e) (tlb_pte e) va.
 Proof.
-  intros [[_ _ Hmask _] _ Hppn _].
+  intros [[_ _ Hmask _] _ Hppn _ _].
   assert (Htemplate_mask : ST.TLB_Entry_levelMask
     (sv39_tlb_entry_template (tlb_level e) (tlb_pte e)) = sv39_tlb_vpn_mask 47 (tlb_level e)).
   { destruct (tlb_level e); reflexivity. }
@@ -253,7 +254,7 @@ Proof.
 Qed.
 
 Lemma sail_sv39_filled_lookup_entry asid vmid vpn ppn pte pte_addr pbmt lvl global :
-  R_sv39_tlb_entry (mkTlbEntry asid vpn lvl pte)
+  R_sv39_tlb_entry (BuildTlbEntry asid vpn lvl pte global)
     (sail_sv39_tlb_fill_entry asid vmid vpn ppn pte pte_addr pbmt
       (Z.of_nat (sv39_level_nat lvl)) global).
 Proof.
@@ -271,7 +272,7 @@ Lemma sail_sv39_filled_hit_entry asid vmid vpn ppn pte pte_addr lvl global :
   ST.TLB_Entry_ppn (sail_sv39_tlb_fill_entry asid vmid vpn ppn pte pte_addr ST.PBMT_PMA
     (Z.of_nat (sv39_level_nat lvl)) global) =
   ST.TLB_Entry_ppn (sv39_tlb_entry_template lvl pte) ->
-  R_sv39_tlb_hit_entry (mkTlbEntry asid vpn lvl pte)
+  R_sv39_tlb_hit_entry (BuildTlbEntry asid vpn lvl pte global)
     (sail_sv39_tlb_fill_entry asid vmid vpn ppn pte pte_addr ST.PBMT_PMA
       (Z.of_nat (sv39_level_nat lvl)) global).
 Proof.
@@ -280,6 +281,7 @@ Proof.
   - change (bv_zero_extend 64 pte = pte). apply bv_zero_extend_idemp.
   - exact Hppn.
   - reflexivity.
+  - reflexivity.
 Qed.
 
 (** The selected entry is the installed one when lookup and fill use
@@ -287,7 +289,7 @@ Qed.
 Theorem sail_sv39_tlb_lookup_after_fill base size s ram asid vmid fill_vpn ppn pte
     pte_addr pbmt lvl global va :
   Sail.tlb_hash 39 fill_vpn ST.S_Stage = Sail.tlb_hash 39 (va_vpn va) ST.S_Stage ->
-  tlb_entry_matches_va (mkTlbEntry asid fill_vpn lvl pte) asid va = true ->
+  tlb_entry_matches_va (BuildTlbEntry asid fill_vpn lvl pte global) asid va = true ->
   let level := Z.of_nat (sv39_level_nat lvl) in
   let filled := sail_sv39_tlb_fill_regs s asid vmid fill_vpn ppn pte pte_addr pbmt level global in
   let ent := sail_sv39_tlb_fill_entry asid vmid fill_vpn ppn pte pte_addr pbmt level global in
@@ -298,7 +300,7 @@ Theorem sail_sv39_tlb_lookup_after_fill base size s ram asid vmid fill_vpn ppn p
 Proof.
   intros Hhash Hmatch level filled ent.
   eapply sail_sv39_tlb_lookup_agrees with
-    (e := mkTlbEntry asid fill_vpn lvl pte) (slot_vpn := fill_vpn).
+    (e := BuildTlbEntry asid fill_vpn lvl pte global) (slot_vpn := fill_vpn).
   - apply sail_sv39_filled_lookup_entry.
   - right. reflexivity.
   - unfold filled. rewrite sail_sv39_tlb_fill_slots by apply sv39_tlb_hash_bounds.
@@ -309,7 +311,7 @@ Proof.
 Qed.
 
 Lemma sail_sv39_filled_walk_hit_entry asid vmid va pte pte_addr lvl global :
-  R_sv39_tlb_hit_entry (mkTlbEntry asid (va_vpn va) lvl pte)
+  R_sv39_tlb_hit_entry (BuildTlbEntry asid (va_vpn va) lvl pte global)
     (sail_sv39_tlb_fill_entry asid vmid (va_vpn va)
       (sail_sv39_leaf_ppn (sv39_level_nat lvl) va pte) pte pte_addr ST.PBMT_PMA
       (Z.of_nat (sv39_level_nat lvl)) global).

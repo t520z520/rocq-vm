@@ -20,7 +20,7 @@ Qed.
 
 Theorem sail_sv39_tlb_misses_agrees s e sent asid vmid va :
   R_sv39_tlb_entry e sent ->
-  (ST.TLB_Entry_global sent = pte_G (tlb_pte e) \/ tlb_asid e = asid) ->
+  (ST.TLB_Entry_global sent = tlb_global e \/ tlb_asid e = asid) ->
   vec_access_dec (ST.register_lookup (ST.R_vector_64_option_TLB_Entry ST.tlb) s)
     (Sail.tlb_hash 39 (va_vpn va) ST.S_Stage) = Some sent ->
   tlb_entry_matches_va e asid va = false ->
@@ -35,7 +35,7 @@ Corollary sail_sv39_tlb_misses_from_no_match s (tlb : TlbState) e sent asid vmid
   (forall entry, entry ∈ tlb -> tlb_entry_matches_va entry asid va = false) ->
   e ∈ tlb ->
   R_sv39_tlb_entry e sent ->
-  (ST.TLB_Entry_global sent = pte_G (tlb_pte e) \/ tlb_asid e = asid) ->
+  (ST.TLB_Entry_global sent = tlb_global e \/ tlb_asid e = asid) ->
   vec_access_dec (ST.register_lookup (ST.R_vector_64_option_TLB_Entry ST.tlb) s)
     (Sail.tlb_hash 39 (va_vpn va) ST.S_Stage) = Some sent ->
   s_stage_tlb_misses s asid vmid (va_vpn va).
@@ -64,14 +64,9 @@ Qed.
 Theorem sail_sv39_related_tlb_misses_from_no_match s (tlb : TlbState) asid vmid va :
   R_sv39_tlb tlb s ->
   (forall e, e ∈ tlb -> tlb_entry_matches_va e asid va = false) ->
-  (forall e sent,
-    vec_access_dec (ST.register_lookup (ST.R_vector_64_option_TLB_Entry ST.tlb) s)
-      (Sail.tlb_hash 39 (va_vpn va) ST.S_Stage) = Some sent ->
-    e ∈ tlb -> R_sv39_tlb_hit_entry e sent ->
-    ST.TLB_Entry_global sent = pte_G (tlb_pte e) \/ tlb_asid e = asid) ->
   s_stage_tlb_misses s asid vmid (va_vpn va).
 Proof.
-  intros Hrel Hnone Hglobal.
+  intros Hrel Hnone.
   destruct (vec_access_dec (ST.register_lookup (ST.R_vector_64_option_TLB_Entry ST.tlb) s)
     (Sail.tlb_hash 39 (va_vpn va) ST.S_Stage)) as [sent |] eqn:Hslot.
   - destruct (ST.TLB_Entry_stage sent) eqn:Hstage.
@@ -79,7 +74,7 @@ Proof.
         as [e [Hin Hentry]].
       eapply sail_sv39_tlb_misses_from_no_match;
         [exact Hnone | exact Hin | exact (sv39_tlb_hit_lookup e sent Hentry) |
-          exact (Hglobal e sent eq_refl Hin Hentry) | exact Hslot].
+          left; exact (sv39_tlb_hit_global _ _ Hentry) | exact Hslot].
     + eapply sail_sv39_tlb_misses_occupied; [exact Hslot |].
       apply s_stage_mismatch. now rewrite Hstage.
     + eapply sail_sv39_tlb_misses_occupied; [exact Hslot |].

@@ -177,6 +177,35 @@ Definition apply_trap
     priv' pc' (hart_xregs h) (hart_fregs h) (bump_counters false cs')
     (hart_reservation h) false (hart_sbuf h) (hart_tlb h) (hart_icache h).
 
+(** Park on WFI until the instruction retires or traps. Each scheduled
+    waiting cycle increments [mcycle] under CY and preserves [minstret]. *)
+Definition tick_waiting_hart (h : HartState) : HartState :=
+  set_csr h (bump_counters false (hart_csr h)).
+
+Definition enter_wfi (cfg : PlatformConfig) (h : HartState) (len : Z) : HartState :=
+  if cfg_wfi_is_nop cfg then retire_to h (bv_add_Z (hart_pc h) len)
+  else set_wait (tick_waiting_hart h) true.
+
+Definition retire_waiting_wfi (h : HartState) : HartState :=
+  set_wait (retire_to h (bv_add_Z (hart_pc h) 4)) false.
+
+Definition wfi_tw_fault (h : HartState) : bool :=
+  let tw := bv_bit (csr_mstatus (hart_csr h)) mstatus_TW_bit in
+  match hart_priv h with
+  | PrivM => false
+  | PrivS => tw
+  | PrivU => tw || bv_bit (csr_misa (hart_csr h)) 18
+  end.
+
+Definition step_waiting_wfi (irqs : IrqLines) (mtime : word64) (h : HartState) : HartState :=
+  if bool_decide (pending_interrupts (hart_csr h) irqs mtime <> Z_to_bv 64 0)
+  then retire_waiting_wfi h
+  else if irq_exit_wfi irqs then
+    if wfi_tw_fault h then
+      apply_trap h false (exception_code ExcIllegalInstr) (Z_to_bv 64 0x10500073)
+    else retire_waiting_wfi h
+  else tick_waiting_hart h.
+
 (** Reservation set match with granularity [2 ^ cfg_rsrv_exp] bytes. *)
 Definition reservation_matches (cfg : PlatformConfig) (rsrv : option paddr) (pa : paddr) : bool :=
   match rsrv with
@@ -213,7 +242,7 @@ Definition split_access_chunks (va : vaddr) (w : AccessWidth) : list (vaddr * Ac
 
 Inductive HalfFetchRes : Type :=
 | HalfOk    (h16 : word16) (tlb' : TlbState) (ic' : ICacheState)
-| HalfFault (exc : Exception) (fault_va : vaddr).
+| HalfFault (exc : Exception) (fault_va : vaddr) (tlb' : TlbState).
 
 Definition icache_lookup_half (ic : ICacheState) (pa : paddr) : option word16 :=
   match ic !! pa, ic !! (bv_add_Z pa 1) with
@@ -226,233 +255,253 @@ Definition icache_insert_half (ic : ICacheState) (pa : paddr) (h16 : word16) : I
   let b1 := bv_extract 8 8 h16 in
   <[bv_add_Z pa 1 := b1]> (<[pa := b0]> ic).
 
-Inductive fetch_half
+Section AccessRelationsUsing.
+  Context (translate : PlatformConfig -> CsrState -> TlbState -> PrivilegeMode ->
+    AccessType -> vaddr -> list BusTxn -> TransResult -> Prop).
+
+Inductive fetch_half_using
     (cfg : PlatformConfig) (cs : CsrState) (tlb : TlbState) (ic : ICacheState)
     (priv : PrivilegeMode) (va : vaddr)
   : list BusTxn -> HalfFetchRes -> Prop :=
 | FetchHalf_TransFault txns exc :
-    translate_addr cfg cs tlb priv AccFetch va txns (TransFault exc) ->
-    fetch_half cfg cs tlb ic priv va txns (HalfFault exc va)
+    translate cfg cs tlb priv AccFetch va txns (TransFault exc) ->
+    fetch_half_using cfg cs tlb ic priv va txns (HalfFault exc va tlb)
 
 | FetchHalf_PmpPmaFault txns pa tlb' :
-    translate_addr cfg cs tlb priv AccFetch va txns (TransOk pa tlb') ->
+    translate cfg cs tlb priv AccFetch va txns (TransOk pa tlb') ->
     (pmp_check (csr_pmp cs) priv pa W2 AccFetch = false \/
      pma_check_access cfg pa W2 AccFetch false false = None) ->
-    fetch_half cfg cs tlb ic priv va txns (HalfFault ExcInstrAccessFault va)
+    fetch_half_using cfg cs tlb ic priv va txns (HalfFault ExcInstrAccessFault va tlb')
 
 | FetchHalf_ICacheHit txns pa tlb' h16 :
-    translate_addr cfg cs tlb priv AccFetch va txns (TransOk pa tlb') ->
+    translate cfg cs tlb priv AccFetch va txns (TransOk pa tlb') ->
     pmp_check (csr_pmp cs) priv pa W2 AccFetch = true ->
     pma_check_access cfg pa W2 AccFetch false false <> None ->
     icache_lookup_half ic pa = Some h16 ->
-    fetch_half cfg cs tlb ic priv va txns (HalfOk h16 tlb' ic)
+    fetch_half_using cfg cs tlb ic priv va txns (HalfOk h16 tlb' ic)
 
 | FetchHalf_BusOk txns pa tlb' rdata :
-    translate_addr cfg cs tlb priv AccFetch va txns (TransOk pa tlb') ->
+    translate cfg cs tlb priv AccFetch va txns (TransOk pa tlb') ->
     pmp_check (csr_pmp cs) priv pa W2 AccFetch = true ->
     pma_check_access cfg pa W2 AccFetch false false <> None ->
     let h16 := bv_extract 0 16 rdata in
-    fetch_half cfg cs tlb ic priv va
+    fetch_half_using cfg cs tlb ic priv va
       (txns ++ [(BusLoad pa W2 RFetch, BusOk rdata)])
       (HalfOk h16 tlb' (icache_insert_half ic pa h16))
 
 | FetchHalf_BusFault txns pa tlb' :
-    translate_addr cfg cs tlb priv AccFetch va txns (TransOk pa tlb') ->
+    translate cfg cs tlb priv AccFetch va txns (TransOk pa tlb') ->
     pmp_check (csr_pmp cs) priv pa W2 AccFetch = true ->
     pma_check_access cfg pa W2 AccFetch false false <> None ->
-    fetch_half cfg cs tlb ic priv va
+    fetch_half_using cfg cs tlb ic priv va
       (txns ++ [(BusLoad pa W2 RFetch, BusFault)])
-      (HalfFault ExcInstrAccessFault va).
+      (HalfFault ExcInstrAccessFault va tlb').
 
 Inductive FetchResult : Type :=
 | FetchOk    (len : Z) (raw : word32) (instr_opt : option Instr) (tlb' : TlbState) (ic' : ICacheState)
-| FetchFault (exc : Exception) (fault_va : vaddr).
+| FetchFault (exc : Exception) (fault_va : vaddr) (tlb' : TlbState).
 
-Inductive fetch_instr (cfg : PlatformConfig) (h : HartState)
+Inductive fetch_instr_using (cfg : PlatformConfig) (h : HartState)
   : list BusTxn -> FetchResult -> Prop :=
 | Fetch_Misaligned :
     (* IALIGN = 16 with RVC: only odd PC is misaligned *)
     bv_bit (hart_pc h) 0 = true ->
-    fetch_instr cfg h [] (FetchFault ExcInstrAddrMisaligned (hart_pc h))
+    fetch_instr_using cfg h [] (FetchFault ExcInstrAddrMisaligned (hart_pc h) (hart_tlb h))
 
-| Fetch_LoFault txns exc fva :
+| Fetch_LoFault txns exc fva tlb' :
     bv_bit (hart_pc h) 0 = false ->
-    fetch_half cfg (hart_csr h) (hart_tlb h) (hart_icache h) (hart_priv h) (hart_pc h)
-      txns (HalfFault exc fva) ->
-    fetch_instr cfg h txns (FetchFault exc fva)
+    fetch_half_using cfg (hart_csr h) (hart_tlb h) (hart_icache h) (hart_priv h) (hart_pc h)
+      txns (HalfFault exc fva tlb') ->
+    fetch_instr_using cfg h txns (FetchFault exc fva tlb')
 
 | Fetch_Compressed txns lo tlb1 ic1 :
     bv_bit (hart_pc h) 0 = false ->
-    fetch_half cfg (hart_csr h) (hart_tlb h) (hart_icache h) (hart_priv h) (hart_pc h)
+    fetch_half_using cfg (hart_csr h) (hart_tlb h) (hart_icache h) (hart_priv h) (hart_pc h)
       txns (HalfOk lo tlb1 ic1) ->
     is_compressed lo = true ->
-    fetch_instr cfg h txns (FetchOk 2 (zext32 lo) (decode16 lo) tlb1 ic1)
+    fetch_instr_using cfg h txns (FetchOk 2 (zext32 lo) (decode16 lo) tlb1 ic1)
 
-| Fetch_HiFault txns1 txns2 lo tlb1 ic1 exc fva :
+| Fetch_HiFault txns1 txns2 lo tlb1 ic1 exc fva tlb2 :
     bv_bit (hart_pc h) 0 = false ->
-    fetch_half cfg (hart_csr h) (hart_tlb h) (hart_icache h) (hart_priv h) (hart_pc h)
+    fetch_half_using cfg (hart_csr h) (hart_tlb h) (hart_icache h) (hart_priv h) (hart_pc h)
       txns1 (HalfOk lo tlb1 ic1) ->
     is_compressed lo = false ->
-    fetch_half cfg (hart_csr h) tlb1 ic1 (hart_priv h) (bv_add_Z (hart_pc h) 2)
-      txns2 (HalfFault exc fva) ->
-    fetch_instr cfg h (txns1 ++ txns2) (FetchFault exc fva)
+    fetch_half_using cfg (hart_csr h) tlb1 ic1 (hart_priv h) (bv_add_Z (hart_pc h) 2)
+      txns2 (HalfFault exc fva tlb2) ->
+    fetch_instr_using cfg h (txns1 ++ txns2) (FetchFault exc fva tlb2)
 
 | Fetch_32Ok txns1 txns2 lo hi tlb1 ic1 tlb2 ic2 :
     bv_bit (hart_pc h) 0 = false ->
-    fetch_half cfg (hart_csr h) (hart_tlb h) (hart_icache h) (hart_priv h) (hart_pc h)
+    fetch_half_using cfg (hart_csr h) (hart_tlb h) (hart_icache h) (hart_priv h) (hart_pc h)
       txns1 (HalfOk lo tlb1 ic1) ->
     is_compressed lo = false ->
-    fetch_half cfg (hart_csr h) tlb1 ic1 (hart_priv h) (bv_add_Z (hart_pc h) 2)
+    fetch_half_using cfg (hart_csr h) tlb1 ic1 (hart_priv h) (bv_add_Z (hart_pc h) 2)
       txns2 (HalfOk hi tlb2 ic2) ->
     let w32 := bv_concat 32 hi lo in
-    fetch_instr cfg h (txns1 ++ txns2) (FetchOk 4 w32 (decode32 w32) tlb2 ic2).
+    fetch_instr_using cfg h (txns1 ++ txns2) (FetchOk 4 w32 (decode32 w32) tlb2 ic2).
 
 (** ** Scalar Load / Store Relations (Sv39 + PMP + PMA + Ztso Store Buffer) *)
 
 Inductive MemLoadRes : Type :=
 | LoadOk    (bytes : list byte) (tlb' : TlbState)
-| LoadFault (exc : Exception) (fault_va : vaddr).
+| LoadFault (exc : Exception) (fault_va : vaddr) (tlb' : TlbState).
 
-Inductive load_chunk
+Inductive load_chunk_using
     (cfg : PlatformConfig) (cs : CsrState) (priv : PrivilegeMode)
     (sbuf : list StoreBufEntry) (tlb : TlbState) (va : vaddr) (w : AccessWidth)
   : list BusTxn -> MemLoadRes -> Prop :=
 | LoadChunk_TransFault txns exc :
-    translate_addr cfg cs tlb priv AccLoad va txns (TransFault exc) ->
-    load_chunk cfg cs priv sbuf tlb va w txns (LoadFault exc va)
+    translate cfg cs tlb priv AccLoad va txns (TransFault exc) ->
+    load_chunk_using cfg cs priv sbuf tlb va w txns (LoadFault exc va tlb)
 
 | LoadChunk_PmpPmaFault txns pa tlb' :
     let eff := effective_priv cs priv AccLoad in
-    translate_addr cfg cs tlb priv AccLoad va txns (TransOk pa tlb') ->
+    translate cfg cs tlb priv AccLoad va txns (TransOk pa tlb') ->
     (pmp_check (csr_pmp cs) eff pa w AccLoad = false \/
      pma_check_access cfg pa w AccLoad false false = None) ->
-    load_chunk cfg cs priv sbuf tlb va w txns (LoadFault ExcLoadAccessFault va)
+    load_chunk_using cfg cs priv sbuf tlb va w txns (LoadFault ExcLoadAccessFault va tlb')
 
 | LoadChunk_RamOk txns pa tlb' attrs rdata :
     let eff := effective_priv cs priv AccLoad in
-    translate_addr cfg cs tlb priv AccLoad va txns (TransOk pa tlb') ->
+    translate cfg cs tlb priv AccLoad va txns (TransOk pa tlb') ->
     pmp_check (csr_pmp cs) eff pa w AccLoad = true ->
     pma_check_access cfg pa w AccLoad false false = Some attrs ->
     pma_mem_type attrs = MainMemory ->
     let raw_bs := word_to_le_bytes w rdata in
     let fwd_bs := sbuf_overlay_bytes sbuf pa raw_bs in
-    load_chunk cfg cs priv sbuf tlb va w
+    load_chunk_using cfg cs priv sbuf tlb va w
       (txns ++ [(BusLoad pa w RData, BusOk rdata)])
       (LoadOk fwd_bs tlb')
 
 | LoadChunk_IoOk txns pa tlb' attrs rdata :
     let eff := effective_priv cs priv AccLoad in
-    translate_addr cfg cs tlb priv AccLoad va txns (TransOk pa tlb') ->
+    translate cfg cs tlb priv AccLoad va txns (TransOk pa tlb') ->
     pmp_check (csr_pmp cs) eff pa w AccLoad = true ->
     pma_check_access cfg pa w AccLoad false false = Some attrs ->
     pma_mem_type attrs = IOMemory ->
     (* Ztso IO ordering: drain Store Buffer before MMIO load *)
     sbuf = [] ->
-    load_chunk cfg cs priv sbuf tlb va w
+    load_chunk_using cfg cs priv sbuf tlb va w
       (txns ++ [(BusLoad pa w RData, BusOk rdata)])
       (LoadOk (word_to_le_bytes w rdata) tlb')
 
 | LoadChunk_BusFault txns pa tlb' attrs :
     let eff := effective_priv cs priv AccLoad in
-    translate_addr cfg cs tlb priv AccLoad va txns (TransOk pa tlb') ->
+    translate cfg cs tlb priv AccLoad va txns (TransOk pa tlb') ->
     pmp_check (csr_pmp cs) eff pa w AccLoad = true ->
     pma_check_access cfg pa w AccLoad false false = Some attrs ->
     (pma_mem_type attrs = MainMemory \/ sbuf = []) ->
-    load_chunk cfg cs priv sbuf tlb va w
+    load_chunk_using cfg cs priv sbuf tlb va w
       (txns ++ [(BusLoad pa w RData, BusFault)])
-      (LoadFault ExcLoadAccessFault va).
+      (LoadFault ExcLoadAccessFault va tlb').
 
-Inductive load_chunks
+Inductive load_chunks_using
     (cfg : PlatformConfig) (cs : CsrState) (priv : PrivilegeMode)
     (sbuf : list StoreBufEntry)
   : TlbState -> list (vaddr * AccessWidth) -> list BusTxn -> MemLoadRes -> Prop :=
 | LoadChunks_Nil tlb :
-    load_chunks cfg cs priv sbuf tlb [] [] (LoadOk [] tlb)
+    load_chunks_using cfg cs priv sbuf tlb [] [] (LoadOk [] tlb)
 
-| LoadChunks_Fault tlb va w rest txns exc fva :
-    load_chunk cfg cs priv sbuf tlb va w txns (LoadFault exc fva) ->
-    load_chunks cfg cs priv sbuf tlb ((va, w) :: rest) txns (LoadFault exc fva)
+| LoadChunks_Fault tlb va w rest txns exc fva tlb' :
+    load_chunk_using cfg cs priv sbuf tlb va w txns (LoadFault exc fva tlb') ->
+    load_chunks_using cfg cs priv sbuf tlb ((va, w) :: rest) txns (LoadFault exc fva tlb')
 
 | LoadChunks_Step tlb va w rest txns1 txns2 bs1 tlb1 res2 :
-    load_chunk cfg cs priv sbuf tlb va w txns1 (LoadOk bs1 tlb1) ->
-    load_chunks cfg cs priv sbuf tlb1 rest txns2 res2 ->
+    load_chunk_using cfg cs priv sbuf tlb va w txns1 (LoadOk bs1 tlb1) ->
+    load_chunks_using cfg cs priv sbuf tlb1 rest txns2 res2 ->
     let final_res :=
       match res2 with
       | LoadOk bs2 tlb2 => LoadOk (bs1 ++ bs2) tlb2
-      | LoadFault exc fva => LoadFault exc fva
+      | LoadFault exc fva tlb2 => LoadFault exc fva tlb2
       end
     in
-    load_chunks cfg cs priv sbuf tlb ((va, w) :: rest) (txns1 ++ txns2) final_res.
+    load_chunks_using cfg cs priv sbuf tlb ((va, w) :: rest) (txns1 ++ txns2) final_res.
 
 Inductive MemStoreRes : Type :=
 | StoreOk    (sbuf' : list StoreBufEntry) (tlb' : TlbState)
-| StoreFault (exc : Exception) (fault_va : vaddr) (sbuf' : list StoreBufEntry).
+| StoreFault (exc : Exception) (fault_va : vaddr) (sbuf' : list StoreBufEntry) (tlb' : TlbState).
 
-Inductive store_chunk
+Inductive store_chunk_using
     (cfg : PlatformConfig) (cs : CsrState) (priv : PrivilegeMode)
     (sbuf : list StoreBufEntry) (tlb : TlbState)
     (va : vaddr) (w : AccessWidth) (bs : list byte)
   : list BusTxn -> MemStoreRes -> Prop :=
 | StoreChunk_TransFault txns exc :
-    translate_addr cfg cs tlb priv AccStore va txns (TransFault exc) ->
-    store_chunk cfg cs priv sbuf tlb va w bs txns (StoreFault exc va sbuf)
+    translate cfg cs tlb priv AccStore va txns (TransFault exc) ->
+    store_chunk_using cfg cs priv sbuf tlb va w bs txns (StoreFault exc va sbuf tlb)
 
 | StoreChunk_PmpPmaFault txns pa tlb' :
     let eff := effective_priv cs priv AccStore in
-    translate_addr cfg cs tlb priv AccStore va txns (TransOk pa tlb') ->
+    translate cfg cs tlb priv AccStore va txns (TransOk pa tlb') ->
     (pmp_check (csr_pmp cs) eff pa w AccStore = false \/
      pma_check_access cfg pa w AccStore false false = None) ->
-    store_chunk cfg cs priv sbuf tlb va w bs txns (StoreFault ExcStoreAccessFault va sbuf)
+    store_chunk_using cfg cs priv sbuf tlb va w bs txns (StoreFault ExcStoreAccessFault va sbuf tlb')
 
 | StoreChunk_RamOk txns pa tlb' attrs :
     let eff := effective_priv cs priv AccStore in
-    translate_addr cfg cs tlb priv AccStore va txns (TransOk pa tlb') ->
+    translate cfg cs tlb priv AccStore va txns (TransOk pa tlb') ->
     pmp_check (csr_pmp cs) eff pa w AccStore = true ->
     pma_check_access cfg pa w AccStore false false = Some attrs ->
     pma_mem_type attrs = MainMemory ->
     (* Ztso: enqueue MainMemory store into per-hart FIFO Store Buffer *)
-    store_chunk cfg cs priv sbuf tlb va w bs txns
+    store_chunk_using cfg cs priv sbuf tlb va w bs txns
       (StoreOk (sbuf_enqueue_bytes sbuf pa bs) tlb')
 
 | StoreChunk_IoOk txns pa tlb' attrs rdummy :
     let eff := effective_priv cs priv AccStore in
-    translate_addr cfg cs tlb priv AccStore va txns (TransOk pa tlb') ->
+    translate cfg cs tlb priv AccStore va txns (TransOk pa tlb') ->
     pmp_check (csr_pmp cs) eff pa w AccStore = true ->
     pma_check_access cfg pa w AccStore false false = Some attrs ->
     pma_mem_type attrs = IOMemory ->
     sbuf = [] ->
-    store_chunk cfg cs priv sbuf tlb va w bs
+    store_chunk_using cfg cs priv sbuf tlb va w bs
       (txns ++ [(BusStore pa w (le_bytes_to_word64 bs), BusOk rdummy)])
       (StoreOk [] tlb')
 
 | StoreChunk_IoBusFault txns pa tlb' attrs :
     let eff := effective_priv cs priv AccStore in
-    translate_addr cfg cs tlb priv AccStore va txns (TransOk pa tlb') ->
+    translate cfg cs tlb priv AccStore va txns (TransOk pa tlb') ->
     pmp_check (csr_pmp cs) eff pa w AccStore = true ->
     pma_check_access cfg pa w AccStore false false = Some attrs ->
     pma_mem_type attrs = IOMemory ->
     sbuf = [] ->
-    store_chunk cfg cs priv sbuf tlb va w bs
+    store_chunk_using cfg cs priv sbuf tlb va w bs
       (txns ++ [(BusStore pa w (le_bytes_to_word64 bs), BusFault)])
-      (StoreFault ExcStoreAccessFault va []).
+      (StoreFault ExcStoreAccessFault va [] tlb').
 
-Inductive store_chunks
+Inductive store_chunks_using
     (cfg : PlatformConfig) (cs : CsrState) (priv : PrivilegeMode)
   : list StoreBufEntry -> TlbState -> list (vaddr * AccessWidth) -> list byte ->
     list BusTxn -> MemStoreRes -> Prop :=
 | StoreChunks_Nil sbuf tlb bs :
-    store_chunks cfg cs priv sbuf tlb [] bs [] (StoreOk sbuf tlb)
+    store_chunks_using cfg cs priv sbuf tlb [] bs [] (StoreOk sbuf tlb)
 
-| StoreChunks_Fault sbuf tlb va w rest bs txns exc fva sbuf1 :
+| StoreChunks_Fault sbuf tlb va w rest bs txns exc fva sbuf1 tlb' :
     let n := width_bytes w in
-    store_chunk cfg cs priv sbuf tlb va w (firstn n bs) txns (StoreFault exc fva sbuf1) ->
-    store_chunks cfg cs priv sbuf tlb ((va, w) :: rest) bs txns (StoreFault exc fva sbuf1)
+    store_chunk_using cfg cs priv sbuf tlb va w (firstn n bs) txns (StoreFault exc fva sbuf1 tlb') ->
+    store_chunks_using cfg cs priv sbuf tlb ((va, w) :: rest) bs txns (StoreFault exc fva sbuf1 tlb')
 
 | StoreChunks_Step sbuf tlb va w rest bs txns1 txns2 sbuf1 tlb1 res2 :
     let n := width_bytes w in
-    store_chunk cfg cs priv sbuf tlb va w (firstn n bs) txns1 (StoreOk sbuf1 tlb1) ->
-    store_chunks cfg cs priv sbuf1 tlb1 rest (skipn n bs) txns2 res2 ->
-    store_chunks cfg cs priv sbuf tlb ((va, w) :: rest) bs (txns1 ++ txns2) res2.
+    store_chunk_using cfg cs priv sbuf tlb va w (firstn n bs) txns1 (StoreOk sbuf1 tlb1) ->
+    store_chunks_using cfg cs priv sbuf1 tlb1 rest (skipn n bs) txns2 res2 ->
+    store_chunks_using cfg cs priv sbuf tlb ((va, w) :: rest) bs (txns1 ++ txns2) res2.
+
+End AccessRelationsUsing.
+
+Definition fetch_half := fetch_half_using translate_addr.
+Definition fetch_instr := fetch_instr_using translate_addr.
+Definition load_chunk := load_chunk_using translate_addr.
+Definition load_chunks := load_chunks_using translate_addr.
+Definition store_chunk := store_chunk_using translate_addr.
+Definition store_chunks := store_chunks_using translate_addr.
+
+Definition fetch_half_direct := fetch_half_using translate_addr_direct.
+Definition fetch_instr_direct := fetch_instr_using translate_addr_direct.
+Definition load_chunk_direct := load_chunk_using translate_addr_direct.
+Definition load_chunks_direct := load_chunks_using translate_addr_direct.
+Definition store_chunk_direct := store_chunk_using translate_addr_direct.
+Definition store_chunks_direct := store_chunks_using translate_addr_direct.
 
 (** ** Floating-Point Pure Execution Dispatchers *)
 
@@ -689,92 +738,123 @@ Section FpExec.
   | HInternal
   | HBus (txns : list BusTxn).
 
-  Inductive hart_step (cfg : PlatformConfig) (irqs : IrqLines) (mtime : word64)
-    : HartState -> HartEvent -> HartState -> Prop :=
+
+  (** Exact architectural boundary observation. Micro-steps stay explicit;
+      retirement and traps are constructor evidence, not inferred from counter
+      changes, so IR inhibition does not erase the outcome. *)
+  Inductive HartOutcome : Type :=
+  | HMicrostep
+  | HRetired
+  | HTrap (is_interrupt : bool) (cause : Z) (tval : word64)
+  | HWfiEntered
+  | HWfiIdle
+  | HWfiWake.
+
+  Definition waiting_wfi_outcome (irqs : IrqLines) (mtime : word64)
+      (h : HartState) : HartOutcome :=
+    if bool_decide (pending_interrupts (hart_csr h) irqs mtime <> Z_to_bv 64 0)
+    then HWfiWake
+    else if irq_exit_wfi irqs then
+      if wfi_tw_fault h
+      then HTrap false (exception_code ExcIllegalInstr) (Z_to_bv 64 0x10500073)
+      else HWfiWake
+    else HWfiIdle.
+
+  Definition wfi_entry_outcome (cfg : PlatformConfig) : HartOutcome :=
+    if cfg_wfi_is_nop cfg then HRetired else HWfiEntered.
+
+  Section HartStepUsing.
+    Context (translate : PlatformConfig -> CsrState -> TlbState -> PrivilegeMode ->
+      AccessType -> vaddr -> list BusTxn -> TransResult -> Prop).
+
+  Context (E : Type) (emit : HartOutcome -> HartEvent -> E).
+
+  Inductive hart_step_using (cfg : PlatformConfig) (irqs : IrqLines) (mtime : word64)
+    : HartState -> E -> HartState -> Prop :=
 
   (** --- Background Micro-Architectural Steps (Ztso / TLB / I-Cache) --- *)
 
-  | Step_SbufDrain h e rest rdummy :
+  | StepUsing_SbufDrain h e rest rdummy :
       hart_sbuf h = e :: rest ->
-      hart_step cfg irqs mtime h
-        (HBus [(BusStore (sb_addr e) W1 (zext64 (sb_byte e)), BusOk rdummy)])
+      hart_step_using cfg irqs mtime h
+        (emit (HMicrostep) (HBus [(BusStore (sb_addr e) W1 (zext64 (sb_byte e)), BusOk rdummy)]))
         (set_sbuf h rest)
 
-  | Step_TlbEvict h tlb' :
+  | StepUsing_TlbEvict h tlb' :
       tlb' ⊆ hart_tlb h ->
-      hart_step cfg irqs mtime h HInternal (set_tlb h tlb')
+      hart_step_using cfg irqs mtime h (emit (HMicrostep) HInternal) (set_tlb h tlb')
 
-  | Step_ICacheEvict h ic' :
+  | StepUsing_ICacheEvict h ic' :
       ic' ⊆ hart_icache h ->
-      hart_step cfg irqs mtime h HInternal (set_icache h ic')
+      hart_step_using cfg irqs mtime h (emit (HMicrostep) HInternal) (set_icache h ic')
 
   (** --- Asynchronous Interrupts & WFI Wake --- *)
 
-  | Step_Interrupt h irq :
+  | StepUsing_Interrupt h irq :
+      hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = Some irq ->
-      hart_step cfg irqs mtime h HInternal
+      hart_step_using cfg irqs mtime h (emit (HTrap true (interrupt_code irq) (Z_to_bv 64 0)) HInternal)
         (apply_trap h true (interrupt_code irq) (Z_to_bv 64 0))
 
-  | Step_WfiWake h :
+  | StepUsing_WfiWait h :
       hart_wait h = true ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      pending_interrupts (hart_csr h) irqs mtime <> Z_to_bv 64 0 ->
-      hart_step cfg irqs mtime h HInternal (set_wait h false)
+      hart_step_using cfg irqs mtime h (emit (waiting_wfi_outcome irqs mtime h) HInternal) (step_waiting_wfi irqs mtime h)
 
   (** --- Instruction Fetch & Decode Faults --- *)
 
-  | Step_FetchFault h txns exc fva :
+  | StepUsing_FetchFault h txns exc fva tlb2 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchFault exc fva) ->
-      hart_step cfg irqs mtime h (HBus txns)
-        (apply_trap h false (exception_code exc) fva)
+      fetch_instr_using translate cfg h txns (FetchFault exc fva tlb2) ->
+      let h1 := set_tlb h tlb2 in
+      hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code exc) fva) (HBus txns))
+        (apply_trap h1 false (exception_code exc) fva)
 
-  | Step_IllegalInstr h txns len raw tlb1 ic1 :
+  | StepUsing_IllegalInstr h txns len raw tlb1 ic1 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw None tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw None tlb1 ic1) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code ExcIllegalInstr) (zext64 raw)) (HBus txns))
         (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw))
 
   (** --- Integer, Upper Immediate, Branch, Jump --- *)
 
-  | Step_UpperImm h txns len raw tlb1 ic1 rd imm (is_auipc : bool) :
+  | StepUsing_UpperImm h txns len raw tlb1 ic1 rd imm (is_auipc : bool) :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns
+      fetch_instr_using translate cfg h txns
         (FetchOk len raw (Some (if is_auipc then I_AUIPC rd imm else I_LUI rd imm)) tlb1 ic1) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
       let v := if is_auipc then bv_add (hart_pc h) imm else imm in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus txns))
         (retire_to (write_xreg h1 rd v) (bv_add_Z (hart_pc h) len))
 
-  | Step_Jump h txns len raw tlb1 ic1 ins rd target :
+  | StepUsing_Jump h txns len raw tlb1 ic1 ins rd target :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       ((exists imm, ins = I_JAL rd imm /\ target = bv_add (hart_pc h) imm) \/
        (exists rs1 imm, ins = I_JALR rd rs1 imm /\
           target = bv_and (bv_add (read_xreg h rs1) imm) (bv_not (Z_to_bv 64 1)))) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
       let link := bv_add_Z (hart_pc h) len in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus txns))
         (retire_to (write_xreg h1 rd link) target)
 
-  | Step_Branch h txns len raw tlb1 ic1 op rs1 rs2 imm :
+  | StepUsing_Branch h txns len raw tlb1 ic1 op rs1 rs2 imm :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some (I_Branch op rs1 rs2 imm)) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some (I_Branch op rs1 rs2 imm)) tlb1 ic1) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
       let taken := eval_branch op (read_xreg h rs1) (read_xreg h rs2) in
       let next_pc := if taken then bv_add (hart_pc h) imm else bv_add_Z (hart_pc h) len in
-      hart_step cfg irqs mtime h (HBus txns) (retire_to h1 next_pc)
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus txns)) (retire_to h1 next_pc)
 
-  | Step_IntALU h txns len raw tlb1 ic1 ins rd res :
+  | StepUsing_IntALU h txns len raw tlb1 ic1 ins rd res :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       ((exists op rs1 imm, ins = I_OpImm op rd rs1 imm /\ res = eval_alu64 op (read_xreg h rs1) imm) \/
        (exists op rs1 rs2, ins = I_Op op rd rs1 rs2 /\ res = eval_alu64 op (read_xreg h rs1) (read_xreg h rs2)) \/
        (exists op rs1 imm, ins = I_OpImm32 op rd rs1 imm /\ res = eval_alu32 op (read_xreg h rs1) imm) \/
@@ -785,277 +865,305 @@ Section FpExec.
        (exists op rs1 imm, ins = I_BitmanipImm op rd rs1 imm /\ res = eval_bitmanip_bin op (read_xreg h rs1) imm) \/
        (exists op rs1, ins = I_BitmanipUn op rd rs1 /\ res = eval_bitmanip_un op (read_xreg h rs1))) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus txns))
         (retire_to (write_xreg h1 rd res) (bv_add_Z (hart_pc h) len))
 
   (** --- Scalar Loads & Stores (Zicclsm Misaligned Splitting) --- *)
 
-  | Step_Load h txns1 txns2 len raw tlb1 ic1 w signed rd rs1 imm bs tlb2 :
+  | StepUsing_Load h txns1 txns2 len raw tlb1 ic1 w signed rd rs1 imm bs tlb2 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns1 (FetchOk len raw (Some (I_Load w signed rd rs1 imm)) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some (I_Load w signed rd rs1 imm)) tlb1 ic1) ->
       let va := bv_add (read_xreg h rs1) imm in
-      load_chunks cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
+      load_chunks_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
         (split_access_chunks va w) txns2 (LoadOk bs tlb2) ->
       let val := if signed then le_bytes_to_sext64 w bs else le_bytes_to_word64 bs in
       let h1 := set_icache (set_tlb h tlb2) ic1 in
-      hart_step cfg irqs mtime h (HBus (txns1 ++ txns2))
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus (txns1 ++ txns2)))
         (retire_to (write_xreg h1 rd val) (bv_add_Z (hart_pc h) len))
 
-  | Step_LoadFault h txns1 txns2 len raw tlb1 ic1 w signed rd rs1 imm exc fva :
+  | StepUsing_LoadFault h txns1 txns2 len raw tlb1 ic1 w signed rd rs1 imm exc fva tlb2 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns1 (FetchOk len raw (Some (I_Load w signed rd rs1 imm)) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some (I_Load w signed rd rs1 imm)) tlb1 ic1) ->
       let va := bv_add (read_xreg h rs1) imm in
-      load_chunks cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
-        (split_access_chunks va w) txns2 (LoadFault exc fva) ->
-      let h1 := set_icache (set_tlb h tlb1) ic1 in
-      hart_step cfg irqs mtime h (HBus (txns1 ++ txns2))
+      load_chunks_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
+        (split_access_chunks va w) txns2 (LoadFault exc fva tlb2) ->
+      let h1 := set_icache (set_tlb h tlb2) ic1 in
+      hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code exc) fva) (HBus (txns1 ++ txns2)))
         (apply_trap h1 false (exception_code exc) fva)
 
-  | Step_Store h txns1 txns2 len raw tlb1 ic1 w rs1 rs2 imm sbuf2 tlb2 :
+  | StepUsing_Store h txns1 txns2 len raw tlb1 ic1 w rs1 rs2 imm sbuf2 tlb2 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns1 (FetchOk len raw (Some (I_Store w rs1 rs2 imm)) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some (I_Store w rs1 rs2 imm)) tlb1 ic1) ->
       let va := bv_add (read_xreg h rs1) imm in
       let bs := word_to_le_bytes w (read_xreg h rs2) in
-      store_chunks cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
+      store_chunks_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
         (split_access_chunks va w) bs txns2 (StoreOk sbuf2 tlb2) ->
       let h1 := set_sbuf (set_icache (set_tlb h tlb2) ic1) sbuf2 in
-      hart_step cfg irqs mtime h (HBus (txns1 ++ txns2))
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus (txns1 ++ txns2)))
         (retire_to h1 (bv_add_Z (hart_pc h) len))
 
-  | Step_StoreFault h txns1 txns2 len raw tlb1 ic1 w rs1 rs2 imm exc fva sbuf2 :
+  | StepUsing_StoreFault h txns1 txns2 len raw tlb1 ic1 w rs1 rs2 imm exc fva sbuf2 tlb2 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns1 (FetchOk len raw (Some (I_Store w rs1 rs2 imm)) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some (I_Store w rs1 rs2 imm)) tlb1 ic1) ->
       let va := bv_add (read_xreg h rs1) imm in
       let bs := word_to_le_bytes w (read_xreg h rs2) in
-      store_chunks cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
-        (split_access_chunks va w) bs txns2 (StoreFault exc fva sbuf2) ->
-      let h1 := set_sbuf (set_icache (set_tlb h tlb1) ic1) sbuf2 in
-      hart_step cfg irqs mtime h (HBus (txns1 ++ txns2))
+      store_chunks_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
+        (split_access_chunks va w) bs txns2 (StoreFault exc fva sbuf2 tlb2) ->
+      let h1 := set_sbuf (set_icache (set_tlb h tlb2) ic1) sbuf2 in
+      hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code exc) fva) (HBus (txns1 ++ txns2)))
         (apply_trap h1 false (exception_code exc) fva)
 
   (** --- A Extension: LR / SC / AMO (Drains Ztso Store Buffer) --- *)
 
-  | Step_LR h txns1 txns2 len raw tlb1 ic1 aw aq rl rd rs1 pa tlb2 attrs rdata :
+  | StepUsing_LR h txns1 txns2 len raw tlb1 ic1 aw aq rl rd rs1 pa tlb2 attrs rdata :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns1 (FetchOk len raw (Some (I_LR aw aq rl rd rs1)) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some (I_LR aw aq rl rd rs1)) tlb1 ic1) ->
       hart_sbuf h = [] ->
       let w := atomic_width_to_access aw in
       let va := read_xreg h rs1 in
       let eff := effective_priv (hart_csr h) (hart_priv h) AccLoad in
       is_aligned va w = true ->
-      translate_addr cfg (hart_csr h) tlb1 (hart_priv h) AccLoad va txns2 (TransOk pa tlb2) ->
+      translate cfg (hart_csr h) tlb1 (hart_priv h) AccLoad va txns2 (TransOk pa tlb2) ->
       pmp_check (csr_pmp (hart_csr h)) eff pa w AccLoad = true ->
       pma_check_access cfg pa w AccLoad true false = Some attrs ->
       let val := match aw with AW4 => sext64 (bv_extract 0 32 rdata) | AW8 => rdata end in
       let h1 := set_reservation (set_icache (set_tlb h tlb2) ic1) (Some pa) in
-      hart_step cfg irqs mtime h
-        (HBus (txns1 ++ txns2 ++ [(BusLoad pa w RData, BusOk rdata)]))
+      hart_step_using cfg irqs mtime h
+        (emit (HRetired) (HBus (txns1 ++ txns2 ++ [(BusLoad pa w RData, BusOk rdata)])))
         (retire_to (write_xreg h1 rd val) (bv_add_Z (hart_pc h) len))
 
-  | Step_SC_Success h txns1 txns2 len raw tlb1 ic1 aw aq rl rd rs1 rs2 pa tlb2 attrs rdummy :
+  | StepUsing_SC_Success h txns1 txns2 len raw tlb1 ic1 aw aq rl rd rs1 rs2 pa tlb2 attrs rdummy :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns1 (FetchOk len raw (Some (I_SC aw aq rl rd rs1 rs2)) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some (I_SC aw aq rl rd rs1 rs2)) tlb1 ic1) ->
       hart_sbuf h = [] ->
       let w := atomic_width_to_access aw in
       let va := read_xreg h rs1 in
       let eff := effective_priv (hart_csr h) (hart_priv h) AccStore in
       is_aligned va w = true ->
-      translate_addr cfg (hart_csr h) tlb1 (hart_priv h) AccStore va txns2 (TransOk pa tlb2) ->
+      translate cfg (hart_csr h) tlb1 (hart_priv h) AccStore va txns2 (TransOk pa tlb2) ->
       pmp_check (csr_pmp (hart_csr h)) eff pa w AccStore = true ->
       pma_check_access cfg pa w AccStore true false = Some attrs ->
       reservation_matches cfg (hart_reservation h) pa = true ->
       let h1 := set_reservation (set_icache (set_tlb h tlb2) ic1) None in
-      hart_step cfg irqs mtime h
-        (HBus (txns1 ++ txns2 ++ [(BusStore pa w (read_xreg h rs2), BusOk rdummy)]))
+      hart_step_using cfg irqs mtime h
+        (emit (HRetired) (HBus (txns1 ++ txns2 ++ [(BusStore pa w (read_xreg h rs2), BusOk rdummy)])))
         (retire_to (write_xreg h1 rd (Z_to_bv 64 0)) (bv_add_Z (hart_pc h) len))
 
-  | Step_SC_Fail h txns1 txns2 len raw tlb1 ic1 aw aq rl rd rs1 rs2 pa tlb2 attrs :
+  | StepUsing_SC_Fail h txns1 txns2 len raw tlb1 ic1 aw aq rl rd rs1 rs2 pa tlb2 attrs :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns1 (FetchOk len raw (Some (I_SC aw aq rl rd rs1 rs2)) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some (I_SC aw aq rl rd rs1 rs2)) tlb1 ic1) ->
       hart_sbuf h = [] ->
       let w := atomic_width_to_access aw in
       let va := read_xreg h rs1 in
       let eff := effective_priv (hart_csr h) (hart_priv h) AccStore in
       is_aligned va w = true ->
-      translate_addr cfg (hart_csr h) tlb1 (hart_priv h) AccStore va txns2 (TransOk pa tlb2) ->
+      translate cfg (hart_csr h) tlb1 (hart_priv h) AccStore va txns2 (TransOk pa tlb2) ->
       pmp_check (csr_pmp (hart_csr h)) eff pa w AccStore = true ->
       pma_check_access cfg pa w AccStore true false = Some attrs ->
-      (* SC may fail when reservation does not match, or spuriously per spec *)
+      (cfg_allow_spurious_sc_failure cfg = true \/
+       reservation_matches cfg (hart_reservation h) pa = false) ->
       let h1 := set_reservation (set_icache (set_tlb h tlb2) ic1) None in
-      hart_step cfg irqs mtime h (HBus (txns1 ++ txns2))
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus (txns1 ++ txns2)))
         (retire_to (write_xreg h1 rd (Z_to_bv 64 1)) (bv_add_Z (hart_pc h) len))
 
-  | Step_AMO h txns1 txns2 len raw tlb1 ic1 aw op aq rl rd rs1 rs2 pa tlb2 attrs old_v :
+  | StepUsing_AMO h txns1 txns2 len raw tlb1 ic1 aw op aq rl rd rs1 rs2 pa tlb2 attrs old_v :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns1 (FetchOk len raw (Some (I_AMO aw op aq rl rd rs1 rs2)) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some (I_AMO aw op aq rl rd rs1 rs2)) tlb1 ic1) ->
       hart_sbuf h = [] ->
       let w := atomic_width_to_access aw in
       let va := read_xreg h rs1 in
       let eff := effective_priv (hart_csr h) (hart_priv h) AccAMO in
       is_aligned va w = true ->
-      translate_addr cfg (hart_csr h) tlb1 (hart_priv h) AccAMO va txns2 (TransOk pa tlb2) ->
+      translate cfg (hart_csr h) tlb1 (hart_priv h) AccAMO va txns2 (TransOk pa tlb2) ->
       pmp_check (csr_pmp (hart_csr h)) eff pa w AccAMO = true ->
       pma_check_access cfg pa w AccAMO false false = Some attrs ->
       let ret_v := match aw with AW4 => sext64 (bv_extract 0 32 old_v) | AW8 => old_v end in
       let h1 := set_icache (set_tlb h tlb2) ic1 in
-      hart_step cfg irqs mtime h
-        (HBus (txns1 ++ txns2 ++ [(BusAMO pa w op (read_xreg h rs2), BusOk old_v)]))
+      hart_step_using cfg irqs mtime h
+        (emit (HRetired) (HBus (txns1 ++ txns2 ++ [(BusAMO pa w op (read_xreg h rs2), BusOk old_v)])))
         (retire_to (write_xreg h1 rd ret_v) (bv_add_Z (hart_pc h) len))
 
-  | Step_AtomicMisaligned h txns1 len raw tlb1 ic1 ins aw rs1 exc :
+  | StepUsing_AtomicMisaligned h txns1 len raw tlb1 ic1 ins aw rs1 exc :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns1 (FetchOk len raw (Some ins) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some ins) tlb1 ic1) ->
       ((exists aq rl rd, ins = I_LR aw aq rl rd rs1 /\ exc = ExcLoadAccessFault) \/
        (exists aq rl rd rs2, ins = I_SC aw aq rl rd rs1 rs2 /\ exc = ExcStoreAccessFault) \/
        (exists op aq rl rd rs2, ins = I_AMO aw op aq rl rd rs1 rs2 /\ exc = ExcStoreAccessFault)) ->
       is_aligned (read_xreg h rs1) (atomic_width_to_access aw) = false ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
-      hart_step cfg irqs mtime h (HBus txns1)
+      hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code exc) (read_xreg h rs1)) (HBus txns1))
         (apply_trap h1 false (exception_code exc) (read_xreg h rs1))
 
-  | Step_AtomicTransOrProtFault h txns1 txns2 len raw tlb1 ic1 ins aw rs1 acc is_lrsc exc :
+  | StepUsing_AtomicTransOrProtFault h txns1 txns2 len raw tlb1 ic1 ins aw rs1 acc is_lrsc exc tlb2 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns1 (FetchOk len raw (Some ins) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some ins) tlb1 ic1) ->
       hart_sbuf h = [] ->
-      ((exists aq rl rd, ins = I_LR aw aq rl rd rs1 /\ acc = AccLoad /\ is_lrsc = true) \/
-       (exists aq rl rd rs2, ins = I_SC aw aq rl rd rs1 rs2 /\ acc = AccStore /\ is_lrsc = true) \/
-       (exists op aq rl rd rs2, ins = I_AMO aw op aq rl rd rs1 rs2 /\ acc = AccAMO /\ is_lrsc = false)) ->
+      ((exists aq rl rd, ins = I_LR aw aq rl rd rs1 /\ acc = AccLoad /\ is_lrsc = true)
+       \/ (exists aq rl rd rs2, ins = I_SC aw aq rl rd rs1 rs2 /\ acc = AccStore /\ is_lrsc = true)
+       \/ (exists op aq rl rd rs2, ins = I_AMO aw op aq rl rd rs1 rs2 /\ acc = AccAMO /\ is_lrsc = false)) ->
       let w := atomic_width_to_access aw in
       let va := read_xreg h rs1 in
       let eff := effective_priv (hart_csr h) (hart_priv h) acc in
       is_aligned va w = true ->
-      (translate_addr cfg (hart_csr h) tlb1 (hart_priv h) acc va txns2 (TransFault exc) \/
-       (exists pa tlb2,
-          translate_addr cfg (hart_csr h) tlb1 (hart_priv h) acc va txns2 (TransOk pa tlb2) /\
-          (pmp_check (csr_pmp (hart_csr h)) eff pa w acc = false \/
-           pma_check_access cfg pa w acc is_lrsc false = None) /\
+      ((translate cfg (hart_csr h) tlb1 (hart_priv h) acc va txns2 (TransFault exc) /\ tlb2 = tlb1)
+       \/ (exists pa,
+          translate cfg (hart_csr h) tlb1 (hart_priv h) acc va txns2 (TransOk pa tlb2) /\
+          (pmp_check (csr_pmp (hart_csr h)) eff pa w acc = false
+           \/ pma_check_access cfg pa w acc is_lrsc false = None) /\
           exc = access_fault_exc acc)) ->
-      let h1 := set_icache (set_tlb h tlb1) ic1 in
-      hart_step cfg irqs mtime h (HBus (txns1 ++ txns2))
+      let h1 := set_icache (set_tlb h tlb2) ic1 in
+      hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code exc) va) (HBus (txns1 ++ txns2)))
         (apply_trap h1 false (exception_code exc) va)
+
+  | StepUsing_AtomicBusFault h fetch_txns walk_txns len raw tlb1 ic1 ins
+        aw rs1 acc is_lrsc pa tlb2 attrs req :
+      hart_wait h = false ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
+      fetch_instr_using translate cfg h fetch_txns (FetchOk len raw (Some ins) tlb1 ic1) ->
+      hart_sbuf h = [] ->
+      let w := atomic_width_to_access aw in
+      let va := read_xreg h rs1 in
+      let eff := effective_priv (hart_csr h) (hart_priv h) acc in
+      is_aligned va w = true ->
+      translate cfg (hart_csr h) tlb1 (hart_priv h) acc va walk_txns (TransOk pa tlb2) ->
+      pmp_check (csr_pmp (hart_csr h)) eff pa w acc = true ->
+      pma_check_access cfg pa w acc is_lrsc false = Some attrs ->
+      ((exists aq rl rd, ins = I_LR aw aq rl rd rs1 /\
+          acc = AccLoad /\ is_lrsc = true /\ req = BusLoad pa w RData) \/
+       (exists aq rl rd rs2, ins = I_SC aw aq rl rd rs1 rs2 /\
+          acc = AccStore /\ is_lrsc = true /\
+          reservation_matches cfg (hart_reservation h) pa = true /\
+          req = BusStore pa w (read_xreg h rs2)) \/
+       (exists op aq rl rd rs2, ins = I_AMO aw op aq rl rd rs1 rs2 /\
+          acc = AccAMO /\ is_lrsc = false /\
+          req = BusAMO pa w op (read_xreg h rs2))) ->
+      let h1 := set_icache (set_tlb h tlb2) ic1 in
+      hart_step_using cfg irqs mtime h
+        (emit (HTrap false (exception_code (access_fault_exc acc)) va) (HBus (fetch_txns ++ walk_txns ++ [(req, BusFault)])))
+        (apply_trap h1 false (exception_code (access_fault_exc acc)) va)
 
   (** --- Floating-Point Family (F & D) --- *)
 
-  | Step_FP_Disabled h txns len raw tlb1 ic1 ins :
+  | StepUsing_FP_Disabled h txns len raw tlb1 ic1 ins :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       is_fp_instr ins = true ->
       fp_enabled (hart_csr h) = false ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code ExcIllegalInstr) (zext64 raw)) (HBus txns))
         (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw))
 
-  | Step_FP_Load h txns1 txns2 len raw tlb1 ic1 fw frd rs1 imm bs tlb2 :
+  | StepUsing_FP_Load h txns1 txns2 len raw tlb1 ic1 fw frd rs1 imm bs tlb2 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns1 (FetchOk len raw (Some (I_FLoad fw frd rs1 imm)) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some (I_FLoad fw frd rs1 imm)) tlb1 ic1) ->
       fp_enabled (hart_csr h) = true ->
       let w := match fw with Fp32 => W4 | Fp64 => W8 end in
       let va := bv_add (read_xreg h rs1) imm in
-      load_chunks cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
+      load_chunks_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
         (split_access_chunks va w) txns2 (LoadOk bs tlb2) ->
       let raw_v := le_bytes_to_word64 bs in
       let val := match fw with Fp32 => box_f32 (bv_extract 0 32 raw_v) | Fp64 => raw_v end in
       let h1 := set_icache (set_tlb h tlb2) ic1 in
-      hart_step cfg irqs mtime h (HBus (txns1 ++ txns2))
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus (txns1 ++ txns2)))
         (retire_to (write_freg h1 frd val) (bv_add_Z (hart_pc h) len))
 
-  | Step_FP_LoadFault h txns1 txns2 len raw tlb1 ic1 fw frd rs1 imm exc fva :
+  | StepUsing_FP_LoadFault h txns1 txns2 len raw tlb1 ic1 fw frd rs1 imm exc fva tlb2 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns1 (FetchOk len raw (Some (I_FLoad fw frd rs1 imm)) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some (I_FLoad fw frd rs1 imm)) tlb1 ic1) ->
       fp_enabled (hart_csr h) = true ->
       let w := match fw with Fp32 => W4 | Fp64 => W8 end in
       let va := bv_add (read_xreg h rs1) imm in
-      load_chunks cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
-        (split_access_chunks va w) txns2 (LoadFault exc fva) ->
-      let h1 := set_icache (set_tlb h tlb1) ic1 in
-      hart_step cfg irqs mtime h (HBus (txns1 ++ txns2))
+      load_chunks_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
+        (split_access_chunks va w) txns2 (LoadFault exc fva tlb2) ->
+      let h1 := set_icache (set_tlb h tlb2) ic1 in
+      hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code exc) fva) (HBus (txns1 ++ txns2)))
         (apply_trap h1 false (exception_code exc) fva)
 
-  | Step_FP_Store h txns1 txns2 len raw tlb1 ic1 fw rs1 frs2 imm sbuf2 tlb2 :
+  | StepUsing_FP_Store h txns1 txns2 len raw tlb1 ic1 fw rs1 frs2 imm sbuf2 tlb2 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns1 (FetchOk len raw (Some (I_FStore fw rs1 frs2 imm)) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some (I_FStore fw rs1 frs2 imm)) tlb1 ic1) ->
       fp_enabled (hart_csr h) = true ->
       let w := match fw with Fp32 => W4 | Fp64 => W8 end in
       let va := bv_add (read_xreg h rs1) imm in
       let bs := word_to_le_bytes w (read_freg h frs2) in
-      store_chunks cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
+      store_chunks_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
         (split_access_chunks va w) bs txns2 (StoreOk sbuf2 tlb2) ->
       let h1 := set_sbuf (set_icache (set_tlb h tlb2) ic1) sbuf2 in
-      hart_step cfg irqs mtime h (HBus (txns1 ++ txns2))
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus (txns1 ++ txns2)))
         (retire_to h1 (bv_add_Z (hart_pc h) len))
 
-  | Step_FP_StoreFault h txns1 txns2 len raw tlb1 ic1 fw rs1 frs2 imm exc fva sbuf2 :
+  | StepUsing_FP_StoreFault h txns1 txns2 len raw tlb1 ic1 fw rs1 frs2 imm exc fva sbuf2 tlb2 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns1 (FetchOk len raw (Some (I_FStore fw rs1 frs2 imm)) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns1 (FetchOk len raw (Some (I_FStore fw rs1 frs2 imm)) tlb1 ic1) ->
       fp_enabled (hart_csr h) = true ->
       let w := match fw with Fp32 => W4 | Fp64 => W8 end in
       let va := bv_add (read_xreg h rs1) imm in
       let bs := word_to_le_bytes w (read_freg h frs2) in
-      store_chunks cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
-        (split_access_chunks va w) bs txns2 (StoreFault exc fva sbuf2) ->
-      let h1 := set_sbuf (set_icache (set_tlb h tlb1) ic1) sbuf2 in
-      hart_step cfg irqs mtime h (HBus (txns1 ++ txns2))
+      store_chunks_using translate cfg (hart_csr h) (hart_priv h) (hart_sbuf h) tlb1
+        (split_access_chunks va w) bs txns2 (StoreFault exc fva sbuf2 tlb2) ->
+      let h1 := set_sbuf (set_icache (set_tlb h tlb2) ic1) sbuf2 in
+      hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code exc) fva) (HBus (txns1 ++ txns2)))
         (apply_trap h1 false (exception_code exc) fva)
 
-  | Step_FP_WriteFreg h txns len raw tlb1 ic1 ins frd fl res :
+  | StepUsing_FP_WriteFreg h txns len raw tlb1 ic1 ins frd fl res :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       fp_enabled (hart_csr h) = true ->
       fp_dst_freg ins = Some frd ->
       (eval_fp_arith_instr h ins = Some (fl, res) \/
        eval_fp_from_int_instr h ins = Some (fl, res)) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
       let h2 := set_csr (write_freg h1 frd res) (accrue_fflags (hart_csr (write_freg h1 frd res)) fl) in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus txns))
         (retire_to h2 (bv_add_Z (hart_pc h) len))
 
-  | Step_FP_WriteXreg h txns len raw tlb1 ic1 ins rd fl res :
+  | StepUsing_FP_WriteXreg h txns len raw tlb1 ic1 ins rd fl res :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       fp_enabled (hart_csr h) = true ->
       fp_dst_xreg ins = Some rd ->
       eval_fp_to_int_instr h ins = Some (fl, res) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
       let h2 := set_csr (write_xreg h1 rd res) (accrue_fflags (hart_csr h1) fl) in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus txns))
         (retire_to h2 (bv_add_Z (hart_pc h) len))
 
-  | Step_FP_IllegalRM h txns len raw tlb1 ic1 ins :
+  | StepUsing_FP_IllegalRM h txns len raw tlb1 ic1 ins :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       fp_enabled (hart_csr h) = true ->
       (fp_dst_freg ins <> None \/ fp_dst_xreg ins <> None) ->
       eval_fp_arith_instr h ins = None ->
       eval_fp_from_int_instr h ins = None ->
       eval_fp_to_int_instr h ins = None ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code ExcIllegalInstr) (zext64 raw)) (HBus txns))
         (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw))
 
   (** --- Zicsr --- *)
 
-  | Step_CSR h txns len raw tlb1 ic1 ins op rd csr src_v do_write old_v cs' :
+  | StepUsing_CSR h txns len raw tlb1 ic1 ins op rd csr src_v do_write old_v cs' :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       ((exists rs1, ins = I_CSRReg op rd rs1 csr /\
           src_v = read_xreg h rs1 /\
           do_write = match op with CsrRW => true | _ => negb (bool_decide (bv_unsigned rs1 = 0)) end) \/
@@ -1074,15 +1182,17 @@ Section FpExec.
       in
       (if do_write then csr_write (hart_csr h) (hart_priv h) csr new_v = Some cs'
        else cs' = hart_csr h) ->
-      let h1 := set_csr (set_icache (set_tlb h tlb1) ic1) cs' in
-      hart_step cfg irqs mtime h (HBus txns)
+      let after := if do_write then
+        csr_latch_stip_on_stce_disable csr mtime (hart_csr h) cs' else cs' in
+      let h1 := set_csr (set_icache (set_tlb h tlb1) ic1) after in
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus txns))
         (retire_csr_to (hart_csr h) csr do_write
            (write_xreg h1 rd old_v) (bv_add_Z (hart_pc h) len))
 
-  | Step_CSRFault h txns len raw tlb1 ic1 ins op rd csr src_v do_write :
+  | StepUsing_CSRFault h txns len raw tlb1 ic1 ins op rd csr src_v do_write :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       ((exists rs1, ins = I_CSRReg op rd rs1 csr /\
           src_v = read_xreg h rs1 /\
           do_write = match op with CsrRW => true | _ => negb (bool_decide (bv_unsigned rs1 = 0)) end) \/
@@ -1104,15 +1214,15 @@ Section FpExec.
           in
           csr_write (hart_csr h) (hart_priv h) csr new_v = None))) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code ExcIllegalInstr) (zext64 raw)) (HBus txns))
         (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw))
 
   (** --- System & Privileged Instructions --- *)
 
-  | Step_ECall h txns len raw tlb1 ic1 :
+  | StepUsing_ECall h txns len raw tlb1 ic1 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some I_ECall) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some I_ECall) tlb1 ic1) ->
       let exc :=
         match hart_priv h with
         | PrivU => ExcECallU
@@ -1121,99 +1231,95 @@ Section FpExec.
         end
       in
       let h1 := set_icache (set_tlb h tlb1) ic1 in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code exc) (Z_to_bv 64 0)) (HBus txns))
         (apply_trap h1 false (exception_code exc) (Z_to_bv 64 0))
 
-  | Step_EBreak h txns len raw tlb1 ic1 :
+  | StepUsing_EBreak h txns len raw tlb1 ic1 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some I_EBreak) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some I_EBreak) tlb1 ic1) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code ExcBreakpoint) (hart_pc h)) (HBus txns))
         (apply_trap h1 false (exception_code ExcBreakpoint) (hart_pc h))
 
-  | Step_MRET h txns len raw tlb1 ic1 :
+  | StepUsing_MRET h txns len raw tlb1 ic1 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some I_MRet) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some I_MRet) tlb1 ic1) ->
       hart_priv h = PrivM ->
       let '(priv', pc', cs') := exec_mret (hart_csr h) in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus txns))
         (mkHartState priv' pc' (hart_xregs h) (hart_fregs h) (bump_counters true cs')
            (hart_reservation h) false (hart_sbuf h) tlb1 ic1)
 
-  | Step_SRET h txns len raw tlb1 ic1 :
+  | StepUsing_SRET h txns len raw tlb1 ic1 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some I_SRet) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some I_SRet) tlb1 ic1) ->
       (hart_priv h = PrivM \/
        (hart_priv h = PrivS /\ bv_bit (csr_mstatus (hart_csr h)) mstatus_TSR_bit = false)) ->
       let '(priv', pc', cs') := exec_sret (hart_csr h) in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus txns))
         (mkHartState priv' pc' (hart_xregs h) (hart_fregs h) (bump_counters true cs')
            (hart_reservation h) false (hart_sbuf h) tlb1 ic1)
 
-  | Step_XRetFault h txns len raw tlb1 ic1 ins :
+  | StepUsing_XRetFault h txns len raw tlb1 ic1 ins :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some ins) tlb1 ic1) ->
       ((ins = I_MRet /\ hart_priv h <> PrivM) \/
        (ins = I_SRet /\
         (hart_priv h = PrivU \/
          (hart_priv h = PrivS /\ bv_bit (csr_mstatus (hart_csr h)) mstatus_TSR_bit = true)))) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code ExcIllegalInstr) (zext64 raw)) (HBus txns))
         (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw))
 
-  | Step_WFI h txns len raw tlb1 ic1 :
+  | StepUsing_WFI h txns len raw tlb1 ic1 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some I_WFI) tlb1 ic1) ->
-      (hart_priv h = PrivM \/
-       (hart_priv h = PrivS /\ bv_bit (csr_mstatus (hart_csr h)) mstatus_TW_bit = false)) ->
-      let h1 := retire_to (set_icache (set_tlb h tlb1) ic1) (bv_add_Z (hart_pc h) len) in
-      let enter_wait := negb (cfg_wfi_is_nop cfg) &&
-                        bool_decide (pending_interrupts (hart_csr h) irqs mtime = Z_to_bv 64 0) in
-      hart_step cfg irqs mtime h (HBus txns) (set_wait h1 enter_wait)
-
-  | Step_WFIFault h txns len raw tlb1 ic1 :
-      hart_wait h = false ->
-      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some I_WFI) tlb1 ic1) ->
-      (hart_priv h = PrivU \/
-       (hart_priv h = PrivS /\ bv_bit (csr_mstatus (hart_csr h)) mstatus_TW_bit = true)) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some I_WFI) tlb1 ic1) ->
+      (hart_priv h = PrivM \/ hart_priv h = PrivS) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (wfi_entry_outcome cfg) (HBus txns)) (enter_wfi cfg h1 len)
+
+  | StepUsing_WFIFault h txns len raw tlb1 ic1 :
+      hart_wait h = false ->
+      select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some I_WFI) tlb1 ic1) ->
+      hart_priv h = PrivU ->
+      let h1 := set_icache (set_tlb h tlb1) ic1 in
+      hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code ExcIllegalInstr) (zext64 raw)) (HBus txns))
         (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw))
 
   (** --- Memory, Instruction, and TLB Fences --- *)
 
-  | Step_Fence h txns len raw tlb1 ic1 fm pred succ :
+  | StepUsing_Fence h txns len raw tlb1 ic1 fm pred succ :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some (I_Fence fm pred succ)) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some (I_Fence fm pred succ)) tlb1 ic1) ->
       (* Under Ztso, drain Store Buffer when pred includes W (bit 0) and succ includes R/W/O *)
       let needs_drain :=
         bv_bit pred 0 && (bv_bit succ 0 || bv_bit succ 1 || bv_bit succ 2)
       in
       (needs_drain = false \/ hart_sbuf h = []) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus txns))
         (retire_to h1 (bv_add_Z (hart_pc h) len))
 
-  | Step_FenceI h txns len raw tlb1 ic1 :
+  | StepUsing_FenceI h txns len raw tlb1 ic1 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some I_FenceI) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some I_FenceI) tlb1 ic1) ->
       hart_sbuf h = [] ->
       let h1 := set_icache (set_tlb h tlb1) ∅ in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus txns))
         (retire_to h1 (bv_add_Z (hart_pc h) len))
 
-  | Step_SFenceVMA h txns len raw tlb1 ic1 rs1 rs2 :
+  | StepUsing_SFenceVMA h txns len raw tlb1 ic1 rs1 rs2 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some (I_SFenceVMA rs1 rs2)) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some (I_SFenceVMA rs1 rs2)) tlb1 ic1) ->
       (hart_priv h = PrivM \/
        (hart_priv h = PrivS /\ bv_bit (csr_mstatus (hart_csr h)) mstatus_TVM_bit = false)) ->
       hart_sbuf h = [] ->
@@ -1221,17 +1327,117 @@ Section FpExec.
       let asid_opt := if bool_decide (bv_unsigned rs2 = 0) then None else Some (bv_extract 0 16 (read_xreg h rs2)) in
       let tlb2 := sfence_vma_filter va_opt asid_opt tlb1 in
       let h1 := set_icache (set_tlb h tlb2) ic1 in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HRetired) (HBus txns))
         (retire_to h1 (bv_add_Z (hart_pc h) len))
 
-  | Step_SFenceVMAFault h txns len raw tlb1 ic1 rs1 rs2 :
+  | StepUsing_SFenceVMAFault h txns len raw tlb1 ic1 rs1 rs2 :
       hart_wait h = false ->
       select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime = None ->
-      fetch_instr cfg h txns (FetchOk len raw (Some (I_SFenceVMA rs1 rs2)) tlb1 ic1) ->
+      fetch_instr_using translate cfg h txns (FetchOk len raw (Some (I_SFenceVMA rs1 rs2)) tlb1 ic1) ->
       (hart_priv h = PrivU \/
        (hart_priv h = PrivS /\ bv_bit (csr_mstatus (hart_csr h)) mstatus_TVM_bit = true)) ->
       let h1 := set_icache (set_tlb h tlb1) ic1 in
-      hart_step cfg irqs mtime h (HBus txns)
+      hart_step_using cfg irqs mtime h (emit (HTrap false (exception_code ExcIllegalInstr) (zext64 raw)) (HBus txns))
         (apply_trap h1 false (exception_code ExcIllegalInstr) (zext64 raw)).
+
+  End HartStepUsing.
+
+  Definition hart_step_with_translation translate :=
+    @hart_step_using translate HartEvent (fun _ ev => ev).
+  Definition hart_step := hart_step_with_translation translate_addr.
+  Definition hart_step_direct := hart_step_with_translation translate_addr_direct.
+  (* Keep the familiar constructors as specializations of the relaxed
+     relation, with event labels erased. *)
+  Definition Step_SbufDrain :=
+    @StepUsing_SbufDrain translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_TlbEvict :=
+    @StepUsing_TlbEvict translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_ICacheEvict :=
+    @StepUsing_ICacheEvict translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_Interrupt :=
+    @StepUsing_Interrupt translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_WfiWait :=
+    @StepUsing_WfiWait translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_FetchFault :=
+    @StepUsing_FetchFault translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_IllegalInstr :=
+    @StepUsing_IllegalInstr translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_UpperImm :=
+    @StepUsing_UpperImm translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_Jump :=
+    @StepUsing_Jump translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_Branch :=
+    @StepUsing_Branch translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_IntALU :=
+    @StepUsing_IntALU translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_Load :=
+    @StepUsing_Load translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_LoadFault :=
+    @StepUsing_LoadFault translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_Store :=
+    @StepUsing_Store translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_StoreFault :=
+    @StepUsing_StoreFault translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_LR :=
+    @StepUsing_LR translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_SC_Success :=
+    @StepUsing_SC_Success translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_SC_Fail :=
+    @StepUsing_SC_Fail translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_AMO :=
+    @StepUsing_AMO translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_AtomicMisaligned :=
+    @StepUsing_AtomicMisaligned translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_AtomicTransOrProtFault :=
+    @StepUsing_AtomicTransOrProtFault translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_AtomicBusFault :=
+    @StepUsing_AtomicBusFault translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_FP_Disabled :=
+    @StepUsing_FP_Disabled translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_FP_Load :=
+    @StepUsing_FP_Load translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_FP_LoadFault :=
+    @StepUsing_FP_LoadFault translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_FP_Store :=
+    @StepUsing_FP_Store translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_FP_StoreFault :=
+    @StepUsing_FP_StoreFault translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_FP_WriteFreg :=
+    @StepUsing_FP_WriteFreg translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_FP_WriteXreg :=
+    @StepUsing_FP_WriteXreg translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_FP_IllegalRM :=
+    @StepUsing_FP_IllegalRM translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_CSR :=
+    @StepUsing_CSR translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_CSRFault :=
+    @StepUsing_CSRFault translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_ECall :=
+    @StepUsing_ECall translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_EBreak :=
+    @StepUsing_EBreak translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_MRET :=
+    @StepUsing_MRET translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_SRET :=
+    @StepUsing_SRET translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_XRetFault :=
+    @StepUsing_XRetFault translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_WFI :=
+    @StepUsing_WFI translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_WFIFault :=
+    @StepUsing_WFIFault translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_Fence :=
+    @StepUsing_Fence translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_FenceI :=
+    @StepUsing_FenceI translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_SFenceVMA :=
+    @StepUsing_SFenceVMA translate_addr HartEvent (fun _ ev => ev).
+  Definition Step_SFenceVMAFault :=
+    @StepUsing_SFenceVMAFault translate_addr HartEvent (fun _ ev => ev).
+
+  Definition hart_step_labeled := @hart_step_using translate_addr (HartOutcome * HartEvent)
+    (fun outcome ev => (outcome, ev)).
+  Definition hart_step_direct_labeled := @hart_step_using translate_addr_direct
+    (HartOutcome * HartEvent) (fun outcome ev => (outcome, ev)).
 
 End FpExec.

@@ -102,7 +102,7 @@ Proof.
       (txns2 := [(BusLoad (bv_add_Z entry 2) W2 RFetch, BusOk (Z_to_bv 64 0x00a5))])
       (lo := Z_to_bv 16 0xa023) (hi := Z_to_bv 16 0x00a5);
       [reflexivity | | reflexivity |].
-    all: eapply (FetchHalf_BusOk _ _ _ _ _ _ []); [apply Trans_Bare | |];
+    all: eapply (FetchHalf_BusOk translate_addr _ _ _ _ _ _ []); [apply Trans_Bare | |];
       vm_compute; try reflexivity; discriminate. }
   destruct Hfetch as [ic Hfetch].
   assert (Hstore : store_chunks vm_cfg (hart_csr sw_hart) (hart_priv sw_hart)

@@ -68,6 +68,23 @@ Definition sail_freg_names : list ST.register_bitvector_64 :=
 Definition sail_freg (r : freg_id) : ST.register_bitvector_64 :=
   nth (Z.to_nat (bv_unsigned r)) sail_freg_names ST.f0.
 
+Lemma sail_freg_num_range (r : freg_id) :
+  96 <= ST.num_of_register_bitvector_64 (sail_freg r) <= 127.
+Proof.
+  unfold sail_freg.
+  pose proof (bv_unsigned_in_range 5 r) as Hr.
+  change (0 <= bv_unsigned r < 32) in Hr.
+  assert (Hlen : (Z.to_nat (bv_unsigned r) < length sail_freg_names)%nat).
+  { change (length sail_freg_names) with 32%nat. lia. }
+  assert (Hf : Forall
+      (fun f => 96 <= ST.num_of_register_bitvector_64 f <= 127)
+      sail_freg_names).
+  { unfold sail_freg_names.
+    repeat constructor; cbn [ST.num_of_register_bitvector_64]; lia. }
+  rewrite Forall_forall in Hf.
+  apply Hf. apply nth_In. exact Hlen.
+Qed.
+
 Definition sail_fread (s : ST.regstate) (r : freg_id) : word64 :=
   ST.register_lookup (ST.R_bitvector_64 (sail_freg r)) s.
 

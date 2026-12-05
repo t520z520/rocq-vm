@@ -24,7 +24,7 @@ Proof.
   now rewrite length_mem_read_bytes in H.
 Qed.
 
-Local Lemma ram_half_payload ram pc :
+Lemma ram_half_payload ram pc :
   bv_unsigned (ram_half ram pc) = little_endian_to_bv 8 (mem_read_bytes ram pc 2).
 Proof.
   unfold ram_half, le_bytes_to_word64. rewrite bv_extract_0_unsigned.
@@ -35,7 +35,7 @@ Proof.
   exact (bv_wrap_small 16 _ Hr).
 Qed.
 
-Local Lemma little_endian_cons n (b : bv n) bs :
+Lemma little_endian_cons n (b : bv n) bs :
   little_endian_to_bv n (b :: bs) =
     little_endian_to_bv n bs * 2 ^ Z.of_N n + bv_unsigned b.
 Proof.
@@ -108,7 +108,7 @@ Definition fetch_permission cfg cs priv pa :=
   pmp_check (csr_pmp cs) priv pa W2 AccFetch = true /\
   pma_check_access cfg pa W2 AccFetch false false <> None.
 
-Local Lemma fetch_half_bare cfg cs tlb ic priv pa ram :
+Lemma fetch_half_bare cfg cs tlb ic priv pa ram :
   translation_active cs (effective_priv cs priv AccFetch) = false ->
   fetch_permission cfg cs priv pa ->
   fetch_half cfg cs tlb ic priv pa [ram_read_txn ram RFetch (pa, W2)]
@@ -118,6 +118,39 @@ Proof.
   - now apply Trans_Bare.
   - exact Hpmp.
   - exact Hpma.
+Qed.
+
+(* A legal fresh fetch of two halfwords. It does not claim that a cache hit
+   also emits these transactions, or that fetch is deterministic. *)
+Theorem fetch32_bare_ram_exact_cache cfg h ram base size :
+  let pc := hart_pc h in
+  let hi := bv_add_Z pc 2 in
+  let cs := hart_csr h in
+  let priv := hart_priv h in
+  bv_bit pc 0 = false ->
+  is_compressed (ram_half ram pc) = false ->
+  translation_active cs (effective_priv cs priv AccFetch) = false ->
+  fetch_permission cfg cs priv pc ->
+  fetch_permission cfg cs priv hi ->
+  range_contains base size pc W2 = true ->
+  range_contains base size hi W2 = true ->
+  let ic := icache_insert_half (hart_icache h) pc (ram_half ram pc) in
+  let ic := icache_insert_half ic hi (ram_half ram hi) in
+    fetch_instr cfg h (fetch32_txns ram pc)
+      (FetchOk 4 (ram_word32 ram pc) (decode32 (ram_word32 ram pc)) (hart_tlb h) ic) /\
+    bus_txns_step (ram_bus_step base size) (fetch32_txns ram pc) ram ram.
+Proof.
+  intros pc hi cs priv Halign Hword Hbare Hlo Hhi Hrlo Hrhi.
+  split.
+  - unfold fetch32_txns, ram_word32.
+    eapply Fetch_32Ok with
+      (txns1 := [ram_read_txn ram RFetch (pc, W2)])
+      (txns2 := [ram_read_txn ram RFetch (hi, W2)]);
+      [exact Halign | | exact Hword |];
+      now apply fetch_half_bare.
+  - unfold fetch32_txns. cbn [ram_read_txn].
+    econstructor; [now apply Ram_Load |].
+    econstructor; [now apply Ram_Load | constructor].
 Qed.
 
 (* A legal fresh fetch of two halfwords. It does not claim that a cache hit
@@ -140,14 +173,7 @@ Theorem fetch32_bare_ram cfg h ram base size :
     bus_txns_step (ram_bus_step base size) (fetch32_txns ram pc) ram ram.
 Proof.
   intros pc hi cs priv Halign Hword Hbare Hlo Hhi Hrlo Hrhi.
-  eexists. split.
-  - unfold fetch32_txns, ram_word32.
-    eapply Fetch_32Ok with
-      (txns1 := [ram_read_txn ram RFetch (pc, W2)])
-      (txns2 := [ram_read_txn ram RFetch (hi, W2)]);
-      [exact Halign | | exact Hword |];
-      now apply fetch_half_bare.
-  - unfold fetch32_txns. cbn [ram_read_txn].
-    econstructor; [now apply Ram_Load |].
-    econstructor; [now apply Ram_Load | constructor].
+  destruct (fetch32_bare_ram_exact_cache cfg h ram base size
+    Halign Hword Hbare Hlo Hhi Hrlo Hrhi) as [Hfetch Hbus].
+  eexists. split; eassumption.
 Qed.

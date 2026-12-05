@@ -130,7 +130,7 @@ Qed.
     Sail global flag also carries G from any traversed nonleaf PTE. *)
 Theorem sail_sv39_tlb_fill_entry_matches asid vmid vpn ppn pte pte_addr pbmt lvl global :
   let bits := Z.of_nat (sv39_level_nat lvl) * 9 in
-  let vm_entry := mkTlbEntry asid vpn lvl pte in
+  let vm_entry := BuildTlbEntry asid vpn lvl pte global in
   let entry := sail_sv39_tlb_fill_entry asid vmid vpn ppn pte pte_addr pbmt
     (Z.of_nat (sv39_level_nat lvl)) global in
   ST.TLB_Entry_asid entry = tlb_asid vm_entry /\

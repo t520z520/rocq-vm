@@ -17451,17 +17451,20 @@ Instance Countable_register_list_PMA_Region : Countable register_list_PMA_Region
 Defined.
 
 Variant register_option_bitvector_64 :=
+  | rocq_reservation_addr
   | htif_tohost_base
 .
 
 Definition num_of_register_option_bitvector_64 (r : register_option_bitvector_64) : Z :=
   match r with
-  | htif_tohost_base => 0
+  | rocq_reservation_addr => 0
+  | htif_tohost_base => 1
   end.
 Definition register_option_bitvector_64_of_num (i : Z) : register_option_bitvector_64 :=
   match i with
-  | 0 => htif_tohost_base
-  | _ => htif_tohost_base
+  | 0 => rocq_reservation_addr
+  | 1 => htif_tohost_base
+  | _ => rocq_reservation_addr
   end.
 Lemma register_option_bitvector_64_num_of_roundtrip (x : register_option_bitvector_64) : register_option_bitvector_64_of_num (num_of_register_option_bitvector_64 x) = x.
   destruct x; reflexivity.
@@ -17492,6 +17495,7 @@ Qed.
 Hint Rewrite register_option_bitvector_64_beq_iff : register_beq_iffs.
 Hint Rewrite register_option_bitvector_64_beq_refl : register_beq_refls.
 Definition register_option_bitvector_64_list : list (string * register_option_bitvector_64) := [
+  ("rocq_reservation_addr", rocq_reservation_addr);
   ("htif_tohost_base", htif_tohost_base)
 ].
 
@@ -18766,9 +18770,11 @@ Definition pma_regions_ref : register_ref _ :=
   Build_register_ref register type_of_register _ "pma_regions" pma_regions (fun x => x) (fun x => x).
 Instance dummy_register_list_PMA_Region : Inhabited (register_ref _) := populate pma_regions_ref.
 
+Definition rocq_reservation_addr_ref : register_ref _ :=
+  Build_register_ref register type_of_register _ "rocq_reservation_addr" rocq_reservation_addr (fun x => x) (fun x => x).
 Definition htif_tohost_base_ref : register_ref _ :=
   Build_register_ref register type_of_register _ "htif_tohost_base" htif_tohost_base (fun x => x) (fun x => x).
-Instance dummy_register_option_bitvector_64 : Inhabited (register_ref _) := populate htif_tohost_base_ref.
+Instance dummy_register_option_bitvector_64 : Inhabited (register_ref _) := populate rocq_reservation_addr_ref.
 
 Definition written_trigger_index_ref : register_ref _ :=
   Build_register_ref register type_of_register _ "written_trigger_index" written_trigger_index (fun x => x) (fun x => x).

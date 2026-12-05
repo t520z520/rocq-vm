@@ -22,6 +22,7 @@ Record mti_boundary_profile (h : HartState) (s : ST.regstate) (irqs : IrqLines) 
   mti_regs : R_machine_csrs (hart_csr h) s;
   mti_priv : R_privilege h s;
   mti_machine : hart_priv h = PrivM;
+  mti_not_waiting : hart_wait h = false;
   mti_hart_active : ST.register_lookup SailPostlude.sail_hart_state_reg s = ST.HART_ACTIVE tt;
   mti_empty : hart_sbuf h = nil;
   mti_old_mip : ST.register_lookup r_mip s = sail_zero64;
@@ -41,7 +42,7 @@ Record mti_boundary_profile (h : HartState) (s : ST.regstate) (irqs : IrqLines) 
   mti_no_msip : irq_msip irqs = false;
 }.
 
-Theorem paired_mti_macro_from_inner `{FloatOps} cfg irqs mtime h s ram
+Theorem paired_mti_macro_from_inner_exact `{FloatOps} cfg irqs mtime h s ram
     base size step_no exit_wait s_trap dest tt_inner :
   mti_boundary_profile h s irqs ->
   let s_irq := mti_post_update s in
@@ -57,12 +58,13 @@ Theorem paired_mti_macro_from_inner `{FloatOps} cfg irqs mtime h s ram
     hart_seq_macro_step cfg irqs mtime (ram_bus_step base size) h ram nil h' ram /\
     sail_macro_step (with_registers_and_bus (with_plain_ram_reads base size reject_effects))
       step_no exit_wait (fun _ => true) s ram false s' ram tr /\
+    s' = tick_clock_state (interrupt_try_step_state (put_sail_nextpc s_trap dest)) /\
     R_pc h' s' /\
     ST.register_lookup sail_minstret_reg s' = ST.register_lookup sail_minstret_reg s_trap /\
     ST.register_lookup sail_mtime_reg s' = bv_add_Z (ST.register_lookup sail_mtime_reg s_trap) 1.
 Proof.
   intros Hp s_irq s_body h' Hinner Hafter Hno_trigger Hdest.
-  destruct Hp as [Hr Hv Hmach Hactive Hempty Hmip Hmsip Hsig Htimer Hstce
+  destruct Hp as [Hr Hv Hmach Hwait Hactive Hempty Hmip Hmsip Hsig Htimer Hstce
     HS Hmie7 HMIE Hdeleg Hmeip Hpin Hno_meip Hno_msip].
   pose proof (R_mc_misa _ _ Hr) as Hmisa.
   pose proof (R_mc_mie _ _ Hr) as Hmie.
@@ -109,12 +111,40 @@ Proof.
     intros T oc [p b] answer q Hrun. destruct oc; exact Hrun. }
   assert (Hactive' : ST.register_lookup SailPostlude.sail_hart_state_reg s_irq = ST.HART_ACTIVE tt).
   { unfold s_irq, mti_post_update. now rewrite register_lookup_set_other by reflexivity. }
-  destruct (sail_macro_machine_interrupt_from_inner (with_plain_ram_reads base size reject_effects)
+  destruct (sail_macro_machine_interrupt_from_inner_exact (with_plain_ram_reads base size reject_effects)
     step_no exit_wait s ram s_irq s_trap ST.I_M_Timer dest tu ta tt_inner Hu_ram Hactive'
-    Ha_ram Hinner Hafter Hno_trigger) as (s' & tout & Hsail & Hpc & Hret & Htime).
+    Ha_ram Hinner Hafter Hno_trigger) as (s' & tout & Hsail & Hstate & Hpc & Hret & Htime).
   exists s', tout. split.
-  - apply hart_seq_macro_step_mti_empty; [exact Hempty | now rewrite Hmach].
-  - exact (conj Hsail (conj (eq_sym (eq_trans Hpc Hdest)) (conj Hret Htime))).
+  - apply hart_seq_macro_step_mti_empty; [exact Hempty | exact Hwait | now rewrite Hmach].
+  - exact (conj Hsail (conj Hstate (conj (eq_sym (eq_trans Hpc Hdest)) (conj Hret Htime)))).
+Qed.
+
+Theorem paired_mti_macro_from_inner `{FloatOps} cfg irqs mtime h s ram
+    base size step_no exit_wait s_trap dest tt_inner :
+  mti_boundary_profile h s irqs ->
+  let s_irq := mti_post_update s in
+  let s_body := sample_retirement_state s_irq in
+  let h' := apply_trap h true (interrupt_code IrqMTimer) (Z_to_bv 64 0) in
+  sail_run (with_registers reject_effects)
+    (Sail.trap_handler_inner ST.Machine (ST.Interrupt ST.I_M_Timer) (sail_pc s_body))
+    s_body dest s_trap tt_inner ->
+  ST.register_lookup SailPostlude.sail_hart_state_reg s_trap = ST.HART_ACTIVE tt ->
+  ST.register_lookup SailPostlude.sail_written_trigger_index_reg s_trap = None ->
+  dest = hart_pc h' ->
+  exists s' tr,
+    hart_seq_macro_step cfg irqs mtime (ram_bus_step base size) h ram nil h' ram /\
+    sail_macro_step (with_registers_and_bus (with_plain_ram_reads base size reject_effects))
+      step_no exit_wait (fun _ => true) s ram false s' ram tr /\
+    R_pc h' s' /\
+    ST.register_lookup sail_minstret_reg s' = ST.register_lookup sail_minstret_reg s_trap /\
+    ST.register_lookup sail_mtime_reg s' = bv_add_Z (ST.register_lookup sail_mtime_reg s_trap) 1.
+Proof.
+  intros Hp s_irq s_body h' Hinner Hafter Hno_trigger Hdest.
+  destruct (paired_mti_macro_from_inner_exact cfg irqs mtime h s ram
+    base size step_no exit_wait s_trap dest tt_inner
+    Hp Hinner Hafter Hno_trigger Hdest)
+    as (s' & tr & Hhart & Hmacro & _ & Hrest).
+  exists s', tr. auto.
 Qed.
 
 (* ------------------------------------------------------------------ *)
@@ -431,7 +461,7 @@ Proof.
     reflexivity.
 Qed.
 
-Theorem paired_mti_macro `{FloatOps} cfg irqs mtime h s ram
+Theorem paired_mti_macro_exact `{FloatOps} cfg irqs mtime h s ram
     base size step_no exit_wait
     (Hp : mti_boundary_profile h s irqs)
     (Hpc : R_pc h s)
@@ -443,10 +473,15 @@ Theorem paired_mti_macro `{FloatOps} cfg irqs mtime h s ram
                   (Z_to_bv 64 0))))
     (Hlegal : legalize_epc (hart_pc h) = hart_pc h) :
   let h' := apply_trap h true (interrupt_code IrqMTimer) (Z_to_bv 64 0) in
-  exists s' s_trap tr,
+  let s_body := sample_retirement_state (mti_post_update s) in
+  exists s' s_trap tr tr_writes,
     hart_seq_macro_step cfg irqs mtime (ram_bus_step base size) h ram nil h' ram /\
     sail_macro_step (with_registers_and_bus (with_plain_ram_reads base size reject_effects))
       step_no exit_wait (fun _ => true) s ram false s' ram tr /\
+    s' = tick_clock_state (interrupt_try_step_state (put_sail_nextpc s_trap (hart_pc h'))) /\
+    s_trap = trap_machine_post_state s_body (hart_pc h) /\
+    sail_run (with_registers reject_effects)
+      (trap_machine_write_fragment (hart_pc h)) s_body tt s_trap tr_writes /\
     R_pc h' s' /\
     ST.register_lookup sail_minstret_reg s' = ST.register_lookup sail_minstret_reg s_trap /\
     ST.register_lookup sail_mtime_reg s' = bv_add_Z (ST.register_lookup sail_mtime_reg s_trap) 1 /\
@@ -461,12 +496,12 @@ Theorem paired_mti_macro `{FloatOps} cfg irqs mtime h s ram
       bv_extract 11 2 (csr_mstatus (hart_csr h')) /\
     ST.register_lookup mepc_reg s_trap = csr_mepc (hart_csr h').
 Proof.
-  intros h'.
+  intros h' s_body.
   pose proof Hp as Hp_full.
-  destruct Hp as [Hr Hv Hmach Hactive Hempty Hmip Hmsip Hsig Htimer Hstce
+  destruct Hp as [Hr Hv Hmach Hwait Hactive Hempty Hmip Hmsip Hsig Htimer Hstce
     HS Hmie7 HMIE Hdeleg Hmeip Hpin Hno_meip Hno_msip].
   set (s_irq := mti_post_update s).
-  set (s_body := sample_retirement_state s_irq).
+  fold s_irq in s_body.
   assert (Hbody_mtvec :
     ST.register_lookup TrapEquivEntry.sail_mtvec_reg s_body = csr_mtvec (hart_csr h)).
   { unfold s_body, s_irq, mti_post_update.
@@ -529,10 +564,10 @@ Proof.
   { rewrite Hs_trap.
     rewrite TrapEquivMtiRun.trap_machine_post_state_preserves_trigger_index.
     exact Hbody_no_trigger. }
-  destruct (paired_mti_macro_from_inner cfg irqs mtime h s ram base size step_no
+  destruct (paired_mti_macro_from_inner_exact cfg irqs mtime h s ram base size step_no
     exit_wait s_trap (hart_pc h') tr_inner Hp_full Hinner Hafter
     Hno_trigger_trap eq_refl)
-    as (s' & tr & Hhart & Hsail & Hpc' & Hret & Htime).
+    as (s' & tr & Hhart & Hsail & Hstate & Hpc' & Hret & Htime).
   assert (Hh'_mcause : csr_mcause (hart_csr h') = mcause_mti).
   { unfold h'. cbn [interrupt_code].
     apply TrapEquivEntry.apply_trap_mti_mcause. exact Hmach. }
@@ -552,10 +587,14 @@ Proof.
   { rewrite Hbody_ms. exact Hmstat. }
   destruct (mstatus_post_fields h s_body (sail_pc s_body) Hmach Hbody_ms
     Hbody_priv Hmstat_body HMIE) as [Hms_MPIE [Hms_MIE Hms_MPP]].
-  exists s', s_trap, tr.
+  destruct Hfrag as [tr_writes Hfrag].
+  exists s', s_trap, tr, tr_writes.
   repeat split.
   - exact Hhart.
   - exact Hsail.
+  - exact Hstate.
+  - rewrite Hs_trap, Hbody_pc. now rewrite Hpc.
+  - rewrite Hbody_pc, <- Hpc in Hfrag. exact Hfrag.
   - exact Hpc'.
   - exact Hret.
   - exact Htime.
@@ -577,4 +616,41 @@ Proof.
     rewrite Hh'_mepc.
     rewrite Hbody_pc.
     symmetry. exact Hpc.
+Qed.
+
+Theorem paired_mti_macro `{FloatOps} cfg irqs mtime h s ram
+    base size step_no exit_wait
+    (Hp : mti_boundary_profile h s irqs)
+    (Hpc : R_pc h s)
+    (Hs_no_trigger : ST.register_lookup SailPostlude.sail_written_trigger_index_reg s = None)
+    (Hmtvec : bv_extract 0 2 (csr_mtvec (hart_csr h)) = Z_to_bv 2 0 \/
+              bv_extract 0 2 (csr_mtvec (hart_csr h)) = Z_to_bv 2 1 \/
+              tvec_addr (csr_mtvec (hart_csr h)) mcause_mti =
+                Some (hart_pc (apply_trap h true (interrupt_code IrqMTimer)
+                  (Z_to_bv 64 0))))
+    (Hlegal : legalize_epc (hart_pc h) = hart_pc h) :
+  let h' := apply_trap h true (interrupt_code IrqMTimer) (Z_to_bv 64 0) in
+  exists s' s_trap tr,
+    hart_seq_macro_step cfg irqs mtime (ram_bus_step base size) h ram nil h' ram /\
+    sail_macro_step (with_registers_and_bus (with_plain_ram_reads base size reject_effects))
+      step_no exit_wait (fun _ => true) s ram false s' ram tr /\
+    R_pc h' s' /\
+    ST.register_lookup sail_minstret_reg s' = ST.register_lookup sail_minstret_reg s_trap /\
+    ST.register_lookup sail_mtime_reg s' = bv_add_Z (ST.register_lookup sail_mtime_reg s_trap) 1 /\
+    ST.register_lookup mcause_mti_reg s_trap = csr_mcause (hart_csr h') /\
+    ST.register_lookup mtval_reg s_trap = csr_mtval (hart_csr h') /\
+    ST.register_lookup priv_reg s_trap = sail_privilege_of (hart_priv h') /\
+    bv_extract 7 1 (ST.register_lookup mstatus_reg s_trap) =
+      bv_extract 7 1 (csr_mstatus (hart_csr h')) /\
+    bv_extract 3 1 (ST.register_lookup mstatus_reg s_trap) =
+      bv_extract 3 1 (csr_mstatus (hart_csr h')) /\
+    bv_extract 11 2 (ST.register_lookup mstatus_reg s_trap) =
+      bv_extract 11 2 (csr_mstatus (hart_csr h')) /\
+    ST.register_lookup mepc_reg s_trap = csr_mepc (hart_csr h').
+Proof.
+  intros h'.
+  destruct (paired_mti_macro_exact cfg irqs mtime h s ram
+    base size step_no exit_wait Hp Hpc Hs_no_trigger Hmtvec Hlegal)
+    as (s' & s_trap & tr & tr_writes & Hhart & Hmacro & _ & _ & _ & Hrest).
+  exists s', s_trap, tr. auto.
 Qed.

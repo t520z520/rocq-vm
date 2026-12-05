@@ -31,7 +31,7 @@ Record PMARegion : Type := mkPMARegion {
   pma_attrs : PMAAttributes;
 }.
 
-Record PlatformConfig : Type := mkPlatformConfig {
+Record PlatformConfig : Type := BuildPlatformConfig {
   cfg_regions     : list PMARegion;
   cfg_mvendorid   : word64;
   cfg_marchid     : word64;
@@ -39,7 +39,13 @@ Record PlatformConfig : Type := mkPlatformConfig {
   cfg_mhartid     : word64;
   cfg_rsrv_exp    : N;    (* Reservation set size = 2^cfg_rsrv_exp bytes; 3 for 8B *)
   cfg_wfi_is_nop  : bool;
+  cfg_allow_spurious_sc_failure : bool;
 }.
+
+Definition mkPlatformConfig regions mvendorid marchid mimpid mhartid
+    rsrv_exp wfi_is_nop : PlatformConfig :=
+  BuildPlatformConfig regions mvendorid marchid mimpid mhartid
+    rsrv_exp wfi_is_nop true.
 
 (** Check whether the half-open interval [addr, addr + len) lies completely
     inside a PMA region. *)
@@ -102,3 +108,12 @@ Definition sail_rva20s64_platform : PlatformConfig :=
     ]
     (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0) (Z_to_bv 64 0)
     3%N false.
+
+
+(** The sequential Sail runtime never injects a spurious SC failure.
+    Keep the general architectural model available for relaxed inclusion. *)
+Definition sail_rva20s64_exact_sc_platform : PlatformConfig :=
+  let cfg := sail_rva20s64_platform in
+  BuildPlatformConfig (cfg_regions cfg) (cfg_mvendorid cfg)
+    (cfg_marchid cfg) (cfg_mimpid cfg) (cfg_mhartid cfg)
+    (cfg_rsrv_exp cfg) (cfg_wfi_is_nop cfg) false.

@@ -119,13 +119,12 @@ Qed.
 (* Small R_hart frame lemmas for the quiescent/sample/nextPC setup.    *)
 (* ------------------------------------------------------------------ *)
 
-Local Lemma quiescent_irq_xread s r :
-  sail_xread (quiescent_irq_state s) r = sail_xread s r.
+Local Lemma set_mip_xread s mip r :
+  sail_xread (ST.register_set SailIrqUpdate.r_mip mip s) r = sail_xread s r.
 Proof.
   unfold sail_xread. destruct (sail_xreg r) as [x|] eqn:Hx; [|reflexivity].
   apply sail_xreg_ordinal_range in Hx.
-  unfold quiescent_irq_state.
-  rewrite SailIrqUpdate.update_mip_state_lookup_other; [reflexivity |].
+  rewrite register_lookup_set_other; [reflexivity |].
   cbn [SailIrqUpdate.r_mip ST.register_beq]. apply Z.eqb_neq.
   lazymatch goal with
   | |- ?ord <> ?dst =>
@@ -199,67 +198,65 @@ Proof.
       rewrite register_lookup_set_other by reflexivity. exact Help.
 Qed.
 
-Lemma R_hart_quiescent_irq h s :
-  R_hart h s -> R_hart h (quiescent_irq_state s).
+Lemma R_hart_set_mip h s mip :
+  R_hart h s -> R_hart h (ST.register_set SailIrqUpdate.r_mip mip s).
 Proof.
   intro Hh. destruct Hh as [Hpc Hx Hpriv Hmc Hsc Hme Hcnt Hci Hfr Hfcsr Hpmp Hwait Hb].
   constructor.
-  - unfold R_pc in *. unfold quiescent_irq_state, sail_pc.
-    rewrite SailIrqUpdate.update_mip_state_lookup_other by reflexivity. exact Hpc.
-  - intro r. rewrite quiescent_irq_xread. apply Hx.
-  - unfold R_privilege in *. unfold quiescent_irq_state.
-    rewrite SailIrqUpdate.update_mip_state_lookup_other by reflexivity. exact Hpriv.
+  - unfold R_pc in *. unfold sail_pc.
+    rewrite register_lookup_set_other by reflexivity. exact Hpc.
+  - intro r. rewrite set_mip_xread. apply Hx.
+  - unfold R_privilege in *.
+    rewrite register_lookup_set_other by reflexivity. exact Hpriv.
   - destruct Hmc as [Hmisa Hms Hmie Hmideleg Hmedeleg Hmtvec Hmepc Hmcause Hmtval].
     constructor;
-      unfold quiescent_irq_state;
-      rewrite SailIrqUpdate.update_mip_state_lookup_other by
+      rewrite register_lookup_set_other by
         (cbn [SailIrqUpdate.r_mip ST.register_beq ST.num_of_register_bitvector_64]; reflexivity);
       assumption.
   - destruct Hsc as [Hstvec Hsscratch Hsepc Hscause Hstval Hsatp Hscounteren Hsenvcfg Hstimecmp].
     constructor;
-      unfold quiescent_irq_state;
-      try (rewrite SailIrqUpdate.update_mip_state_lookup_other by
+      try (rewrite register_lookup_set_other by
         (cbn [SailIrqUpdate.r_mip ST.register_beq ST.num_of_register_bitvector_64]; reflexivity));
       assumption.
   - destruct Hme as [Hmscratch Hmcounteren Hmcountinhibit Hmenvcfg].
     constructor;
-      unfold quiescent_irq_state;
-      try (rewrite SailIrqUpdate.update_mip_state_lookup_other by reflexivity);
-      try (rewrite SailIrqUpdate.update_mip_state_lookup_other by
+      try (rewrite register_lookup_set_other by reflexivity);
+      try (rewrite register_lookup_set_other by
         (cbn [SailIrqUpdate.r_mip ST.register_beq ST.num_of_register_bitvector_64]; reflexivity));
       assumption.
   - destruct Hcnt as [Hcy Hir]. constructor.
-    + unfold quiescent_irq_state. rewrite SailIrqUpdate.update_mip_state_lookup_other by
+    + rewrite register_lookup_set_other by
         (cbn [SailIrqUpdate.r_mip ST.register_beq ST.num_of_register_bitvector_64]; reflexivity). exact Hcy.
-    + unfold quiescent_irq_state. rewrite SailIrqUpdate.update_mip_state_lookup_other by
+    + rewrite register_lookup_set_other by
         (cbn [SailIrqUpdate.r_mip ST.register_beq ST.num_of_register_bitvector_64]; reflexivity). exact Hir.
-  - unfold R_counter_inhibit in *. unfold quiescent_irq_state.
-    rewrite SailIrqUpdate.update_mip_state_lookup_other by reflexivity. exact Hci.
-  - intro r. unfold R_fregs in *. unfold sail_fread in *. unfold quiescent_irq_state.
-    rewrite SailIrqUpdate.update_mip_state_lookup_other.
+  - unfold R_counter_inhibit in *. rewrite register_lookup_set_other by reflexivity. exact Hci.
+  - intro r. unfold R_fregs in *. unfold sail_fread in *. rewrite register_lookup_set_other.
     2: { apply register_bitvector_64_beq_false.
          pose proof (sail_freg_num_range r).
          change (ST.num_of_register_bitvector_64 ST.mip) with 87. lia. }
     apply Hfr.
-  - unfold R_fcsr in *. unfold quiescent_irq_state.
-    rewrite SailIrqUpdate.update_mip_state_lookup_other by reflexivity. exact Hfcsr.
+  - unfold R_fcsr in *. rewrite register_lookup_set_other by reflexivity. exact Hfcsr.
   - destruct Hpmp as [Hcfg Haddr].
     unfold sail_pmpcfg_at in Hcfg. unfold sail_pmpaddr_at in Haddr.
     constructor; intro i.
-    + unfold sail_pmpcfg_at, quiescent_irq_state.
-      rewrite SailIrqUpdate.update_mip_state_lookup_other by reflexivity. exact (Hcfg i).
-    + unfold sail_pmpaddr_at, quiescent_irq_state.
-      rewrite SailIrqUpdate.update_mip_state_lookup_other by reflexivity. exact (Haddr i).
-  - unfold R_wait in *. unfold sail_hart_state, quiescent_irq_state.
+    + unfold sail_pmpcfg_at.
+      rewrite register_lookup_set_other by reflexivity. exact (Hcfg i).
+    + unfold sail_pmpaddr_at.
+      rewrite register_lookup_set_other by reflexivity. exact (Haddr i).
+  - unfold R_wait in *. unfold sail_hart_state.
     destruct Hwait as [Hwt Hwf]. split.
-    + rewrite SailIrqUpdate.update_mip_state_lookup_other by reflexivity. exact Hwt.
-    + rewrite SailIrqUpdate.update_mip_state_lookup_other by reflexivity. exact Hwf.
+    + rewrite register_lookup_set_other by reflexivity. exact Hwt.
+    + rewrite register_lookup_set_other by reflexivity. exact Hwf.
   - destruct Hb as [Hsb Htrig Hev Help]. constructor.
     + exact Hsb.
-    + unfold quiescent_irq_state. rewrite SailIrqUpdate.update_mip_state_lookup_other by reflexivity. exact Htrig.
-    + unfold quiescent_irq_state. rewrite SailIrqUpdate.update_mip_state_lookup_other by reflexivity. exact Hev.
-    + unfold quiescent_irq_state. rewrite SailIrqUpdate.update_mip_state_lookup_other by reflexivity. exact Help.
+    + rewrite register_lookup_set_other by reflexivity. exact Htrig.
+    + rewrite register_lookup_set_other by reflexivity. exact Hev.
+    + rewrite register_lookup_set_other by reflexivity. exact Help.
 Qed.
+
+Lemma R_hart_quiescent_irq h s :
+  R_hart h s -> R_hart h (quiescent_irq_state s).
+Proof. apply R_hart_set_mip. Qed.
 
 Lemma R_hart_sample_retirement h s :
   R_hart h s -> R_hart h (sample_retirement_state s).

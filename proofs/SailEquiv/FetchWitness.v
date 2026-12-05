@@ -167,7 +167,7 @@ Proof.
     change (Some (I_OpImm AluADD rvc_x0 rvc_x0 (Z_to_bv 64 0)))
       with (decode16 (Z_to_bv 16 1)).
     eapply Fetch_Compressed; [reflexivity | | reflexivity].
-    eapply (FetchHalf_BusOk _ _ _ _ _ _ []); [apply Trans_Bare | |]; vm_compute;
+    eapply (FetchHalf_BusOk translate_addr _ _ _ _ _ _ []); [apply Trans_Bare | |]; vm_compute;
       try reflexivity; discriminate. }
   destruct Hfetch as [ic Hfetch].
   eexists. split.

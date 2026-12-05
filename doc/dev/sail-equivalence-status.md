@@ -55,6 +55,53 @@ the generated `Sail.execute` dispatcher in both RVC certificates. The
 initialization, boot-argument, and paired CSR decode theorems are closed
 under the global context.
 
+`InitHartEquiv_Translation.v` establishes an empty related S-stage TLB
+at the same configured boot state as `R_hart`. It also builds the Bare
+fetch profile from the boot boundary and explicit PMA and address premises.
+`RvcEquiv_WordMacro.v` instantiates both Bare fetch-to-tick macros for
+`C.ADDIW`, `C.SUBW`, and `C.ADDW`.
+
+On baseline `698ba9a`, `WfiEquiv_MacroMismatch.v` checked a concrete
+executable-RAM counterexample under `sail_rva20s64_platform`,
+`SailFloatOps`, and an initially clean related boot boundary. WFI advanced
+the RocqVM PC to `0x80000004`, while the Sail macro waited at `0x80000000`
+for either `exit_wait` argument and any tick policy. The proof excluded
+matching macros in both directions. Its inputs and observations are
+recorded in the plan.
+
+The repaired `Hart.v` and `Runner.v` park at WFI without retiring it,
+count waiting cycles, and commit PC + 4 and retirement on successful wake.
+An enabled interrupt takes priority over forced exit while waiting. The
+forced exit checks TW at exit, and ordinary interrupt arbitration runs
+once the hart returns to active. Runner reduction checks cover entry with
+PC unchanged and `minstret = 0`, idle waiting, and a forced machine-mode
+exit to `0x80000004` with `minstret = 1`. Separate Runner checks cover an
+enabled timer interrupt retiring WFI before interrupt dispatch, and the
+supervisor TW trap on forced exit.
+
+`WfiEquiv_EntryMacro.v` pairs WFI entry and a clock tick with full `R_hart`
+preservation given matching actual fetch and Sail active-body runs plus
+the stated pre-wait relation and clock filter. `fetch_wfi_length_four`
+justifies the four-byte PC advance at wake. The repaired MTI composition
+includes the active-hart guard.
+
+`WfiEquiv_MacroAgreement.v` checks actual RocqVM and Sail RAM-backed entry
+macros on the same instruction image. Both wait with PC `0x80000000`,
+`mcycle = 1`, `minstret = 0`, and the same RAM after the scheduled tick.
+The checked Sail entry supports either `exit_wait` argument. The full
+213-file serial rebuild passed on 2026-12-05.
+
+`WfiEquiv_IdleSail.v` pairs an idle WFI round with the generated Sail
+`run_hart_waiting`, the actual `try_step`, and a clock tick. The proof
+assumes the matched IRQ inputs, a false generated wake gate, and the
+explicit clock filter. It preserves full `R_hart` and platform state.
+The idle module passed its targeted Rocq check after the serial rebuild.
+
+`BoundarySafetyTransfer.v` proves the finite-schedule safety consequence
+conditional on a relation-preserving one-step simulation with a preserved
+invariant. It returns a matching Hart schedule, safety at every recorded
+Sail boundary, and the final state relation.
+
 For S-stage Sv39, the two translation entry points agree on successful
 canonical TLB misses, noncanonical addresses, and the covered canonical
 TLB-miss faults. The generalized miss theorems use recursive checked-read
@@ -70,8 +117,8 @@ Sail `plat_term_write` extern for the composed translation theorems.
 
 `sv39_translate_cached_success_agrees` pairs a permitted hit for a related
 entry at the computed Sail slot. Both sides return the same physical address
-and no PTE reads, with no TLB update. For cross-ASID hits the theorem requires
-agreement on the G bit. `R_sv39_tlb_walk_fill` preserves the relation from
+and no PTE reads, with no TLB update. The related entries have the same
+effective G bit. `R_sv39_tlb_walk_fill` preserves the relation from
 occupied S-stage Sail slots to the RocqVM sets for all three page sizes,
 allowing the set to retain entries evicted by Sail. Under the same S-stage
 profile, `sv39_translate_cached_fault_agrees` pairs denied ordinary permissions
@@ -80,30 +127,20 @@ PTE reads. The RocqVM relation can also admit a separate walk derivation. At
 canonical addresses with translation active, its page faults with an empty
 PTE trace require a matching denied cached entry.
 
-A successful Sail walk sets the fill's global bit to the disjunction of
-the G bits in the complete PTE read trace. Reset establishes
+A successful walk sets the cached effective G to the disjunction of the G
+bits in the complete PTE read trace. The RocqVM Runner propagates the same
+bit while descending and preserves the raw leaf PTE. Reset establishes
 `R_sv39_tlb_well_formed`, and successful canonical misses preserve it through
-the actual TLB fill. The relation tracks valid leaf PTEs and guarantees that
-a leaf's G bit is included in the Sail slot's global bit. For the selected
-slot and its RocqVM witness, the lookup theorems characterize exactly when
-Sail can hit through an inherited G bit even though that witness misses.
-The case requires a matching VPN tag, a different ASID, G clear in the
-leaf, and G set in the slot. The RocqVM set can have other matching entries.
+the actual TLB fill. The relation equates effective G, so an inherited G
+allows a shared cached hit across ASIDs.
 
-The generated S-stage TLB flush computes the exact value of each slot
-without PTE reads. The all-address form preserves the occupied-slot relation
-for wildcard ASID and, with compatible global bits, for a selected ASID.
-A matching-ASID slot with inherited global status and leaf G clear survives
-in Sail while the same flush removes every RocqVM witness for that slot.
-
-Canonical address-selective invalidation agrees on the VPN tag for 4 KiB,
-2 MiB and 1 GiB pages. The all-ASID form preserves the occupied-slot relation.
-The specified-ASID form requires global compatibility for the selected
-tag and ASID. The shared-hit wrapper derives a RocqVM witness from the actual
-Sail lookup and this state relation, with the matching-ASID or global-bit
-condition. An allowed miss followed immediately by the same query returns
-the same physical address on both sides, with all PTE reads in the first
-translation.
+The generated S-stage TLB flush computes each slot without PTE reads.
+All-address and canonical address-selective invalidation preserve the
+occupied-slot relation for wildcard and specified ASIDs. The address
+comparison handles 4 KiB, 2 MiB and 1 GiB pages. The shared-hit wrapper
+derives a RocqVM witness from Sail's actual lookup. An allowed miss followed
+immediately by the same query returns the same physical address on both
+sides, with all PTE reads in the first translation.
 
 For aligned W8 PTE reads, `R_pte_pma_regions` relates ordered, nonwrapping
 PMA tables, including overlapping regions, and compares the effective PTE
@@ -146,9 +183,8 @@ this request.
 body to the RocqVM SFENCE.VMA step for all four VA and ASID selector
 combinations. It preserves the well-formed TLB relation and relates the
 hart states at the explicit PC advance. The successful profile uses
-canonical specified VAs and compatible global bits for selected entries
-when an ASID is specified. The actual instruction also witnesses the
-inherited-G mismatch after scoped invalidation. In User mode or Supervisor
+canonical specified VAs. The exact effective-G relation covers a
+specified ASID. In User mode or Supervisor
 mode with TVM set, the Sail body returns illegal instruction with unchanged
 registers and RocqVM takes the illegal-instruction trap. This comparison
 ends at the Sail instruction-body boundary.
@@ -165,6 +201,11 @@ Sail `ExecuteAs` result, including `UTYPE` for `C.LUI`. The two macro
 corollaries compare PC, GPRs, retirement counters, unchanged RAM and the
 Sail `mtime` increment. The dispatcher-level statements inherit externs
 from the generated Sail model, visible in `Print Assumptions`.
+
+The concrete WFI fixture also excludes exact `R_hart` when the external
+Sail tick is skipped. The schedule proofs carry an admissibility premise
+at every boundary. The shared clock condition requests one Sail tick per
+macro and relates RocqVM's sampled `mtime` input to the Sail pre-state.
 
 ## Reproduce the checks
 
@@ -241,7 +282,7 @@ Print Assumptions sv39_injected_abort_walk_trace_shape.
 Print Assumptions sv39_translate_injected_abort_walk_agrees.
 Print Assumptions sail_sv39_flush_sfence_handler_run.
 Print Assumptions sv39_sfence_vma_step_agrees.
-Print Assumptions sv39_execute_sfence_inherited_global_mismatch.
+Print Assumptions sv39_sfence_filter_preserves_tlb.
 Print Assumptions sv39_sfence_vma_denied_step_agrees.
 Print Assumptions sv39_sfence_vma_all_then_translate_twice.
 Print Assumptions qemu_virt_clint_hole_pte_no_busfault.
@@ -249,16 +290,16 @@ Print Assumptions sv39_clint_hole_pma_denies.
 Print Assumptions sv39_clint_hole_translation_disagrees.
 Print Assumptions sail_sv39_flush_va_matches.
 Print Assumptions sail_sv39_flush_va_all_asids_agrees.
-Print Assumptions sv39_flush_va_inherited_global_breaks_relation.
+Print Assumptions sv39_flush_va_preserves_tlb.
 Print Assumptions sv39_translate_shared_lookup_hit_agrees.
 Print Assumptions sv39_translate_miss_then_repeat_agrees.
 Print Assumptions pte_sail_failure_excludes_run.
 Print Assumptions sv39_translate_protected_root_abort.
 Print Assumptions sv39_success_walk_entry_fields_and_global_agree.
 Print Assumptions sv39_translate_canonical_success_preserves_tlb_on_miss.
-Print Assumptions sv39_tlb_inherited_global_hit_iff.
+Print Assumptions sail_sv39_cached_entry_match_agrees.
 Print Assumptions sail_sv39_flush_all_establishes.
-Print Assumptions sv39_flush_all_va_inherited_global_breaks_relation.
+Print Assumptions sv39_flush_all_va_preserves_tlb.
 Print Assumptions sail_pma_check_pte.
 Print Assumptions sv39_pmp_matches_from_legal_table.
 Print Assumptions sv39_pmp_scan_agrees.
@@ -434,7 +475,8 @@ Print Assumptions sail_translate_tlb_miss_sv39_ad_fault.
 Print Assumptions pmp_all_off_agrees.
 Print Assumptions pmp_check_tor0_sail_unlocked.
 Print Assumptions sail_legalize_xepc_agrees.
-Print Assumptions wfi_no_pending_pc_disagrees.
+Print Assumptions step_wfi_enters_wait.
+Print Assumptions step_waiting_wfi_forced_tw_trap.
 Print Assumptions sail_run_hart_waiting_forced_supervisor_tw.
 Print Assumptions sail_decode_c_addi_runs.
 Print Assumptions sail_fetch_decode_c_nop_bare_machine.
@@ -515,9 +557,10 @@ does it mean a theorem specialized to `SailFloatOps` has no axioms.
 | `Sv39EquivTlbHit.v`, `Sv39EquivTlbHitBody.v`, `Sv39EquivTranslateHit.v` | Compares tags and addresses for 4 KiB, 2 MiB and 1 GiB entries. Pairs permitted hits in the selected slot with no PTE reads and proves that a walk fill preserves the correspondence from occupied S-stage Sail slots to entries in RocqVM's abstract TLB. |
 | `Sv39EquivTlbMiss.v`, `Sv39EquivTranslateFault.v`, `Sv39EquivTranslateSuccess.v` | Relate a failed selected-slot match to a Sail lookup miss and compose the miss through canonical success and fault translation, including occupied slots. |
 | `Sv39EquivVmHitFault.v`, `Sv39EquivTlbHitFault.v` | Factor the RocqVM permission check into access and A/D checks, characterize empty-trace cached page faults, and pair the two denied Sail hit paths with RocqVM through both translation entry points. |
-| `Sv39EquivTlbInvariant.v` | Establishes the valid-leaf slot relation at reset, preserves it on successful canonical fills, and characterizes ASID mismatches due to inherited G. |
-| `Sv39EquivTlbFlush.v` | Computes each slot through the actual Sail S-stage flush, relates all-address flushes, and proves when inherited G prevents a RocqVM witness after ASID-specific invalidation. |
-| `Sv39EquivTlbFlushTag.v`, `Sv39EquivTlbFlushVa.v` | Relate address-selective invalidation for canonical VAs, prove the occupied-slot relation for the all-ASID form and under the selected-ASID compatibility condition, and characterize loss of all witnesses in the inherited-global case. |
+| `Sv39EquivTlbInvariant.v` | Establishes the valid-leaf slot relation at reset, preserves it on successful canonical fills, and proves selected-slot matching using exact effective G. |
+| `Sv39EquivTlbFlush.v` | Computes each slot through the actual Sail S-stage flush, relates all-address flushes, and retains a shared witness through ASID-specific invalidation. |
+| `Sv39EquivTlbFlushTag.v`, `Sv39EquivTlbFlushVa.v` | Relate address-selective invalidation for canonical VAs, and preserve the occupied-slot relation for wildcard and specified ASIDs. |
+| `TlbBoundaryPolicy.v` | Relates exact S-stage occupancy, pairs selected hits and misses, proves fill and SFENCE preservation and relaxed-set realization, and checks the concrete VPN 0/64 collision. |
 | `Sv39EquivTlbQuery.v` | Derive the paired cached result from the actual selected Sail slot, and compose a successful fill with an immediate repeated translation. |
 | `Sv39EquivCheckedPteAbort.v`, `Sv39EquivPtwAbort.v`, `Sv39EquivRootAbort.v` | Inject a failed PTE RAM response after successful protection checks, preserve the attempted transaction in the failure prefix through translation, and compare it with the RocqVM guest access fault. |
 | `Sv39EquivPtePma.v`, `Sv39EquivPtePmp.v`, `Sv39EquivProtectedPte.v`, `Sv39EquivProtection.v` | Compare the installed protection checks at aligned PTE addresses and compose a protection denial through canonical translation, including prior successful PTE reads. |
@@ -545,7 +588,28 @@ does it mean a theorem specialized to `SailFloatOps` has no axioms.
 | `TrapEquivProjection.v` | Projects `mcause`, `mstatus` (`MPIE`/`MIE`/`MPP`), `mepc`, `mtval`, and `cur_privilege` from the MTI write fragment and relates them to `take_trap` (noting Sail writes `mepc = pc` and `MPV`/`GVA`, while RocqVM writes `legalize_epc pc` and does not write `MPV`/`GVA`). |
 | `TrapEquivMtiRun.v` | Proves the full `sail_run` of `Sail.trap_handler_inner ST.Machine (ST.Interrupt ST.I_M_Timer) pc` under `with_registers reject_effects`, equates its post-state to `trap_machine_post_state`, and derives the `TrapEquivProjection` and frame lemmas. |
 | `PrivEquiv_MretSret.v` | Matches the successful Sail `MRET`/`SRET` execution bodies with `exec_mret`/`exec_sret` and preserves `R_hart` after installing the Sail `nextPC` as PC. Requires aligned EPC and consistent SD, plus the stated privilege/extension and MPP/MPV or TSR conditions. Separate lemmas verify selected illegal Sail outcomes; fetch-to-tick and paired trap paths are not covered. |
-| `WfiEquiv.v`, `WfiEquivWake.v` | Checked WFI entry and wake primitives and wake-gate correspondence given a related pending read. Sail leaves PC on WFI during wait and commits on wake; the handwritten model advances at entry. For S-mode `TW=1`, Sail's forced exit checks TW, while the handwritten model faults immediately. A phase-aware PC bridge reaches agreement at the post-wake commit; a unified counter/trap schedule is still open. |
+| `TryStepIllegal.v` | Pairs the generated non-retiring illegal-instruction postlude for either active or waiting dispatch with an explicit run of its guest exception handler. |
+| `WfiEquiv_BareMacro.v` | Composes the actual RAM word, both fetch paths, generated WFI entry, and clock accounting for a quiescent aligned Bare Machine boundary. Preserves full `R_hart` and establishes the saved WFI invariant. |
+| `WfiBoundary.v`, `WfiEquiv_ActiveBody.v` | Checks the saved WFI word and fallthrough invariant at entry and across wait ticks, and verifies the generated 32-bit active WFI dispatch from a matching fetch. |
+| `MisaPreservation.v`, `InitHartEquiv_Translation.v` | Proves handwritten MISA invariance and establishes boot correspondence for empty cache and exact TLB slots, initialized CLINT and active WFI state. |
+| `WfiEquiv_WakeMacro.v` | Pairs successful wake and retirement through the actual waiting dispatcher, PC commit and one tick. Preserves full `R_hart` from corresponding IRQ update and pending read, with the fallthrough and retirement latch supplied by the related boundary. |
+| `IrqEquivMtiFullState.v` | Preserves full `R_hart` through the actual MTI trap write fragment, PC commit and clock tick under the stated machine-state invariants. |
+| `FaultTlbFixture.v` | Runs a cross-page instruction fetch in Runner. The second halfword faults with cause 12 and preserves the successful first translation. |
+| `SigEquiv.v`, `SigVersionFixture.v` | Pair the Sail signal-generator version and platform offsets with the selected board. Cover the actual version-load macro, the guest-offset fault, set/clear writes and rejection of reserved bits. The version store preserves state while the MMIO router reads the hart ID. |
+| `STCEStickyTransition.v` | Checks the generated timer update, CSR transition and next pending read. Runner executes the matching CSR instruction and retains the sampled STIP after STCE is cleared. |
+| `SailScExecution.v`, `SailLrScRoundFixture.v` | Composes the generated SC register result and reservation clear after a successful memory return, and exposes the error return without the clear. Runs LR.W and two SC.W instructions through both interpreters to check loaded data, store success, unreserved failure and final RAM. |
+| `IrqEquivUpdateFull.v`, `IrqEquivGetPendingSet.v`, `IrqEquivSourceMipBridge.v` | Checks generated MIP materialization with SIG, the standard M/S pending groups and six source interrupt bits, including the STCE-controlled timer value. |
+| `CsrEquiv_MisaConfigured.v` | Checks MISA legalization and the actual generated CSR write for any 64-bit input at the configured MISA value. |
+| `IrqEquivSelect.v` | Proves all six supported interrupt priorities and the machine-before-supervisor group choice under a supported pending-bit invariant. The pure selection result is independent of the actual generated monadic reads. |
+| `MtvecInvariant.v` | Proves direct/vectored modes remain supported through CSR writes, each handwritten hart step and paired executions. |
+| `LrScEquiv.v` | Checks typed Sail reservation writes, queries and cancellation over a shared state and proves the aligned W4/W8 granule condition. The supplied memory-run theorem composes with the generated LR register result. |
+| `CauseLegalizationFull.v` | Proves generated and handwritten cause CSR legalizers agree on every 64-bit value in the configured profile. The exact Machine-mode CSR writes then return and store the legalized source value. |
+| `ClintEquiv_TimerW8.v` | Pairs symbolic W8 loads and stores of both hart-zero CLINT timer registers. The writes preserve clock, comparator and MSIP correspondence. |
+| `CauseLegalizationFixture.v` | Checks representative source and Sail cause legalizations and proves agreement for every low-six-bit cause, both interrupt flags and both CSR destinations. Privileged ISA 1.12 rejects hardware-error cause 19 in `mcause`. |
+| `ClintEquiv_Inputs.v` | Derives the common pre-step `mtime`, MSIP and MTIP inputs from related CLINT states for both board semantics. |
+| `ICacheBoundary.v` | Relates cache bytes and halfword hits to RAM and proves byte-coherence preservation for every successful compressed or base fetch in the stated Bare RAM profile. |
+| `ClintEquiv_Profile.v` | Shows that the relational router and Runner share the Sail CLINT transaction outcome and verifies W8 MSIP and hole behavior separately for the supported one-hart Sail configuration and default QEMU virt. Also checks the actual Sail W8 MSIP read and write and preservation of the related CLINT state through a clock tick. |
+| `WfiEquiv.v`, `WfiEquivWake.v` | WFI entry and waiting primitives, a wake-gate correspondence given a related pending read, and generated Sail pending and forced-exit outcomes. The RocqVM lemmas cover timed stay, pending wake, successful forced exit, and the TW trap. |
 | `MachineRegisterEquiv.v` | Defines a typed privilege and machine CSR slice for trap/interrupt composition, preserved by quiescent IRQ update, retirement sampling, and installing Sail `nextPC`. It relates runtime `misa.C` and `mstatus.MIE/TW` to RocqVM bits. Synthesized pending values are deliberately not identified with a raw stored CSR; this is not full `R_hart`. |
 | `HartStateEquiv.v` | Defines full `R_hart` combining `R_pc`, `R_xregs`, `R_privilege`, `R_machine_csrs`, `R_counters`, `R_counter_inhibit`, supervisor CSRs, remaining machine CSRs, `R_fregs`/`R_fcsr`, all 16 PMP entries, WFI `R_wait`, and clean boundary invariants, with projection lemmas. |
 | `FloatEquiv_Freg.v`, `FloatEquiv_Dirty.v`, `FloatEquiv_Rel.v`, `FloatEquiv_Op.v`, `FloatEquiv_Unary.v`, `FloatEquiv_MinMax.v` | Proves instruction-body equivalence for RV64F/D binary arithmetic (`FADD`/`FSUB`/`FMUL`/`FDIV`), square-root (`FSQRT.S`/`FSQRT.D`), and `FMIN`/`FMAX` (`S`/`D`, with explicit `Heval` premise where `Sail.fle_{S,D}` vs `riscv_f{32,64}Lt_quiet` differ) between `Sail.execute` and `Hart.v` with `SailFloatOps`, including `dirty_fd_context`, `accrue_fflags`, and the `fflags` bit-slice equivalence `R_fcsr_accrue_bridge_holds`. |
@@ -680,10 +744,38 @@ generated files verbatim; some lines contain whitespace from the exporter.
   not define these. Audit opaque externs such as `load_reservation` and
   `plat_term_write` before treating all platform behavior as typed monad effects.
 
-For startup, relate the generated Sail reset execution to the configured
-boot-state relation. General `R_hart` preservation, general decoder
+`ActualResetRHart.v` relates the generated Sail reset and boot setup from
+the configured register seed to `R_hart`. General `R_hart` preservation, general decoder
 equivalence, sequential bisimulation, relaxed inclusion, and
 `exec_sys_step_sound` remain open. For relaxed inclusion, specify the
 closure and observations used by the safety property.
 The QEMU `virt` peripherals and multi-hart interleavings remain separate
 from this Sail comparison.
+
+
+### Direct translation and boundary adapters
+
+* `DirectTlbInvariant.v`, `DirectSlotsCompatibility.v`, and
+  `DirectFetchSlots.v` connect Sail's S-stage slots to the direct-map
+  RocqVM translation and fetch path. The relation distinguishes an
+  empty slot, a hit, and successful replacement after a walk, including
+  a first-half fill retained across a second-half fetch fault.
+* `DirectTlbRunnerFixture.v` checks executable hit and eviction behavior
+  on the Sail board and the ordinary Runner's page-walk behavior.
+* `SeqMacroOutcome.v` and `BoundaryOutcomeAgreement.v` give a common
+  source/Sail boundary-outcome vocabulary. `SailPhysicalBus.v` supplies
+  the typed external RAM and ROM interpreter. `BoardMmioTrace.v` defines
+  the source-side CLINT/SIG transaction projection and proves RAM disjointness.
+  `SailPhysicalBusEmbed.v` lifts the checked plain RAM macros to the board handler.
+* `SailBoardInputs.v`, `IrqEquivPendingMask.v`, `IrqEquivMipWord.v`,
+  `IrqEquivPriorityDispatch.v`, and `IrqEquivLatchValues.v` align board
+  input/tick sampling, exact pending words, enable latches, and selected
+  cause and target privilege under their stated premises.
+
+* `DirectTranslationBisim.v` checks the reverse projection for direct
+  translation and exact SFENCE slot/set filtering. `HartTranslationPolicy.v`
+  connects complete labelled macros when both policies use Bare addresses.
+* `MisalignedPmaBoundaryFixture.v` checks the remaining scalar store
+  discrepancy at the upper edge of RAM. The Sail check rejects the full
+  range before any write, while the current Runner buffers the writable
+  prefix and reports the start of the denied chunk.

@@ -75,15 +75,17 @@ Lemma set_sbuf_nil_of_empty h :
 Proof. intro H. destruct h. cbn in *. subst. reflexivity. Qed.
 
 Lemma boundary_interrupt_mti `{FloatOps} cfg irqs mtime h
+    (Hwait : hart_wait h = false)
     (Hsel : select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime =
       Some IrqMTimer) :
   hart_boundary_action cfg irqs mtime h HInternal
     (apply_trap h true (interrupt_code IrqMTimer) (Z_to_bv 64 0)).
-Proof. econstructor. exact Hsel. Qed.
+Proof. econstructor; assumption. Qed.
 
 Lemma hart_seq_macro_step_mti_set_sbuf `{FloatOps} (B : Type) (bus : BusSlaveRel B)
     cfg irqs mtime h (b : B)
     (Hsbuf : hart_sbuf h = [])
+    (Hwait : hart_wait h = false)
     (Hsel : select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime =
       Some IrqMTimer) :
   let h1 := apply_trap h true (interrupt_code IrqMTimer) (Z_to_bv 64 0) in
@@ -94,7 +96,7 @@ Proof.
   assert (Hsbuf1 : hart_sbuf h1 = []) by (unfold h1; rewrite hart_sbuf_apply_trap; exact Hsbuf).
   eapply SeqMacro with (ev := HInternal) (h1 := h1) (b1 := b) (b2 := b).
   - exact Hsbuf.
-  - apply boundary_interrupt_mti. exact Hsel.
+  - apply boundary_interrupt_mti; assumption.
   - constructor.
   - cbn [hart_event_txns]. rewrite Hsbuf1. constructor.
 Qed.
@@ -102,6 +104,7 @@ Qed.
 Lemma hart_seq_macro_step_mti_empty `{FloatOps} (B : Type) (bus : BusSlaveRel B)
     cfg irqs mtime h (b : B)
     (Hsbuf : hart_sbuf h = [])
+    (Hwait : hart_wait h = false)
     (Hsel : select_pending_interrupt (hart_csr h) (hart_priv h) irqs mtime =
       Some IrqMTimer) :
   hart_seq_macro_step cfg irqs mtime bus h b []
@@ -116,7 +119,7 @@ Proof.
     = apply_trap h true 7 (Z_to_bv 64 0)).
   { apply set_sbuf_nil_of_empty.
     rewrite hart_sbuf_apply_trap. exact Hsbuf. }
-  pose proof (hart_seq_macro_step_mti_set_sbuf B bus cfg irqs mtime h b Hsbuf Hsel) as Hseq.
+  pose proof (hart_seq_macro_step_mti_set_sbuf B bus cfg irqs mtime h b Hsbuf Hwait Hsel) as Hseq.
   cbn zeta in Hseq.
   rewrite Hsb in Hseq. cbn in Hseq.
   rewrite Hs7 in Hseq.
