@@ -288,7 +288,7 @@ Local Lemma s_stage_walk_fault_kind cfg cs base size va s ram level table txns f
   fault = ST.PTW_No_Permission tt \/ fault = ST.PTW_No_Access tt.
 Proof. induction 1; auto. Qed.
 
-Theorem sv39_translate_canonical_fault_agrees_on_miss cfg cs tlb vm_priv vm_access
+Theorem sv39_translate_canonical_fault_agrees_on_miss_with_context cfg cs tlb vm_priv vm_access
     base size va s ram access priv txns fault :
   let eff := effective_priv cs vm_priv vm_access in
   let table := Sail._get_Satp64_PPN (Sail.Mk_Satp64 (csr_satp cs)) in
@@ -318,6 +318,8 @@ Theorem sv39_translate_canonical_fault_agrees_on_miss cfg cs tlb vm_priv vm_acce
       (Sail.translateAddr (ST.Virtaddr va) access priv) (s, ram)
       (Values.Err (context, tt)) (s, ram) tr /\
     ptw_read_txns base size tr = txns /\
+    Sail.build_exception_context (ST.Virtaddr va) (Sail.zeros' 64) access fault ST.S_Stage =
+      ST.returnM context /\
     Sail.exceptionType_bits_forwards (ST.ExceptionContext_trap context) =
       Z_to_bv 6 (exception_code (sv39_walk_exception vm_access fault)) /\
     ST.ExceptionContext_excinfo context = va /\
@@ -375,6 +377,48 @@ Proof.
     eq_refl Hslot Hmode Hmode_trace Hukte Hukte_trace Hvm Hmiss Htrace Hbuild)
     as [Htranslated [tr [Hrun Hproject]]].
   split; [exact Htranslated |]. exists tr, context. repeat split; assumption.
+Qed.
+
+Theorem sv39_translate_canonical_fault_agrees_on_miss cfg cs tlb vm_priv vm_access
+    base size va s ram access priv txns fault :
+  let eff := effective_priv cs vm_priv vm_access in
+  let table := Sail._get_Satp64_PPN (Sail.Mk_Satp64 (csr_satp cs)) in
+  translation_active cs eff = true ->
+  sv39_va_canonical va = true ->
+  sv39_permission_priv eff priv ->
+  sv39_permission_access vm_access access ->
+  ST.register_lookup (ST.R_bitvector_64 ST.satp) s = csr_satp cs ->
+  ST.register_lookup (ST.R_bitvector_64 ST.mstatus) s = csr_mstatus cs ->
+  s_stage_tlb_misses s (satp_asid (csr_satp cs)) (Sail.zeros' 14) (va_vpn va) ->
+  @eq_vec 1 (Sail._get_Misa_S (ST.register_lookup (ST.R_bitvector_64 ST.misa) s))
+    (MachineWord.N_to_word 1 1) = true ->
+  Sail._get_Mstatus_SXL (ST.register_lookup (ST.R_bitvector_64 ST.mstatus) s) =
+    MachineWord.N_to_word 2 2 ->
+  (priv = ST.User ->
+    Sail._get_SEnvcfg_UKTE (ST.register_lookup (ST.R_bitvector_64 ST.senvcfg) s) =
+      MachineWord.N_to_word 1 0) ->
+  Sail._get_MEnvcfg_SSE (ST.register_lookup (ST.R_bitvector_64 ST.menvcfg) s) =
+    MachineWord.N_to_word 1 0 ->
+  Sail._get_MEnvcfg_PBMTE (ST.register_lookup (ST.R_bitvector_64 ST.menvcfg) s) =
+    MachineWord.N_to_word 1 0 ->
+  sv39_translate_fault_reads cfg cs eff vm_access base size va s ram access priv table txns fault ->
+  translate_addr cfg cs tlb vm_priv vm_access va txns
+    (TransFault (sv39_walk_exception vm_access fault)) /\
+  exists tr context,
+    sail_run (registers_and_pte_reads base size)
+      (Sail.translateAddr (ST.Virtaddr va) access priv) (s, ram)
+      (Values.Err (context, tt)) (s, ram) tr /\
+    ptw_read_txns base size tr = txns /\
+    Sail.exceptionType_bits_forwards (ST.ExceptionContext_trap context) =
+      Z_to_bv 6 (exception_code (sv39_walk_exception vm_access fault)) /\
+    ST.ExceptionContext_excinfo context = va /\
+    ST.ExceptionContext_excinfo_is_gva context = false.
+Proof.
+  intros eff table Hactive Hcanon Hpriv Haccess Hsatp Hstatus Hmiss Hmisa Hsxl Huser Hsse Hpbmt Hreads.
+  destruct (sv39_translate_canonical_fault_agrees_on_miss_with_context cfg cs tlb vm_priv vm_access
+    base size va s ram access priv txns fault Hactive Hcanon Hpriv Haccess Hsatp Hstatus Hmiss
+    Hmisa Hsxl Huser Hsse Hpbmt Hreads) as (Hsource & tr & context & Hrun & Htrace & _ & Hcode & Hva & Hgva).
+  split; [exact Hsource |]. exists tr, context. repeat split; assumption.
 Qed.
 
 Theorem sv39_translate_canonical_fault_agrees cfg cs tlb vm_priv vm_access

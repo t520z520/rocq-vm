@@ -706,6 +706,51 @@ Local Ltac run_s_stage_aligned_leaf pte Hvalid Hipair Hnonleaf Hmis Hperm check 
        end;
   rewrite mr_lift_return, mr_bind_return.
 
+Theorem sail_sv39_rec_permission_rejected base size va table level access priv
+    cs s ram pte tr_read :
+  (level < 3)%nat ->
+  Sail._get_MEnvcfg_SSE (ST.register_lookup menvcfg s) = MachineWord.N_to_word 1 0 ->
+  Sail._get_MEnvcfg_PBMTE (ST.register_lookup menvcfg s) = MachineWord.N_to_word 1 0 ->
+  pte_is_valid_shape pte = true ->
+  pte_is_leaf pte = true ->
+  pte_superpage_aligned (level_of_nat level) pte = true ->
+  Sail.check_PTE_permission access priv ST.S_Stage
+      (bv_bit (csr_mstatus cs) mstatus_MXR_bit)
+      (bv_bit (csr_mstatus cs) mstatus_SUM_bit)
+      (flags_of pte) (ext_of pte) tt =
+      ST.returnM (ST.PTE_Check_Failure (tt, ST.PTE_No_Permission tt)) ->
+  sail_run (registers_and_pte_reads base size)
+    (Sail.read_pte (ST.Physaddr (sail_pte_addr (Z.of_nat level) va table)) 8)
+    (s, ram) (Values.Ok pte) (s, ram) tr_read ->
+  exists tr,
+    (forall global (acc : Acc (Zwf.Zwf 0) (Z.of_nat level)),
+      sail_run (registers_and_pte_reads base size)
+        (Sail._rec_pt_walk 39 (@to_sail_word 27 (va_vpn va)) access priv
+          (bv_bit (csr_mstatus cs) mstatus_MXR_bit) (bv_bit (csr_mstatus cs) mstatus_SUM_bit)
+          table (Z.of_nat level) global ST.S_Stage tt (Z.of_nat level) acc)
+        (s, ram) (Values.Err (ST.PTW_No_Permission tt, tt)) (s, ram) tr) /\
+    ptw_read_txns base size tr = ptw_read_txns base size tr_read.
+Proof.
+  intros Hlevel Hsse Hpbmt Hshape Hleaf Halign Hperm Hread.
+  assert (Hvalid : vm_pte_valid pte = true).
+  { unfold vm_pte_valid. now rewrite Hshape, Hleaf. }
+  assert (Hnonleaf : Sail.pte_is_non_leaf (flags_of pte) = false).
+  { unfold flags_of. rewrite pte_leaf_eq in Hleaf by exact Hshape.
+    now apply Bool.negb_true_iff in Hleaf. }
+  assert (Hmis : generated_ptw_misaligned (level_of_nat level) pte = false)
+    by now rewrite generated_ptw_misaligned_eq, Halign.
+  destruct (s_stage_validity_run base size s ram pte Hsse Hpbmt) as [ti [Hipair Hti]].
+  rewrite Hvalid in Hipair. change (negb true) with false in Hipair.
+  exists (tr_read ++ ti)%list. split.
+  2: now rewrite ptw_read_txns_app, Hti, app_nil_r.
+  intros global acc. destruct level as [|[|[|level]]]; try lia.
+  all: destruct acc; run_s_stage_read Hread.
+  all: rewrite <- (app_nil_r ti).
+  all: run_s_stage_aligned_leaf pte Hvalid Hipair Hnonleaf Hmis Hperm
+    (ST.PTE_Check_Failure (tt, ST.PTE_No_Permission tt)).
+  all: constructor.
+Qed.
+
 Theorem sail_sv39_rec_permission_fault base size va table level access priv vm_access vm_priv
     cs s ram pte tr_read :
   (level < 3)%nat ->
@@ -732,26 +777,9 @@ Theorem sail_sv39_rec_permission_fault base size va table level access priv vm_a
     ptw_read_txns base size tr = ptw_read_txns base size tr_read.
 Proof.
   intros Hlevel Hpriv Haccess Hsse Hpbmt Hshape Hleaf Halign HA HD Hdeny Hread.
-  pose proof (sail_sv39_permission_eq cs priv vm_priv access vm_access pte
-    Hpriv Haccess Hshape HA HD) as Hperm.
-  rewrite Hdeny in Hperm. cbn iota in Hperm.
-  assert (Hvalid : vm_pte_valid pte = true).
-  { unfold vm_pte_valid. now rewrite Hshape, Hleaf. }
-  assert (Hnonleaf : Sail.pte_is_non_leaf (flags_of pte) = false).
-  { unfold flags_of. rewrite pte_leaf_eq in Hleaf by exact Hshape.
-    now apply Bool.negb_true_iff in Hleaf. }
-  assert (Hmis : generated_ptw_misaligned (level_of_nat level) pte = false)
-    by now rewrite generated_ptw_misaligned_eq, Halign.
-  destruct (s_stage_validity_run base size s ram pte Hsse Hpbmt) as [ti [Hipair Hti]].
-  rewrite Hvalid in Hipair. change (negb true) with false in Hipair.
-  exists (tr_read ++ ti)%list. split.
-  2: now rewrite ptw_read_txns_app, Hti, app_nil_r.
-  intros global acc. destruct level as [|[|[|level]]]; try lia.
-  all: destruct acc; run_s_stage_read Hread.
-  all: rewrite <- (app_nil_r ti).
-  all: run_s_stage_aligned_leaf pte Hvalid Hipair Hnonleaf Hmis Hperm
-    (ST.PTE_Check_Failure (tt, ST.PTE_No_Permission tt)).
-  all: constructor.
+  eapply sail_sv39_rec_permission_rejected; try eassumption.
+  now rewrite (sail_sv39_permission_eq cs priv vm_priv access vm_access pte
+    Hpriv Haccess Hshape HA HD), Hdeny.
 Qed.
 
 Theorem sv39_aligned_leaf_permission_fault_agrees cfg cs vm_priv vm_access base size
@@ -1368,9 +1396,15 @@ Inductive sv39_permission_fault_reads cfg cs vm_priv vm_access base size va s ra
     pte_is_valid_shape pte = true ->
     pte_is_leaf pte = true ->
     pte_superpage_aligned (level_of_nat level) pte = true ->
-    pte_A pte = true ->
-    (vm_access = AccStore -> pte_D pte = true) ->
     pte_check_perm cs vm_priv vm_access pte = false ->
+    (forall access priv,
+      sv39_permission_priv vm_priv priv ->
+      sv39_permission_access vm_access access ->
+      Sail.check_PTE_permission access priv ST.S_Stage
+        (bv_bit (csr_mstatus cs) mstatus_MXR_bit)
+        (bv_bit (csr_mstatus cs) mstatus_SUM_bit)
+        (flags_of pte) (ext_of pte) tt =
+        ST.returnM (ST.PTE_Check_Failure (tt, ST.PTE_No_Permission tt))) ->
     sv39_permission_fault_reads cfg cs vm_priv vm_access base size va s ram level table
       [(BusLoad (sv39_walk_pte_address va level table) W8 RPTW, BusOk pte)]
 | Sv39PermissionFaultNext level table pte next :
@@ -1403,14 +1437,15 @@ Theorem sv39_permission_fault_walk_agrees cfg cs vm_priv vm_access base size va 
     ptw_read_txns base size tr = txns.
 Proof.
   intros Hlevel Hpriv Haccess Hsse Hpbmt Hreads.
-  induction Hreads as [level table pte Hbus Hshape Hleaf Halign HA HD Hdeny
+  induction Hreads as [level table pte Hbus Hshape Hleaf Halign Hdeny Hreject
      |level table pte next Hbus Hshape Hleaf HA HD HU Htail IH].
   - destruct Hbus as [Hpmp Hpma [tr [Hread Htrace]]].
     split.
     { apply PTW_LeafFault; try assumption. now right. }
     rewrite <- sv39_walk_pte_address_eq in Hread by exact Hlevel.
-    destruct (sail_sv39_rec_permission_fault base size va table level access priv vm_access vm_priv
-      cs s ram pte tr Hlevel Hpriv Haccess Hsse Hpbmt Hshape Hleaf Halign HA HD Hdeny Hread)
+    destruct (sail_sv39_rec_permission_rejected base size va table level access priv
+      cs s ram pte tr Hlevel Hsse Hpbmt Hshape Hleaf Halign
+      (Hreject access priv Hpriv Haccess) Hread)
       as [out [Hrun Hout]].
     exists out. split; [exact Hrun|now rewrite Hout].
   - destruct Hbus as [Hpmp Hpma [tr [Hread Htrace]]].

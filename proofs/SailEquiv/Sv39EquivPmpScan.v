@@ -322,14 +322,21 @@ Local Lemma pmp_match_sail_roundtrip result :
   pmp_match_to_sail (sail_match_to_pmp result) = result.
 Proof. now destruct result. Qed.
 
-Theorem sv39_pmp_matches_from_table st s pa :
+(** Per-entry matching for any byte count represented exactly by the
+    generated 64-bit width argument. The TOR/NA4/NAPOT arithmetic is
+    independent of the access kind and privilege. *)
+Theorem pmp_match_entry_from_table st s pa bytes i :
   R_sv39_pmp_table st s ->
-  (forall i, pmpcfg_mode (pmp_cfg st i) = PmpNAPOT ->
-    sv39_pmp_napot_bounds_agree (pmp_addr st i)) ->
-  R_sv39_pmp_matches st s pa.
+  (forall j, pmpcfg_mode (pmp_cfg st j) = PmpNAPOT ->
+    sv39_pmp_napot_bounds_agree (pmp_addr st j)) ->
+  @uint 64 (Sail.to_bits 64 bytes) = bytes ->
+  Sail.pmpMatchAddr (ST.Physaddr pa) (Sail.to_bits 64 bytes)
+    (sail_pmpcfg s (sv39_pmp_index i)) (sail_pmpaddr s (sv39_pmp_index i))
+    (sv39_sail_prev_pmpaddr s (sv39_pmp_index i)) =
+  ST.returnM (pmp_match_to_sail
+    (pmp_match_range (pmp_entry_range st i) (bv_unsigned pa) bytes)).
 Proof.
-  intros Htable Hnapot. constructor; [exact (sv39_pmp_table_cfg _ _ Htable) |].
-  intro i.
+  intros Htable Hnapot Hwidth.
   rewrite (sv39_pmp_table_cfg _ _ Htable i), (sv39_pmp_table_addr _ _ Htable i).
   rewrite (pmp_prev_addr_agrees st s i Htable).
   unfold Sail.pmpMatchAddr. cbn zeta.
@@ -338,7 +345,7 @@ Proof.
   destruct (pmpcfg_mode (pmp_cfg st i)) eqn:Hmode; [reflexivity | | |].
   - cbn beta iota. rewrite !pmpTORBound_zero.
     unfold Sail.zopz0zKzJ_u.
-    rewrite uint_to_bits_width, !uint_bv_unsigned64.
+    rewrite Hwidth, !uint_bv_unsigned64.
     unfold pmp_prev_addr.
     destruct (Fin.to_nat i) as [[|m] Hlt].
     all: cbn beta iota; rewrite ?Z.shiftl_mul_pow2 by lia.
@@ -361,10 +368,10 @@ Proof.
   - cbn beta iota.
     change (Z.ltb Sail.sys_pmp_grain 1) with true.
     cbn [ST.Defs.assert_exp' ST.Defs.bind ST.Interface.iMon_bind].
-    rewrite uint_to_bits_width, !uint_bv_unsigned64, Z.shiftl_mul_pow2 by lia.
+    rewrite Hwidth, !uint_bv_unsigned64, Z.shiftl_mul_pow2 by lia.
     now rewrite pmp_match_range_sail, pmp_match_sail_roundtrip.
   - cbn beta iota zeta.
-    rewrite uint_to_bits_width, !uint_bv_unsigned64.
+    rewrite Hwidth, !uint_bv_unsigned64.
     set (a := pmp_addr st i).
     set (k := count_trailing_ones 54 (bv_unsigned a)).
     set (mask := sail_napot_mask a).
@@ -374,14 +381,25 @@ Proof.
     change (raw = base) in Hbase.
     change (4 * (bv_unsigned mask + 1) = 2 ^ (k + 3)) in Hsize.
     change (ST.returnM (Sail.pmpRangeMatch (raw * 4)
-      ((raw + bv_unsigned mask + 1) * 4) (bv_unsigned pa) (width_bytes_Z W8)) =
+      ((raw + bv_unsigned mask + 1) * 4) (bv_unsigned pa) bytes) =
       ST.returnM (pmp_match_to_sail (pmp_match_range
-        (Some (Z.shiftl base 2, Z.shiftl base 2 + 2 ^ (k + 3))) (bv_unsigned pa) (width_bytes_Z W8)))).
+        (Some (Z.shiftl base 2, Z.shiftl base 2 + 2 ^ (k + 3))) (bv_unsigned pa) bytes))).
     rewrite Z.shiftl_mul_pow2 by lia.
     change (2 ^ 2) with 4.
     rewrite Hbase, <- Hsize, pmp_match_range_sail, pmp_match_sail_roundtrip.
     now replace ((base + bv_unsigned mask + 1) * 4)
       with (base * 4 + 4 * (bv_unsigned mask + 1)) by ring.
+Qed.
+
+Theorem sv39_pmp_matches_from_table st s pa :
+  R_sv39_pmp_table st s ->
+  (forall i, pmpcfg_mode (pmp_cfg st i) = PmpNAPOT ->
+    sv39_pmp_napot_bounds_agree (pmp_addr st i)) ->
+  R_sv39_pmp_matches st s pa.
+Proof.
+  intros Htable Hnapot. constructor; [exact (sv39_pmp_table_cfg _ _ Htable) |].
+  intro i. apply pmp_match_entry_from_table; try assumption.
+  apply uint_to_bits_width.
 Qed.
 
 (** All four address modes under the architectural 54-bit NAPOT register

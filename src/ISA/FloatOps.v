@@ -198,11 +198,27 @@ Class FloatOps : Type := {
   fp_u64_to_f64 : RoundingMode -> word64 -> fp_flags * word64;
 }.
 
+(** Ordered comparison for minNum/maxNum. The instruction handles NaNs and
+    a pair of signed zeros before calling this comparison. *)
+Definition fp_minmax_ordered_le sx sy (ex ey mx my : Z) :=
+  match sx, sy with
+  | false, false => if ex =? ey then mx <=? my else ex <? ey
+  | true, true => if ex =? ey then mx >=? my else ex >? ey
+  | true, false => true
+  | false, true => false
+  end.
+
+Definition f32_minmax_ordered_le (x y : word32) : bool :=
+  fp_minmax_ordered_le (f32_sign x) (f32_sign y)
+    (f32_exp x) (f32_exp y) (f32_frac x) (f32_frac y).
+
+Definition f64_minmax_ordered_le (x y : word64) : bool :=
+  fp_minmax_ordered_le (f64_sign x) (f64_sign y)
+    (f64_exp x) (f64_exp y) (f64_frac x) (f64_frac y).
+
 (** ** RISC-V FMIN / FMAX (IEEE 754-2008 minNum/maxNum with -0.0 < +0.0) *)
 
 Section FMinMax.
-  Context `{FloatOps}.
-
   Definition eval_fmin32 (v1 v2 : word32) : fp_flags * word32 :=
     let nv := if f32_is_snan v1 || f32_is_snan v2 then fflag_NV else fflag_NONE in
     if f32_is_nan v1 && f32_is_nan v2 then (nv, canon_nan32)
@@ -211,8 +227,7 @@ Section FMinMax.
     else if f32_is_zero v1 && f32_is_zero v2 then
       (nv, if f32_sign v1 then v1 else v2)
     else
-      let '(_, lt) := fp_f32_lt_quiet v1 v2 in
-      (nv, if lt then v1 else v2).
+      (nv, if f32_minmax_ordered_le v1 v2 then v1 else v2).
 
   Definition eval_fmax32 (v1 v2 : word32) : fp_flags * word32 :=
     let nv := if f32_is_snan v1 || f32_is_snan v2 then fflag_NV else fflag_NONE in
@@ -222,8 +237,7 @@ Section FMinMax.
     else if f32_is_zero v1 && f32_is_zero v2 then
       (nv, if f32_sign v1 then v2 else v1)
     else
-      let '(_, lt) := fp_f32_lt_quiet v1 v2 in
-      (nv, if lt then v2 else v1).
+      (nv, if f32_minmax_ordered_le v2 v1 then v1 else v2).
 
   Definition eval_fmin64 (v1 v2 : word64) : fp_flags * word64 :=
     let nv := if f64_is_snan v1 || f64_is_snan v2 then fflag_NV else fflag_NONE in
@@ -233,8 +247,7 @@ Section FMinMax.
     else if f64_is_zero v1 && f64_is_zero v2 then
       (nv, if f64_sign v1 then v1 else v2)
     else
-      let '(_, lt) := fp_f64_lt_quiet v1 v2 in
-      (nv, if lt then v1 else v2).
+      (nv, if f64_minmax_ordered_le v1 v2 then v1 else v2).
 
   Definition eval_fmax64 (v1 v2 : word64) : fp_flags * word64 :=
     let nv := if f64_is_snan v1 || f64_is_snan v2 then fflag_NV else fflag_NONE in
@@ -244,6 +257,5 @@ Section FMinMax.
     else if f64_is_zero v1 && f64_is_zero v2 then
       (nv, if f64_sign v1 then v2 else v1)
     else
-      let '(_, lt) := fp_f64_lt_quiet v1 v2 in
-      (nv, if lt then v2 else v1).
+      (nv, if f64_minmax_ordered_le v2 v1 then v1 else v2).
 End FMinMax.

@@ -23,6 +23,7 @@ result-*
 *.glob
 .*.aux
 .lia.cache
+.nia.cache
 .coq-native/
 
 # OCaml runner artifacts

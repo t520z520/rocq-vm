@@ -197,7 +197,10 @@ Theorem sv39_translate_cached_fault_agrees cfg cs tlb vm_priv vm_access
     Sail.exceptionType_bits_forwards (ST.ExceptionContext_trap context) =
       Z_to_bv 6 (exception_code (page_fault_exc vm_access)) /\
     ST.ExceptionContext_excinfo context = va /\
-    ST.ExceptionContext_excinfo_is_gva context = false.
+    ST.ExceptionContext_excinfo_is_gva context = false /\
+    (exists fault,
+      Sail.build_exception_context (ST.Virtaddr va) (Sail.zeros' 64) access fault ST.S_Stage =
+        ST.returnM context).
 Proof.
   intros eff asid Hactive Hcanonical Hpriv Haccess Hsatp Hstatus Hmisa Hsxl Huser Hsse Hpbmte
     Hin Hentry Hslot Hmatch Hshape Hleaf Hdeny.
@@ -230,5 +233,6 @@ Proof.
     fault context _ Hactive Hcanonical Hpriv Hsatp Hstatus Hmisa Hsxl Huser vm_access Haccess
     Htranslate Hbuild) as [tr [Hrun Htrace]].
   exists tr, context. repeat split; try assumption.
-  now rewrite Htrace, ptw_read_txns_app, Hlookup_trace, Hhit_trace.
+  - now rewrite Htrace, ptw_read_txns_app, Hlookup_trace, Hhit_trace.
+  - now exists fault.
 Qed.

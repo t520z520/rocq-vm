@@ -1014,10 +1014,12 @@ Qed.
 (* Reassembling [R_hart] for a body-level machine trap                *)
 (* ------------------------------------------------------------------ *)
 
-Lemma R_hart_trap_body_with_cause (h : HartState) (s s_trap : ST.regstate)
+Lemma R_hart_trap_body_with_cause_nondelegated (h : HartState) (s s_trap : ST.regstate)
     (is_irq : bool) (code : Z) (tval : word64)
     (Hh : R_hart h s)
-    (Hpriv : hart_priv h = PrivM)
+    (Hnondeleg : (negb (bool_decide (hart_priv h = PrivM)) &&
+      bv_bit (if is_irq then csr_mideleg (hart_csr h) else csr_medeleg (hart_csr h))
+        (Z.to_N code))%bool = false)
     (Hpc : sail_pc s_trap =
       hart_pc (trap_body_hart h is_irq code tval))
     (Hprivs : ST.register_lookup sail_priv_reg_eb s_trap =
@@ -1081,28 +1083,28 @@ Proof.
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hmisa.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hmisa.
     + exact Hms.
     + rewrite (Hframe (ST.R_bitvector_64 ST.mie)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hmie.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hmie.
     + rewrite (Hframe (ST.R_bitvector_64 ST.mideleg)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hmideleg.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hmideleg.
     + rewrite (Hframe (ST.R_bitvector_64 ST.medeleg)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hmedeleg.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hmedeleg.
     + rewrite (Hframe (ST.R_bitvector_64 ST.mtvec)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hmtvec.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hmtvec.
     + exact Hmepc.
     + exact Hmcause.
     + exact Hmtval.
@@ -1113,47 +1115,47 @@ Proof.
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hstvec.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hstvec.
     + rewrite (Hframe (ST.R_bitvector_64 ST.sscratch)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hsscratch.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hsscratch.
     + rewrite (Hframe (ST.R_bitvector_64 ST.sepc)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hsepc.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hsepc.
     + rewrite (Hframe (ST.R_bitvector_64 ST.scause)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hscause.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hscause.
     + rewrite (Hframe (ST.R_bitvector_64 ST.stval)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hstval.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hstval.
     + rewrite (Hframe (ST.R_bitvector_64 ST.satp)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hsatp.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hsatp.
     + rewrite (Hframe (ST.R_bitvector_32 ST.scounteren)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hscounteren.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hscounteren.
     + rewrite (Hframe (ST.R_bitvector_64 ST.senvcfg)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hsenvcfg.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hsenvcfg.
     + rewrite (Hframe (ST.R_bitvector_64 ST.stimecmp)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hstimecmp.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hstimecmp.
   - destruct (R_hart_machine_extra_csrs h s Hh) as
       [Hmscratch Hmcounteren Hmcountinhibit Hmenvcfg].
     constructor.
@@ -1161,34 +1163,34 @@ Proof.
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hmscratch.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hmscratch.
     + rewrite (Hframe (ST.R_bitvector_32 ST.mcounteren)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hmcounteren.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hmcounteren.
     + rewrite (Hframe (ST.R_bitvector_32 ST.mcountinhibit)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hmcountinhibit.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hmcountinhibit.
     + rewrite (Hframe (ST.R_bitvector_64 ST.menvcfg)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hmenvcfg.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hmenvcfg.
   - destruct (R_hart_counters h s Hh) as [Hcy Hir].
     constructor.
     + rewrite (Hframe ClockBridge.sail_mcycle_reg
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hcy.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hcy.
     + rewrite (Hframe ClockBridge.sail_minstret_reg
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
-      unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hir.
+      unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hir.
   - unfold R_counter_inhibit.
     pose proof (R_hart_counter_inhibit h s Hh) as Hci.
     unfold R_counter_inhibit in Hci.
@@ -1196,7 +1198,7 @@ Proof.
       ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
       ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
       ltac:(discriminate) ltac:(discriminate)).
-    unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hci.
+    unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hci.
   - intro r. pose proof (R_hart_fregs h s Hh r) as Hrf.
     unfold R_fregs in *. unfold sail_fread in *.
     rewrite Hfregs, Hrf. symmetry.
@@ -1209,7 +1211,7 @@ Proof.
       ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
       ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
       ltac:(discriminate) ltac:(discriminate)).
-    unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn;
+    unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn;
       exact (R_hart_fcsr h s Hh).
   - destruct (R_hart_pmp h s Hh) as [Hcfg Haddr].
     constructor; intro i.
@@ -1219,24 +1221,24 @@ Proof.
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
       unfold h', trap_body_hart, take_trap;
-        rewrite Hpriv; cbn; exact (Hcfg i).
+        cbn beta zeta; rewrite Hnondeleg; cbn; exact (Hcfg i).
     + unfold sail_pmpaddr_at.
       rewrite (Hframe (ST.R_vector_64_bitvector_64 ST.pmpaddr_n)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
       unfold h', trap_body_hart, take_trap;
-        rewrite Hpriv; cbn; exact (Haddr i).
+        cbn beta zeta; rewrite Hnondeleg; cbn; exact (Haddr i).
   - unfold R_wait, sail_hart_state.
     rewrite (Hframe SailPostlude.sail_hart_state_reg
       ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
       ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
       ltac:(discriminate) ltac:(discriminate)).
-    unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn;
+    unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn;
       exact (R_hart_wait h s Hh).
   - destruct (R_hart_boundary_rel h s Hh) as [Hsb Htrig Hev Help].
     constructor.
-    + unfold h', trap_body_hart, take_trap; rewrite Hpriv; cbn; exact Hsb.
+    + unfold h', trap_body_hart, take_trap; cbn beta zeta; rewrite Hnondeleg; cbn; exact Hsb.
     + rewrite (Hframe SailPostlude.sail_written_trigger_index_reg
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
@@ -1252,6 +1254,39 @@ Proof.
         ltac:(discriminate) ltac:(discriminate) ltac:(discriminate)
         ltac:(discriminate) ltac:(discriminate)).
       exact Help.
+Qed.
+
+Lemma R_hart_trap_body_with_cause (h : HartState) (s s_trap : ST.regstate)
+    (is_irq : bool) (code : Z) (tval : word64)
+    (Hh : R_hart h s)
+    (Hpriv : hart_priv h = PrivM)
+    (Hpc : sail_pc s_trap =
+      hart_pc (trap_body_hart h is_irq code tval))
+    (Hprivs : ST.register_lookup sail_priv_reg_eb s_trap =
+      sail_privilege_of (hart_priv (trap_body_hart h is_irq code tval)))
+    (Hms : ST.register_lookup sail_mstatus_reg s_trap =
+      csr_mstatus (hart_csr (trap_body_hart h is_irq code tval)))
+    (Hmepc : ST.register_lookup sail_mepc_reg s_trap =
+      csr_mepc (hart_csr (trap_body_hart h is_irq code tval)))
+    (Hmcause : ST.register_lookup sail_mcause_reg s_trap =
+      csr_mcause (hart_csr (trap_body_hart h is_irq code tval)))
+    (Hmtval : ST.register_lookup sail_mtval_reg s_trap =
+      csr_mtval (hart_csr (trap_body_hart h is_irq code tval)))
+    (Hframe : forall q : ST.register,
+      q <> sail_mcause_reg ->
+      q <> sail_mstatus_reg ->
+      q <> sail_mepc_reg ->
+      q <> sail_mtval_reg ->
+      q <> sail_mtval2_reg ->
+      q <> sail_mtinst_reg ->
+      q <> sail_priv_reg_eb ->
+      q <> sail_pc_reg ->
+      ST.register_lookup q s_trap = ST.register_lookup q s) :
+  R_hart (trap_body_hart h is_irq code tval) s_trap.
+Proof.
+  apply (R_hart_trap_body_with_cause_nondelegated h s s_trap is_irq code tval Hh);
+    try assumption.
+  rewrite Hpriv. reflexivity.
 Qed.
 
 Lemma R_hart_trap_body (h : HartState) (s s_trap : ST.regstate)

@@ -685,18 +685,486 @@ The Rocq exporter can warn and still emit valid `.v` files (for example
 `merge_kids_atoms` diagnostics on the disabled vector crypto code). Keep the
 generated files verbatim; some lines contain whitespace from the exporter.
 
+### Total translation on the Sail board
+
+`ScalarAccessBoardTranslationTotal.v` constructs the source and Sail
+runs for Bare translation, Sv39 hits and misses, and translation faults.
+Its projection gives the exact source PTE read trace. For the full
+2 GiB JSON RAM aperture, `scalar_sail_board_translation_reflects` maps
+every generated translation run to the corresponding source translation
+and RAM execution. Successful runs preserve the direct-cache relation
+and the non-TLB register frame. Faults preserve the original state,
+exception cause and virtual address. A reduced source RAM aperture
+retains a PMA denial reflection premise.
+
+### Initialized Runner and translated compressed retirement
+
+`RunnerSailEmptyICache.v` proves that any finite number of Runner rounds
+on the concrete Sail board from a shared DTB and contiguous RAM image
+has a matching silent source execution. Its image theorem requires the
+images to fit their configured regions and the RAM range to avoid wrap.
+The route, cache, store buffer, interrupt, opcode dispatch, and clock
+obligations are discharged inside the proof.
+
+`ScalarAccessBoardRvcIntWrite.v` matches compressed integer operations
+that lower to checked base operations, including symbolic C.ADDI. The
+proof covers both PC alignments and preserves the related architectural,
+direct-cache and device state through the board clock.
+`ScalarAccessFetchWordProtection.v` shows that PMP selects the same
+entry for an aligned word and its two halves. Fetch from a smaller RAM
+aperture retains the necessary footprint constraints.
+
+### Ordinary fetch faults and Bare integer retirement
+
+`ScalarAccessBoardFaultBoundary.v` uses the real Sail exception handler
+and matches architectural state after delivering the exception to M or
+delegated S. If the underlying instruction fetch gives the matching
+source/Sail fault, the theorem supplies the actual board steps, exact
+outcome and the full related boundary after the clock. The Bare
+protection-fault theorem derives the fetch witness for a word-aligned
+PMP denial and for the concrete nonexecutable CLINT base.
+
+`ScalarAccessBoardBareIntWrite.v` realizes checked Bare BaseALU
+instructions from the actual board fetch through decode, execute and
+clock. It uses the common writeback proof also used for paged and
+compressed arithmetic.
+
+### Initialized instructions and CLINT timer LOAD
+
+`ScalarAccessBoardInitialBareInt.v` pairs the actual first ADDI x0,x0,0
+from symbolic RAM containing its code word. `ScalarAccessBoardFenceI.v`
+constructs the generated FENCE.I barrier and board retirement from a
+matching base fetch, with concrete Bare and reset instances. The paired
+instruction fence clears the source I-cache and retains the direct TLB.
+`ScalarAccessBoardBareMtimeMacro.v` pairs the exact W8 CLINT mtime request
+and the actual device tick with a generated LOAD under explicit generated
+access premises.
+
+### Board macro for a translated fetch trap
+
+`ScalarAccessBoardTranslationFetchTrap.v` builds the actual generated
+fetch failure, M/S exception handler and clock from source translation
+and RAM transactions. The high-half path keeps the low-half TLB fill
+and the exact high virtual address. The low-half path covers both
+aligned PC positions. Both preserve the direct-cache and device
+relations at the next boundary. A smaller board RAM aperture retains
+the PMA reflection premise.
+
+### Read/write fence and checked timer protection
+
+`ScalarAccessBoardFenceRw.v` pairs the canonical FENCE rw,rw, including
+the actual generated barrier and the final board relation.
+`ScalarAccessBoardBareMtimeReadable.v` derives the generated readable
+MMIO check and PMP decision for the W8 CLINT mtime address and obtains
+the actual checked read from the related timer state.
+
+### Translated protection faults, branches and composed schedules
+
+`ScalarAccessBoardTranslatedFetchProtection.v` derives the actual
+generated protection fault after a successful translation, runs the
+M/S handler, and preserves the translation's TLB effect in the board
+relation. The source PMP denial can use any compatible RAM size, and
+the PMA denial uses the full configured aperture.
+`ScalarAccessBoardBranch.v` proves exact targets for all six base
+branch conditions from matched fetch, with a Bare wrapper.
+`ScalarAccessBoardBoundaryComposition.v` allows a waiting result and
+projects the actual clocked Sail schedule for any checked board chain.
+`ScalarAccessBoardBareMtimeSetup.v` derives the actual mtime address
+setup, disabled paging query, and aligned single-fragment geometry.
+
+### Relaxed Sail board schedules and reachable MISA
+
+`DirectRelaxedBoard.v` lifts direct silent Sail-board execution to
+relaxed translation with the same routing and device configuration.
+It preserves the exact final board state using silent TLB eviction.
+`ScalarAccessBoardRelaxedSchedule.v` combines the lift with the actual
+generated Sail schedule and the final board relation.
+`BoardMisaPreservation.v` proves that every reachable source hart has
+the reset MISA value, and `ScalarAccessReachableJumpAlignment.v` derives
+the corresponding enabled Sail C and S flags for related harts.
+
+`ScalarAccessBoardBareMtimeVirtualRead.v` derives the actual generated
+virtual read from related board state and source PMP permission.
+`ScalarAccessWfiEntryFromRuns.v` gives the labeled source WFI entry,
+actual generated waiting macro, and related endpoint from matched
+source fetch and generated interrupt update and active-step runs.
+
+`ScalarAccessBoardJal.v` and `ScalarAccessBoardJalr.v` pair the actual
+jump-and-link execution and clock, with a matching target PC, exact
+link register readback, and the full board relation. Each has a matched
+fetch theorem and a Bare instance.
+
+`ScalarAccessBoardMtimeFromFetch.v` pairs the full mtime LOAD from
+matched fetch and the stated machine-mode effective access profile.
+Its source trace is the RAM fetch prefix followed by the exact CLINT
+mtime request. Its output includes the actual Sail retirement, board
+clock and full related endpoint. `SailScheduleDeterminism.v` proves
+uniqueness of the generated finite schedule for fixed macro inputs.
+
+### Source replay of generated runs, TSO, and CSR writeback
+
+`ScalarAccessBoardReplay.v` replays each boundary of an actual
+generated Sail schedule given a matching source macro for each
+covered step. The final RAM and device state agrees under direct
+or relaxed source translation. `ScalarAccessBoardFenceRw.v`
+also covers FENCE.TSO, with the exact generated TSO barrier.
+`ScalarAccessMscratchWriteback.v` pairs the generated CSRRW
+mscratch body with the full source hart state and preserves its
+next-PC latch.
+
+`ScalarAccessBoardBareMtime.v` derives the instruction fetch for the
+Bare mtime macro directly from RAM. `ScalarAccessBoardWfiBoundary.v`
+packages the full board boundary for the WFI wait-and-clock postlude
+from the per-register frames and the related instruction endpoint.
+
+`ScalarAccessBoardICacheEviction.v` adds a silent source I-cache
+eviction to a matched macro, preserving the initial board relation
+and the exact generated run and clock input.
+`ScalarAccessMscratchSourceStep.v` proves the source CSRRW mscratch
+step and exact retirement behavior.
+
+### Clocked CSRRW mscratch and reachable return addresses
+
+`ScalarAccessBoardMscratch.v` pairs machine-mode CSRRW mscratch
+through generated body, retirement, and board clock. It includes
+matched-fetch and Bare variants for the checked rd=x0/x1 decodes.
+`BoardEpcAlignment.v` preserves both source exception PC low bits
+across system steps. `ScalarAccessReachableEpc.v` combines this
+with the reset MISA to derive aligned MRET/SRET targets for reachable
+source and related Sail harts.
+
+### Bare WFI entry and Zba register arithmetic
+
+`ScalarAccessBoardWfiEntry.v` derives the actual Bare RAM fetch,
+generated entry to waiting, and board tick with the full boundary
+relation. `ScalarAccessBoardInitialBareWfi.v` derives the reset
+waiting endpoint's counter filter conditions.
+`ScalarAccessBoardZba.v` covers the seven register arithmetic
+operations from matched fetch and generated decode evidence.
+`ScalarAccessZbaDecode.v` proves source decoding for the seven
+encodings and actual generated SH1ADD decode for arbitrary registers.
+`ScalarAccessCommittedRetirement.v` packages counter accounting for
+a nonsequential body whose target PC is already related.
+`ScalarAccessReturnBody.v` gives the actual MRET and SRET body runs,
+exact target PC, committed hart relation, and register frame.
+
+### Reset and translated WFI, seven Zba decoders
+
+`ScalarAccessBoardResetWfi.v` starts WFI from the real board reset
+state given the RAM instruction word. `ScalarAccessBoardWfiFromFetch.v`
+handles matched base fetch with its direct-TLB effects.
+`ScalarAccessBoardPagedWfi.v` derives the word-aligned translated
+fetch and carries the resulting cache relation to the waiting boundary.
+The entry proof also relates the saved WFI instruction and fallthrough PC.
+`ScalarAccessWfiWakeDecision.v` derives the actual generated wake
+query from the source pending mask for both possible outcomes.
+`ScalarAccessZbaDecode.v`, `ScalarAccessZbaDecodeAddUw.v`, and
+`ScalarAccessZbaDecodeUw.v` prove actual generated decoding for
+all seven register operations and arbitrary register operands.
+
+### WFI idle and pending interrupt wake
+
+`ScalarAccessBoardWfiIdle.v` derives the actual no-wake round
+from the source pending mask, keeps the saved instruction and
+next PC, and advances the board clock. `ScalarAccessBoardWfiWake.v`
+pairs the pending interrupt wake and retirement at the saved PC.
+Both have the exact labeled source macro with an empty bus trace,
+the full final board boundary, and the actual source schedule.
+
+`ScalarAccessBoardZbaEncoded.v` derives the full Bare and Sv39 board
+macros for all seven Zba register operations from their encoded RAM
+words. The translated version retains its source page-table trace
+and the direct TLB effect.
+
+`BoardMstatusSdPreservation.v` proves that reachable source harts
+have the correct dirty FS summary in mstatus.SD. It covers both
+translation policies and preserves the invariant through device
+routing and reservation snooping.
+
+### Reachable xRET CSRs, C.NOP, and floating-point sign injection
+
+`ScalarAccessReachableReturnProfile.v` packages the reachable source
+CSR facts used by the MRET and SRET body proofs.
+`ScalarAccessBoardCNop.v` builds the actual generated C.NOP body
+and clock from matched compressed fetch and source execution.
+`ScalarAccessFpSignState.v` verifies actual FSGNJ, FSGNJN and FSGNJX
+for both widths, with NaN boxing, FS/SD updates, and exact
+source and generated hart retirement.
+`ScalarAccessBoardFpSign.v` lifts these six operations to the full
+board boundary from matched fetch and an actual generated decode run.
+`ScalarAccessBoardReturn.v` pairs actual MRET and SRET through the
+return target PC, routed source execution, and complete clocked
+board relation.
+`ScalarAccessBoardReturnFromSource.v` derives the Bare fetch for both
+xRET words from the source RAM. `ScalarAccessBoardPagedSret.v` proves
+the corresponding SRET macro from direct Sv39 translation and the
+RAM halfwords, with exact source page-table traffic and the updated
+TLB.
+
+`ScalarAccessNoIrqDispatch.v` relates the exact generated dispatch
+result to the source selector, including the interrupt number and
+target privilege in the six-interrupt profile.
+
+### Split returns, cached fetch, and active interrupt rounds
+
+`ScalarAccessBoardSplitSret.v` pairs an SRET word fetched through two
+independent physical halfword addresses, including their walk traffic
+and final TLB. `ScalarAccessBoardCNopFromEncoded.v` verifies the actual
+C.NOP word at both PC positions. `ScalarAccessBoardPagedCNop.v`
+specializes the complete round to an aligned Sv39 fetch.
+`ScalarAccessBoardCoherentHalfFetch.v`
+relates a hit in the coherent source I-cache to the generated RAM read
+while retaining the source's translation-only trace.
+`ScalarAccessBoardCoherentRvcFetch.v` covers both compressed fetch
+alignments. `ScalarAccessBoardCoherentCNop.v` carries the halfword-position
+cache hit through the full C.NOP board retirement.
+`ScalarAccessBoardInterruptMacro.v` derives the actual sampled dispatch,
+short circuit, exact interrupt outcome, and clocked source schedule from
+an interrupt-handler and final-boundary certificate.
+`ScalarAccessFpSignEncoding.v` verifies the source instruction-word
+fields and actual generated F/D/FS checks. Its floating-point opcode
+chain still requires a separate generated symbolic decoder proof.
+`ScalarAccessBoardSfenceAll.v` gives the actual generated SFENCE.VMA
+x0,x0 body and its matched-fetch board retirement. The direct TLB
+is empty afterward and the source I-cache is preserved. The board
+lemma takes the generated decode run as an input. The decode proof and
+Bare/Sv39 RAM wrappers discharge that input for x0,x0, including source
+PTE traffic on the translated path. `ScalarAccessBoardSfenceSelected.v`
+checks arbitrary address/ASID selectors through the full clocked
+boundary given matching generated decode and canonical selected VA.
+`ScalarAccessBoardMtimecmpRead.v` checks actual Bare address setup,
+translation, PMP/PMA, the generated W8 CLINT compare value, and
+exact source route/MMIO projection for mtimecmp[0].
+`ScalarAccessMtiHandlerState.v` derives the actual generated machine
+interrupt handler, including its next-PC write, and the complete
+trap-body hart relation under the machine MTI profile.
+`ScalarAccessBoardFullMti.v` composes the actual timer dispatch and
+handler, direct or vectored target, exact interrupt outcome with
+empty source bus trace, and the complete clocked source/Sail board
+boundary. `ScalarAccessBoardLrRead.v` checks the actual generated LR
+physical RAM payload and matching routed RData transaction.
+`ScalarAccessBoardMachineIrq.v` generalizes the full round to every
+supported interrupt selected for machine mode, with an exact
+architectural outcome, clock and empty bus trace.
+`ScalarAccessBoardSupervisorIrq.v` gives the corresponding actual
+delegated round from S or U, with direct or vectored STVEC.
+`ScalarAccessBoardPendingInterrupt.v` covers both targets for active
+harts and pins down both the labeled direct-source round and the Sail
+macro-step under the stated trap and clock profile.
+`ScalarAccessFpBinaryState.v` and `ScalarAccessBoardFpBinary.v` check
+FADD, FSUB, FMUL and FDIV in single and double precision, including
+static and dynamic rounding, accrued flags and the clocked board
+boundary given matching fetch and actual generated decode certificates.
+`ScalarAccessBoardResetSfenceAll.v` derives the encoded Bare
+SFENCE.VMA x0,x0 board round from reset and the stored RAM word.
+`ScalarAccessBoardLrPma.v` checks the generated LR protection stage,
+and `ScalarAccessBoardLrVirtual.v` checks the aligned one-fragment
+virtual read including the reservation action given a translated read.
+`ScalarAccessBoardMtimecmpFromFetch.v` checks the source MMIO route
+and tick for the single mtimecmp[0] read transaction.
+`ScalarAccessBoardWaiting.v` selects the exact idle or wake case for
+an already-waiting hart. `ScalarAccessBoardBeforeFetch.v` covers it
+alongside the active pending-interrupt case, proves uniqueness on each
+side, and preserves the saved WFI state and clocked board relation.
+`BoardTrapVectorModes.v` proves that MTVEC and STVEC remain in
+supported modes at reachable source board states.
+`ScalarAccessBoardLrCheckedRead.v` and
+`ScalarAccessBoardLrTranslateRead.v` check the generated aligned
+Bare LR.D translated RAM read through the PMA/PMP checks and all
+four aq/rl combinations.
+`ScalarAccessBoardBeforeFetchRouted.v` transfers the full WFI and
+pending-interrupt correspondence to the actual board bus relation.
+`ScalarAccessBoardReachableInterrupt.v` derives the MISA.S, MPV,
+SD and MTVEC/STVEC premises from source reset reachability.
+`ScalarAccessBoardCoherentSplitFetch.v` pairs split base fetches
+with independent source hit or RAM-read choices on both halves and
+preserves I-cache coherence and the related direct TLB.
+`ScalarAccessBoardBitmanip.v` proves clocked board retirement for
+Zbb, Zbs and SLLI.UW under matching fetch and generated decoder evidence.
+`ScalarAccessBoardMtimecmpLoad.v` checks the complete aligned Bare
+mtimecmp[0] LOAD from a matched instruction fetch, including the
+exact source MMIO projection and clock.
+`ScalarAccessBoardLrReservationState.v` checks the related architectural
+and reservation state after installation, and
+`ScalarAccessBoardLrVmemRead.v` composes the LR.D execution body from its
+generated setup, virtual read and writeback runs.
+`ScalarAccessBoardBareLrVmemRead.v` derives the actual reservation
+installation within the aligned Bare virtual read and derives the
+writeback from the prepared architecture. `ScalarAccessBoardLrMacro.v`
+proves full clocked board retirement with related outgoing reservation
+given matching fetch, actual decoding and prepared execution.
+`ScalarAccessLrEncoding.v` checks symbolic source LR.D decode, the
+generated W8 argument and the Zalrsc guard.
+`BoardMstatusGvaPreservation.v` derives GVA=0 from source board
+reset reachability and supplies that premise to the interrupt wrapper.
+`ScalarAccessBoardIrqReservation.v` proves reservation preservation
+through the full M- and S-targeted interrupt macros.
+`ScalarAccessLrFixedDecode.v` checks both decoders on LR.D x12,(x10).
+`ScalarAccessLrSetup.v` derives the generated LR access information,
+transformed address and disabled memory triggers from the prepared profile.
+`ScalarAccessLrPmlen.v` derives a zero pointer-mask length from the
+common disabled-PMM profile. `ScalarAccessFpSignDecode.v` now gives
+symbolic generated decoding for all six sign-injection encodings.
+`ScalarAccessBoardScVmemWrite.v` checks the aligned one-fragment
+generated store-conditional virtual write from the translated write run.
+`ScalarAccessBoardFpSignEncoded.v` derives both Bare and Sv39
+RAM-to-retirement macros for all six sign-injection encodings.
+`ScalarAccessFpBinaryDecode.v` checks symbolic generated decoding for
+FADD, FSUB, FMUL and FDIV in both precisions with legal rounding fields.
+`ScalarAccessBoardFpBinaryEncoded.v` derives the full clocked
+board rounds for these encodings from actual Bare or Sv39 RAM fetch.
+`ScalarAccessBoardLrFixedFromRam.v` derives both fetches and the actual
+Sail decode for the fixed Bare LR.D word.
+`ScalarAccessBoardAtomicGeometry.v` checks one-fragment geometry for
+aligned 4- and 8-byte atomic accesses, and
+`ScalarAccessBoardAtomicRamPolicy.v` derives the actual checked LR.D RAM
+read from the source PMP and board PMA profile.
+`ScalarAccessBoardScWrite.v`, `ScalarAccessScPma.v` and
+`ScalarAccessBoardScVmemExec.v` check SC reservation hit/miss,
+physical permission checking, virtual-write composition and generated
+SC.D retirement with destination write and reservation cancellation.
+
+`ScalarAccessBoardBareLrPrepared.v` composes the generated LR.D setup,
+read, reservation and destination write. The trigger checks use the
+architectural current privilege. `ScalarAccessBoardBareScMiss.v` checks
+the Bare SC.D reservation-miss body with permission checks, no RAM
+change, a one result, and reservation cancellation.
+`ScalarAccessBoardScMissMacro.v` derives the full clocked macro from
+matched fetch and generated execution premises, while
+`ScalarAccessBoardScFixedFromRam.v` derives the fixed SC.D fetch and
+decode from Bare RAM.
+`ScalarAccessBoardMscratchModify.v` checks clocked CSRRS and CSRRC
+mscratch retirement with arbitrary rs1 and rd given matching fetches,
+and encoded Bare RAM execution for rd=x0/x1.
+
+The fixed LR.D and reservation-miss SC.D encodings now have complete
+Bare RAM-to-retirement board theorems with both decoder runs, exact source
+RAM transactions, generated execution, and a related outgoing reservation.
+`ScalarAccessBoardLrFixedMacro.v` and `ScalarAccessBoardScFixedMacro.v`
+derive these rounds under the explicit common board profile.
+
+The aligned base-fetch proof now covers every combination of coherent
+source halfword hits and RAM reads in Bare and Sv39.
+`ScalarAccessLrSailDecode.v` checks the symbolic generated LR.D decoder.
+Bare CSR register macros for mscratch now accept all register indices.
+The checked MRET and SRET runs also preserve the related reservation.
+The SC.D success macro accepts a generated execution premise and
+derives the exact source W8 RAM update and both clocked endpoints.
+
+`ScalarAccessBoardLrEncoded.v` completes the encoded Bare LR.D
+board round for arbitrary registers and aq/rl flags.
+The fixed SC.D board theorem now covers both reservation outcomes.
+Its hit branch derives the generated announcement and checked W8 write,
+with the exact source RAM update. Its miss branch performs the permission
+checks and leaves RAM unchanged. Both clear the related reservation.
+`ScalarAccessBoardScAnyFixedMacro.v` exposes the result as one board
+macro theorem. `ScalarAccessCauseWrite.v` proves actual machine-mode
+CSRRW execution for mcause and scause and arbitrary word inputs.
+
+Both SC.D decoders and the full Bare RAM board theorem now take arbitrary
+registers and aq/rl flags. The result directly relates both reservation
+outcomes. The clocked mcause and scause CSRRW board theorems use matched
+fetches and actual generated decoding and relate the complete boundary.
+
+`ScalarAccessBoardFpSqrtEncoded.v` derives FSQRT.S and FSQRT.D
+retirement through actual Bare and Sv39 RAM fetch and the stateful
+generated decoder. `ScalarAccessBoardLrWordEncoded.v` checks the
+complete Bare LR.W round, including the actual W4 read and signed
+writeback. The SC.W decoder and prepared reservation-miss body are
+checked independently of their full board composition.
+
+`ScalarAccessBoardScWordEncoded.v` now checks both SC.W
+reservation outcomes from actual Bare RAM, with the exact W4 low-byte
+write on a match. The six FEQ, FLT and FLE encodings have complete
+Bare and Sv39 RAM-to-retirement rounds. The coherent RVC fetch
+adapter covers hits and RAM fallback at both halfword positions.
+
+`ScalarAccessBoardFpFmaEncoded.v` checks actual Bare and Sv39
+RAM-to-retirement macros for the eight fused multiply-add encodings.
+`ScalarAccessBoardCoherentRvcAnyEven.v` dispatches coherent compressed
+fetch using the width-appropriate checks from an even PC.
+`Sv39EquivAtomicPermission.v` relates S-stage LR and SC PTE
+permission checks.
+
+`ScalarAccessBoardFpClassEncoded.v` checks both FCLASS encodings from
+actual Bare and Sv39 RAM fetch through retirement. The generated
+classification produces the source integer result and leaves floating
+flags unchanged. `ScalarAccessBoardPagedLrPrepared.v` relates actual
+LR.D virtual-read execution and the physical reservation and integer
+writeback with a supplied successful translation and checked RAM read.
+`Sv39EquivAtomicTlbHit.v` verifies the generated LR/SC S-stage hit,
+including the unchanged register and RAM state and absence of PTE reads.
+
+Full generated LR/SC `translateAddr` runs on a related Sv39 direct
+cache preserve it and agree on the source physical address without PTE
+transactions. The four FMV forms have actual execution and clocked
+retirement from matching fetch/decode, and verified source encodings.
+Source F2I decoding covers both FP widths and the four integer formats.
+
+`ScalarAccessBoardPagedLrEncoded.v` checks symbolic LR.D through actual
+aligned Sv39 RAM fetch and cached data translation, with exact RAM read,
+integer writeback, reservation and clocked retirement.
+
+`ScalarAccessBoardPagedLrFromSource.v` covers the successful
+data-walk and TLB-hit cases of clocked encoded LR.D, with exact
+PTE-read ordering, TLB fill, RAM read, writeback and reservation.
+Direct source translation now supplies actual successful LR and SC
+address translation, including the walk case. The AMO.W/D instruction
+envelope composes all nine generated operations from successful
+translation and memory runs. AMO.D includes actual board RAM
+announcement and old-value read given generated protection runs.
+All four FMV forms have verified generated symbolic decoding.
+
+AMO.D RAM commit has the exact generated memory effect, and successful
+RAM BusAMO events route through the actual one-hart source board.
+The symbolic AMO source encoding covers both widths and all nine
+operations. Paged SC.D actual fetch and symbolic decode are checked.
+The F2I body uses matching generated rounding selection to relate integer
+writeback and accrued flags. FMIN/FMAX selection reduces agreement to
+the strict comparison kernel for distinct ordered inputs outside the
+two-zero case.
+
+All four FMV instructions now have complete Bare and Sv39
+RAM-to-retirement proofs. Actual AMO.W/D symbolic decoding covers all
+nine operations and all register and ordering fields. The AMO.D
+matched-fetch macro relates the complete source BusAMO update and
+clocked endpoint given the actual generated execution run. FMIN/FMAX
+clocked retirement has explicit kernel and matched fetch/decode
+premises.
+
+Encoded FMIN/FMAX now has actual Bare and Sv39 RAM fetch, actual
+decode, and clocked retirement under the ordered-input comparison
+witness. Cached paged SC.D has clocked miss and match retirement from
+matching fetch/decode. The AMO.D Bare execution body derives its
+generated setup and physical RAM checks from the shared board profile.
+AMO.W has actual checked RAM read and four-byte commit, plus exact
+sign-extended integer writeback.
+
+All nine AMO.W/D operations now have actual encoded Bare RAM
+rounds, including correct width-specific old-value writeback and
+exact RAM update. SC.D prepared virtual-write and register
+writeback can carry the actual updated translation state. FCVT.W.S
+has a symbolic actual generated decoder with its FPU guard.
+
+Encoded aligned Sv39 AMO.D runs through retirement for all nine
+operations with a successful data cache hit or source-witnessed
+page walk. The theorem relates the actual translation trace, exact
+BusAMO effect, old-value writeback and reservation. Misaligned
+AMO.W/D has a checked generated execution fault before translation
+and the matching labeled source fault. The F2I execution theorem
+now derives actual rounding selection from the source resolution.
+
 ## Remaining proof obligations
 
-* **Fetch:** Sail's configured `Ziccif` path reads 4 bytes at a 4-byte-aligned
-  PC before deciding whether the instruction is compressed. The handwritten
-  model fetches one `W2` and conditionally another; an I-cache hit can emit no
-  read at all. For a common executable RAM domain, show the reads agree on
-  instruction bytes and do not change RAM. Do not equate footprints by
-  splitting a read blindly: a different access width can affect PMP/PMA
-  checks, faults, or observable device behavior. The full macros already
-  derive the matching fetch for the successful, 4-byte-aligned Bare profile;
-  broader protection configurations, compressed fetches, and matching fetch
-  faults remain open.
+* **Fetch:** The aligned Sail Ziccif fetch reads W4. The source can
+  read one or two W2 fragments or hit its I-cache. The checked cases
+  include aligned Bare and translated base fetches, C.ADDI at both
+  halfword positions, and matched translation and protection traps.
+  The general dispatcher still needs a fetch result for every reachable
+  source state in the common profile. That includes I-cache hits,
+  compressed decode beyond the covered macros, and width-sensitive
+  protection or device outcomes. The observable relation compares
+  bytes and effects under the common policy.
 * **Stores:** An empty store buffer is an instruction-boundary condition,
   not an invariant of every instruction step. Sail issues a write during
   ordinary store execution. Use a retirement plus zero or more permitted
@@ -711,47 +1179,40 @@ generated files verbatim; some lines contain whitespace from the exporter.
   `MemComposition.v` proves the successful, naturally aligned case under
   the stated Bare RAM profile, with an explicit `mseccfg.PMM = 00` condition:
   in this Sail export, Bare machine-mode data accesses still consult PMM.
-  Symbolic misaligned and fault paths remain open. The announce outcome
+  The scalar range theorems now pair successful misaligned RAM effects,
+  including two virtual fragments, and derive the first store PMP-denial
+  announcement. Full dispatch, trap handling and preservation of the
+  related instruction-body state remain to be composed. The announce outcome
   does not itself write RAM; the subsequent `MemWrite`
   does. Rejected effects are not guest memory faults. Do not normalize
   MMIO as RAM.
-* **Time and counters:** `retire_to` and `apply_trap` call `bump_counters`;
-  Sail advances `mcycle` via `clint_tick_clock` (`tick_clock`), not
-  automatically at each `try_step`. Specify the schedule and ordering for
-  matching `mcycle`, `minstret`, `mtime`, and their inhibit bits, including
-  CSR writes that affect that accounting. (`Step_CSR` now uses `retire_csr_to`
-  in `src/ISA/Hart.v` and `src/Exec/Runner.v` so `mcountinhibit.IR` is sampled
-  before the CSR write and writes to `minstret` suppress retirement increment,
-  matching Sail. The symbolic counter suffix verifies the resulting update
-  under explicit latch and gate premises. The premises are derived for the
-  two selected CSR write effects. The shared dispatcher composition
-  still assumes Sail decode and the semantics of the CSR body; prove symbolic
-  Sail CSR decode and relate `doCSR`, including access checks and read/write
-  effects, to `csr_read`/`csr_write`. WFI/waiting and the machine-level
-  `mtime` scheduling relation still need proofs.)
-* **State and outcomes:** Generalize the checked quiescent interrupt
-  materialization and selection to matching platform inputs with pending
-  or delegated interrupts. The successful Bare full macros discharge
-  `Sail.fetch` under a restricted profile; they do not prove the fault or
-  interrupt paths.
-  Define the boundary correspondence using typed
-  register accessors, architectural CSR views, and explicit invariants on
-  disabled features. Decide when to materialize interrupts and time on the
-  Sail side, and how to relate PC/nextPC and WFI state across the boundary.
-  Separate architectural traps, waiting/stuttering, and model failures.
-  The bus adapter will also need explicit semantics for Sail's memory
-  announcements, AMOs, reservation outcomes, and faults; the fixture does
-  not define these. Audit opaque externs such as `load_reservation` and
-  `plat_term_write` before treating all platform behavior as typed monad effects.
+* **Time and counters.** The checked macros use one CLINT clock tick
+  per source boundary and preserve the sampled retirement-inhibit bit.
+  WFI entry, idle and wake are checked, and the Bare mtime LOAD includes
+  its exact source MMIO transaction. The general CSR dispatcher still
+  needs generated decode, access checks and read/write agreement for the
+  full supported CSR operation and register set. Writes to retirement
+  counters use the source's pre-write inhibit sampling and suppression
+  of retirement increment on a write to `minstret`.
+* **Interrupts and other outcomes.** The supported six-interrupt
+  dispatcher now agrees on the selected number and target after real
+  board input materialization. The active interrupt theorem composes
+  the generated handler, exact trap CSR/PC effects and full clocked
+  boundary for both target privileges under its trap and clock profile.
+  The common outcome
+  vocabulary already distinguishes retirement, synchronous faults,
+  interrupts, and WFI entry, idle and wake. The remaining platform
+  adapters must preserve the observable MMIO transactions, reservations
+  and final memory effects of all supported accesses.
 
 `ActualResetRHart.v` relates the generated Sail reset and boot setup from
-the configured register seed to `R_hart`. General `R_hart` preservation, general decoder
-equivalence, sequential bisimulation, relaxed inclusion, and
-`exec_sys_step_sound` remain open. For relaxed inclusion, specify the
-closure and observations used by the safety property.
-The QEMU `virt` peripherals and multi-hart interleavings remain separate
-from this Sail comparison.
-
+the configured register seed to `R_hart`. The finite Runner-from-images
+theorem covers the concrete Sail single-hart board, and direct source
+steps lift to relaxed source steps on that same board. The general
+Sail/direct decode and instruction coverage, preservation of the
+boundary relation for all shared-profile instruction classes, and the
+whole bidirectional macro-step theorem remain open. QEMU `virt`
+peripherals and multi-hart interleavings are outside this comparison.
 
 ### Direct translation and boundary adapters
 
@@ -800,3 +1261,518 @@ from this Sail comparison.
   `ScalarAccessSailPmaFault.v` carries a protection denial through the
   generated checked scalar read and store announcement with the checker's
   exact trace and state.
+* `ScalarAccessPmpTable.v` discharges scalar PMP per-entry address
+  matches from `R_pmp` and bounded PMP addresses.
+  `PmpAddressPreservation.v` preserves that bound through reachable
+  source board steps. The scan lifts to the scalar physical handler.
+* `ScalarAccessTranslatedRamRead.v` pairs one successful translated
+  scalar RAM range once the translations agree. Related protection
+  tables and the source permission checks supply the generated
+  physical check and read loop. The outcome includes the exact RAM
+  bytes and a legal source RAM transaction trace.
+* `ScalarAccessTranslatedRamWrite.v` pairs one successful translated
+  scalar RAM store through Sail's actual translation, whole-range
+  announcement and checked write loops. Given matching translations
+  and related protection, the source buffer drains reach the exact
+  Sail RAM map. The source prepend lemmas support subsequent ranges
+  while preserving translation and data transaction order.
+* `ScalarAccessVirtualRead.v` follows the actual generated virtual
+  read for the one-fragment case, including the paging-test trace.
+* The paired virtual RAM theorems retain Sail's actual paging test
+  and each source data bus run. The two-fragment load theorem packs both
+  successful translated reads in virtual-address order.
+* The scalar generated LOAD/STORE shells compose real address checks,
+  execution and active retirement with the board handler. The scalar
+  macro postlude includes the clock tick and admits RAM changes by the
+  successful body.
+* `ScalarAccessLoadMacro.v` and `ScalarAccessStoreMacro.v` pair actual
+  source and Sail instruction macros with matching fetch, interrupt and
+  virtual-access evidence. After source drains, STORE has the same RAM
+  as Sail. Both macros preserve PC and integer register agreement and
+  derive full `R_hart` from related body outputs and counter gates.
+* `ScalarAccessVirtualRamStoreSplit.v` sequences the two store fragments
+  through a shared intermediate RAM. `ScalarAccessWritePmpFault.v`
+  stops at the first denied address announcement under the corresponding
+  generated PMP runs.
+* Related source and Sail register values give the effective scalar
+  access privilege, generated address calculation with pointer masking
+  disabled, and the actual Bare or Sv39 paging query. Reachable source
+  SATP modes are 0 and 8, and reachable MSTATUS has legal MPP and
+  MPV zero. The integer register write preserves full `R_hart` and
+  supplies the load macro with its related body state. The aligned
+  source constructors retain the exact singleton RAM transactions.
+* The source PMP denied range and actual Sail failed store announcement
+  now have a paired theorem derived from the related PMA and PMP tables.
+  Sail's paged fault address equals the source range-relative virtual
+  address.
+* The full source paging profile follows from reset reachability and
+  the related hart. A one-fragment paged store PMP fault now executes
+  the actual virtual store, preserving RAM and reporting the source
+  cause and virtual address. The synchronous trap postlude commits the
+  handler's next PC and preserves `minstret` through the clock tick.
+* The active Sail run fixes the complete macro's architectural outcome.
+  The paired STORE fault macro gives the source fetch, data and drain
+  transactions, plus the generated trap observation and clock step.
+* Machine delivery of store access and page faults executes the actual
+  Sail handler with matching trap CSRs, privilege and target PC under
+  the machine-target and CSR premises.
+* The generated PMP read loop stops at the first denied chunk. Under
+  the source partition and matched translation premises, the paired
+  one-fragment Sv39 load preserves RAM and agrees on fault cause and
+  virtual address.
+* A source LOAD fault macro carries the fetch and data transactions, and
+  the generated virtual read fault reaches the actual Sail active step.
+  The M and delegated S trap macros retain the fault label through the
+  clock, along with target PC, privilege, trap CSRs and unchanged `minstret`.
+* Given corresponding translations, a first one-fragment translation fault
+  now goes through both scalar source and generated Sail virtual entries.
+  Checked PTE reads embed into the scalar physical handler with the same
+  trace. The allowed prefix of a PMP-denied load is derived from the
+  scalar geometry and RAM bounds.
+* Actual CLINT `mtime` MMIO dispatch matches the source board's 64-bit
+  timer read and 32-bit reads of both halves on hart zero.
+* For checked Sv39 translation, the PTE-read projection is executable on
+  source RAM. Canonical walk faults go through both actual scalar virtual
+  entry points with matching exception causes, addresses and PTW traces.
+  The actual board translation agrees for cache hits and misses, and the
+  miss preserves the hart and TLB relations after filling.
+* The aligned source adapters derive load and store effects from the
+  range checks used by Sail. The paired paged load PMP fault derives its
+  source prefix without a supplied chunk run. The pointer-masking lookup
+  yields zero from disabled PMM fields.
+* The clocked machine-origin M trap preserves full `R_hart` with the
+  matching cycle filter. Paged base fetch returns matching 32-bit bytes
+  under its translation and physical permission premises.
+* CLINT `mtimecmp[0]` W8 dispatch matches source read and write values,
+  post-write state, and board MMIO transactions.
+* The paired aligned LOAD and STORE macros derive address preparation and
+  the data operation under corresponding translation and access checks.
+  The STORE drain reaches the same RAM result, and the counter-gated
+  macros preserve the complete hart relation.
+* The direct low-half translation supplies the selected high-half hit
+  and the paired paged base fetch. PTE composition preserves alignment
+  for every supported scalar width.
+* Architectural walk faults retain the actual generated exception
+  context, including the scalar LOAD or STORE instruction-offset update.
+  The CLINT MSIP[0] W4 read matches the source bus and board observation.
+* For a checked Sv39 walk fault, the paired actual LOAD or STORE
+  reaches the correct M or S handler and clock boundary. Under matched
+  cycle filtering, it preserves full `R_hart` for delegated S and
+  nondelegated M traps. The exact direct TLB hit agrees with the actual
+  Sail translation and has no PTW reads.
+* The direct paged fetch can derive its executable Sail PMA region from
+  the related table and source W4 permission. Successful direct and
+  relaxed source translations preserve alignment of scalar accesses.
+* The generated CLINT W4 MSIP write matches the source device state and
+  the board MMIO transaction.
+* A `Print Assumptions` audit closes the PTE bus trace, PMM lookup and
+  direct translation alignment proofs under the global context. The
+  checked physical and translation wrappers can depend on Sail's existing
+  `plat_term_write`. The aligned and walk-fault instruction macros also
+  inherit opaque floating-point and platform declarations through the
+  generated active dispatcher. The proof files introduce no new axioms.
+* A checked Sail Sv39 walk supplies the exact source direct-miss fill
+  and the source PTW bus evidence. The generated endpoint is related to
+  both the direct and relaxed source TLB updates.
+* Paired misaligned RAM effects now use the source scalar entry points.
+  The split STORE commits its low fragment before the high-page walk,
+  and a split LOAD with a failing high translation retains its low read
+  and TLB update. Aligned load and store PMP faults stop at the first
+  address and preserve RAM while reporting the source virtual address.
+* A high-page STORE translation fault preserves committed low bytes.
+  Both high walks read the updated RAM. The generated PMA priority check
+  propagates initial-address access faults for each effective privilege.
+* Successful Sv39 misses expose the non-TLB register frame. The clock
+  gates follow from the matching privilege filters and frame, including
+  across the integer destination write.
+* The aligned frame macros derive the body-state relation, next PC, and
+  both counter gates from the post-IRQ relation, the register frame of
+  fetch and data translation, and the configuration filters.
+* `ScheduledOutcomeUniqueness.v` propagates uniqueness of observed
+  Sail outcomes across fixed finite schedules.
+
+* Exact direct fills preserve the source/Sail slot index correspondence
+  in both directions. The configured W4 execute grant yields both source
+  halfword grants. The actual board selects RAM PMA for accesses fully
+  within its configured RAM, while the matching JSON table also
+  covers instruction fetch and PTE selection.
+* Actual `update_mip` uses related CLINT and interrupt generator inputs and
+  preserves `R_hart` and the board relation under the software IRQ frame.
+* Runner outer-round refinement composes a hart schedule, optional DMA
+  work and a final CLINT tick. The proof checks fast RAM bus operations
+  and the absent, waiting and pending-interrupt hart paths. The
+  fetch-to-execute hart simulation and unrestricted runner theorem
+  remain open.
+
+* Exact slot lookup follows from the bidirectional direct-cache
+  relation, uniqueness and S-stage purity. Reset establishes this
+  relation and an actual matched Sv39 fill preserves it. Bare,
+  noncanonical and cached-denial translations also have actual scalar
+  board witnesses.
+* Given the per-read bus route simulation, the runner refines Sv39
+  traversal, address translation, and base or compressed instruction
+  fetch. The machine takes the matching fetch trap. For the checked
+  integer families and illegal decode, the machine executes the same
+  bus transactions and can clear its I-cache in a silent step to
+  restore full runner state agreement.
+
+* Pointwise generated PMA checks now support aligned data macros on the
+  concrete board, whose source region table differs from the JSON table
+  outside the selected RAM interval. The actual board device state
+  supplies `update_mip`, and the LOAD composition obtains its actual
+  fetch from the matched low Sv39 translation and configured RAM.
+* The generated reset fixture establishes the empty slot correspondence
+  and cleared clock filters. Actual S-stage flush preserves both slot
+  directions and uniqueness for all-address or canonical-address
+  selections.
+
+* Actual board paged fetch-to-STORE now uses the configured PMP and PMA
+  checks and source decode. The paired successful aligned LOAD/STORE
+  endpoints include the final CLINT and SIG correspondence after the
+  shared clock.
+* The concrete runner read router supplies the PTW and data callbacks on
+  the Sail board. The legacy load implements forwarded RAM reads and
+  empty-buffer IO reads with the source trace and preserves related
+  states. The parameterized runner fetch proof uses the same W2 routing
+  witness.
+
+* Given a single hart-zero map and the standard clock schedule, the
+  checked paged aligned LOAD/STORE observations correspond to actual
+  board steps, including source byte drains and the board timer tick.
+  The reachable source invariant supplies hart-map support, SATP,
+  MSTATUS, paging profile and PMP address legality.
+* The concrete Bare LOAD macro constructs both actual translations and
+  the instruction fetch. Legacy runner LOAD and RAM STORE compose
+  actual fetch/translation witnesses with the source storage effects
+  and preserve the exact related state after source cache eviction.
+
+* Direct-cache selection supplies the matched low translation and an
+  executable board fetch when the selected translation has the required
+  RAM/PMP and base-encoding properties. It uses checked walk evidence
+  for misses. Successful scalar LOAD/STORE preserve the direct cache,
+  board controls and software-held mip bits at the post-clock boundary.
+* The Bare STORE composition constructs its actual fetch and data
+  translation. Runner covered-round witnesses match actual system
+  rounds for ordinary integer paths, fetch faults, legacy loads and RAM
+  stores, and retain every timer tick during repeated buffer drains.
+
+* Source direct translations and concrete RAM transactions now supply
+  the generated PTE walk and low fetch and data translations in the
+  paged aligned LOAD and STORE proofs. The LOAD conclusion supplies the
+  shared board relation for the next instruction.
+* Concrete generated PTE permission failures preserve an empty read
+  trace. The source walk fault classifier uses paired PTE reads and
+  explicit denial and leaf premises. Runner misaligned range LOAD
+  preserves the ordered reads, successful prefix and exact fault
+  address even when a later range fails.
+
+* Source direct translation faults now give actual generated
+  noncanonical, cached-denial and walk-fault executions with the same
+  cause, address and PTE-read trace. Single-fragment virtual LOAD and
+  STORE use these runs. With a matching source board RAM bus, a
+  permitted board PTE read cannot fail on the bus. The fixed JSON and
+  source-board PTE denials agree at the full 2 GiB RAM aperture, with
+  a checked discrepancy for smaller positive apertures.
+* Checked board macro runs and their related boundary states compose
+  into finite paired schedules. Executable misaligned STORE commits
+  each completed low fragment before translating the next range.
+  Both split LOAD and STORE proofs now include actual runner rounds
+  with the CLINT tick.
+* Every direct hart rule now has a relaxed run with the same outcome
+  and bus event. The macro preserves the complete trace and final
+  bus state, and an internal TLB eviction reproduces the exact direct
+  hart endpoint. Whole-Sail inclusion still requires the general
+  generated-to-direct macro correspondence.
+
+* The six base ALU families now retire through the actual generated
+  fetch and clock from a source low Sv39 translation on the Sail
+  board. The resulting source system schedule preserves the shared
+  boundary relation. Low fetch faults at a word-aligned PC now yield
+  the actual generated fetch and active-step exception, and a
+  supplied generated handler run gives the whole non-retiring macro.
+* Actual runner rounds cover FENCE, FENCE.I, WFI, SFENCE.VMA and
+  LR/SC/AMO, including privilege and access failures and conditional
+  store reservation failure. The runner round ticks CLINT once.
+* Generated LOAD retirement now composes with a checked source
+  device bus. The actual source mtime W8 route preserves the precise
+  MMIO transaction; a whole mtime instruction still needs the
+  concrete virtual read run. For each covered Sail/direct macro,
+  determinism transfers the matched result to any Sail run and the
+  direct-to-relaxed theorem preserves the source trace and endpoint.
+
+* The shared paged integer writeback proof now covers base and RV64M
+  multiplication, division and remainder with actual generated decode,
+  execution and retirement. Source two-halfword fetches can use
+  distinct physical mappings. A high translation fault retains the
+  low TLB fill and reports the high virtual address in Sail.
+* Runner CSR, synchronous traps and returns, floating compute and
+  floating memory complete the current opcode dispatcher. The
+  dispatcher proves an actual board round under the stated I-cache and
+  transaction-routing conditions.
+* The generated reset fixture followed by explicit board register
+  initialization matches the one-hart source initial boundary.
+  Direct source translation has an executable RAM witness for every
+  board address under the stated aperture. The mtime device proof
+  includes the checked virtual read, exact source IO load, and the
+  two actual source board steps. The remaining end-to-end composition
+  must derive the concrete generated access setup and routing
+  premises together for the instruction.
+
+The Sv39 AMO retirement theorem now covers AMO.W and AMO.D for all
+nine operations with either a successful data TLB hit or an actual
+page walk and fill. Source and Sail relate the exact new RAM,
+reservation and width-specific integer result, including the
+sign-extended old value for AMO.W. At opcode 0x2F a successful source
+AMO decode reconstructs the symbolic encoding and determines the
+generated Sail decoder result.
+
+Encoded SC.D now pairs actual aligned Sv39 fetch and decode with
+cached data translation and retires for both reservation results.
+The successful case commits the exact RAM store. Both cases clear
+the reservation and write the corresponding status register result.
+
+Integer-to-FP conversion for all four integer source formats in S
+and D, and S-to-D and D-to-S conversion, now preserve the full
+architectural relation with actual generated rounding selection.
+The shared FP destination macro pairs their clocked retirement given
+matching actual fetch and decode.
+
+The source decoder agrees with the symbolic words for both conversion
+families. Reachability from source reset now determines the related
+Sail MISA value and the nine configured extension bits. Its lookup is
+preserved by interrupt update and retirement sampling.
+
+The unrestricted board relation admits a concrete Sail state with the
+machine cycle filter enabled. A generated tick keeps its counter fixed
+while the related source clock increments it. The strengthened
+clock profile starts with zero filter CSRs at reset and derives both
+matching counter gates at every privilege. The existing control frame
+preserves the zero filter registers.
+
+The clock and configured MISA profile now composes from reset across
+covered board schedules and actual Sail schedule replay. It derives
+the nine configured extension guards at the sampled state, alongside
+the two matching counter gates. Non-aligned AMO.W/D has full clocked
+machine or supervisor trap handling given paired actual fetch and decode.
+
+The generated FCVT decoder candidate proofs cover the rounding and
+register prelude and the succeeding XLEN and valid-double-register
+guards. Whole generated decoder coverage for those added candidates
+is still open.
+
+FCVT.W.S now has actual aligned Bare and Sv39 RAM fetch, actual
+guarded decode, source-resolved rounding, exact integer and flags
+writeback, and clocked retirement. Both S/D precision conversion
+directions also have actual symbolic generated decoder proofs.
+Misaligned AMO.W/D now has actual Sv39 RAM fetch and decode leading
+to the clocked access-fault outcome.
+
+Both precision conversions now have actual aligned Bare and Sv39 RAM
+fetch, generated double-precision decode guard, floating result and
+accrued flag agreement through clocked retirement. Encoded Sv39 LR.W
+pairs either a successful matched data TLB hit or an actual page walk
+and fill with the four-byte read, sign-extended register result, and
+matching reservation through the scheduled clock.
+
+The before-fetch WFI idle/wake and machine/supervisor interrupt round
+now derives MISA-S and the clock filters from the reachable profile,
+and carries that profile and the saved-state relation to its endpoint.
+Source reset reachability supplies the trap CSR requirements given
+the stated PC legalization premise.
+
+Generated atomic virtual-access fault lemmas now compose an address
+translation error into the matching virtual fault. An aligned LR stops
+before any reservation installation or value read. Integer-to-FP
+decoder candidate runs have checked register/rounding preludes and
+exact guards for both precisions.
+
+The actual source and Sail RAM fetch paths now have a common checked
+interface at even PCs and an empty source I-cache. The interface covers
+compressed instructions, aligned 32-bit instructions and split 32-bit
+instructions with their exact bus and TLB effects. A proved aperture
+condition applies to the fixed RVA20 RAM extent. Generated misaligned
+LR.W/D and SC.W/D execute to the early address fault; the source step
+has a fetch-only bus trace. Board-profile trap composition is pending.
+
+FMIN.S, FMAX.S, FMIN.D and FMAX.D now have actual aligned Bare and Sv39
+fetch-to-retirement proofs with the ordered comparison derived from
+sign, exponent and significand. The source and Runner share this
+FMIN/FMAX evaluator. The existing NaN, signaling-NaN flags and
+signed-zero selection remain covered. This batch was checked in a full
+serial build of the 788 registered proof sources.
+
+The fixed-board reset and before-fetch IRQ/WFI paths now carry an exact
+reservation relation. Matched successful RAM fetch accepts coherent
+source caches and chooses its shared observation independently of the
+sampled Sail registers. The labeled board macro packages the RAM trace
+and Sail outcome. Early atomic execution faults and the Sv39
+noncanonical source/direct translation are checked separately.
+
+The source fetch now has a total RAM trace with exact PMA permission,
+and reachable source PCs and EPCs stay even from an even reset PC in
+both stepping profiles. A matched integer writeback now carries the
+reachable clock profile and exact reservation into the next round.
+
+A matched fetch fault now composes with clocked trap entry at a
+reachable fixed-board boundary and preserves the exact reservation
+relation. Successful base integer-register decodes under OP and OP-32
+have raw-word reconstruction proofs.
+
+Base ALU and RV64M retire from the common matched-fetch interface under
+the reachable clock and exact reservation profile. RV64M has raw-word
+reconstruction for the covered OP and OP-32 selectors. A split fetch
+denied at the upper half preserves its successful low read and both
+translation effects.
+
+Successful base immediate and register ALU decodes now dispatch from
+raw instruction words. A compressed integer writeback dispatcher uses
+the generated compressed expansion. Conditional schedule replay now
+preserves the waiting state and exact reservation and permits silent
+source I-cache eviction before active dispatch.
+
+Low fetch protection faults now agree at both even PC residues, and
+direct Sv39 translation is deterministic for traces from the same
+RAM. An actual mtimecmp[0] W8 device write matches the source route.
+Generated SC.D match and miss bodies are checked after a source
+Sv39 walk.
+
+Matched source and Sail fetch is now total for coherent source caches
+at even PCs under the fixed-board fetch profile. Raw base conditional
+branches retire in the clocked board relation. Misaligned LR.W/D and
+SC.W/D take clocked access traps with exact fetch-only traffic.
+
+The fixed-board fetch result now follows from reset reachability.
+Covered schedule replay reduces to successful instruction dispatch,
+with the base ALU, RV64M and conditional branch classes discharged.
+
+Actual source fetch from a coherent cache now reflects to matching
+generated Sail fetch with the same successful bytes or exact fault,
+the final related TLB, and unchanged RAM. The decoded illegal
+instruction board trap is checked, and SC.D now has paired clocked
+Sv39 walk rounds for reservation match and miss.
+
+Compressed ALU field classes dispatch through the clocked RVC
+writeback theorem. The source compressed jump and branch fields and
+generated control redirects are checked. The SC.W counterexample
+exhibits an actual reservation miss on the Sail side of the weaker
+architectural relation.
+
+Aligned RAM LOAD now composes matched fetch and source classification
+with the actual generated Sail translation, read, writeback and clock.
+The compressed coverage reduction discharges canonical C.NOP and the
+certified ALU field classes.
+
+Aligned RAM STORE now has a paired clocked replay. It checks the
+actual generated write against the byte-level effect of the source
+buffer drains and preserves the waiting and reservation relations.
+
+The base dispatch now covers raw aligned RAM LOAD/STORE, FENCE.I,
+FENCE RW/RW, FENCE.TSO, and M/S WFI entry. Paging and PMP requirements
+for the aligned RAM branch follow from source reachability. S/U
+pointer masking is disabled on reachable related harts.
+
+Raw LR/SC decoding covers both atomic widths. The corresponding
+misaligned cases have clocked board dispatch with matching source
+and Sail access faults.
+
+The aligned LOAD translation-fault branch now checks actual
+generated access and trap execution for page and access faults. It
+keeps the exact source fetch and walk trace and matches the final
+architectural hart state.
+
+Permitted MRET, SRET and SFENCE.VMA x0,x0 have clocked board
+dispatch after paired fetch. A common ordinary-trap endpoint theorem
+checks the generated M/S handler and preserves the device,
+translation-cache, clock, waiting and reservation relations
+given the corresponding pre-handler frames.
+
+The base residual dispatch discharges permitted MRET, SRET and
+SFENCE.VMA x0,x0 and raw misaligned LR/SC. The SIG W4 focused write
+route pairs the generated Sail operation with the corresponding
+source device transaction.
+
+The aligned LOAD translation-fault round now preserves the complete
+clocked board relation. Reachability removes its remaining trap and
+PMM guards. Enabled FMIN/FMAX raw dispatch keeps the final register,
+clock, WFI and reservation relations with SailFloatOps.
+
+Enabled FMIN/FMAX and aligned LOAD translation faults are wired into
+the base residual theorem. Register CSR operations on mscratch have
+checked raw M-mode dispatch.
+
+Covered-program replay now has concrete instruction and access
+predicates. The base software breakpoint and the generated aligned
+PMP-denied LOAD access body are checked. The broad-MMIO PMA witness
+shows a source access fault versus a generated LOAD exit on related
+prepared states. An exact runtime PMA table is being checked.
+
+Aligned LOAD PMP denial in the RAM aperture has full raw clocked
+dispatch in Bare and Sv39. The checked board round carries the exact
+source bus trace and related final TLB.
+
+The exact runtime PMA table now agrees with the source board for
+data, fetch and PTE permission lookup. Its installation preserves
+R_hart, and the generated PMA check returns the expected access
+fault at the unmapped address. Covered-program replay includes the
+base software breakpoint and aligned RAM LOAD PMP denial.
+
+The exact runtime table has checked generated physical LOAD and
+STORE PMA-denial paths, including PMP priority and unchanged memory.
+
+
+Covered-program replay now includes aligned STORE translation faults,
+aligned RAM STORE PMP denials and ECALL. C.J, C.BEQZ and C.BNEZ now
+dispatch from paired raw compressed fetch through the generated
+redirect and clocked retirement into covered-program replay.
+
+
+The aligned LOAD and STORE classifiers derive a covered encoding or
+a classified non-RAM route from raw decode, alignment, and the
+machine pointer mask guard. The non-RAM case retains the source
+translation and accepted walk trace.
+
+On related prepared states, the exact runtime PMA makes generated
+LW and SW at 0x10000000 return the corresponding architectural
+access faults with no changes to registers or memory.
+
+
+With the exact table, generated scalar PMA checks and source PMA
+checks agree over the full 64-bit address space. The checked LOAD
+and STORE physical PMA-denial paths no longer require address
+validity or a nonwrapping range.
+
+
+C.JR and C.JALR now dispatch from paired compressed fetch into
+covered replay. The actual generated decoder is certified for
+each of the 62 nonzero-source-register encodings, and the full
+round uses the masked target and PC + 2 for the C.JALR link.
+
+
+The raw Zba dispatch covers all seven register forms from source
+decode through generated writeback and clocked retirement.
+
+
+C.EBREAK is also included in the compressed replay predicate. Its
+clocked trap round handles M, S and U source privilege with the
+exact fetch traffic and reservation relation.
+
+Bare CLINT mtime and mtimecmp[0] W8 loads now dispatch from raw
+paired fetch through a clocked covered-program round under the
+hart-zero, effective privilege, PMM and PMP guards.
+
+
+With paired Bare or Sv39 translation, naturally aligned LOAD and
+STORE now return matching virtual PMA-denial faults under the exact
+table. Both retain the translation state and preserve memory.
+
+
+The exact PMA reset now also relates both hart-zero states, the
+direct TLB, devices, software MIP, WFI, reservation and clock
+filters. A checked trace frame preserves the installed PMA table
+across a generated macro.
+
+
+Exact PMA denial for instruction fetch now reflects in both
+directions for every address. It composes with the generated PMP
+scan and the fetch-byte instruction access fault after successful
+translation.

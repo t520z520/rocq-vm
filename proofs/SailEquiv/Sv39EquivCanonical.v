@@ -268,7 +268,9 @@ Theorem sv39_translate_noncanonical_agrees cfg cs tlb vm_priv vm_access
     Sail.exceptionType_bits_forwards (ST.ExceptionContext_trap context) =
       Z_to_bv 6 (exception_code (page_fault_exc vm_access)) /\
     ST.ExceptionContext_excinfo context = va /\
-    ST.ExceptionContext_excinfo_is_gva context = false.
+    ST.ExceptionContext_excinfo_is_gva context = false /\
+    Sail.build_exception_context (ST.Virtaddr va) (Sail.zeros' 64) access
+      (ST.PTW_Invalid_Addr tt) ST.S_Stage = ST.returnM context.
 Proof.
   intros Hcanonical Hactive Hpriv Haccess Hmode Hukte.
   split; [now apply Trans_NonCanonical |].
@@ -281,7 +283,8 @@ Proof.
     ST.ExceptionContext_excinfo_is_gva context = false).
   { destruct Haccess; eexists; repeat split; try reflexivity;
       change (bv_zero_extend 64 va = va); apply bv_zero_extend_idemp. }
-  destruct Hcontext as [context [Hbuild Hfields]]. exists context. split; [|exact Hfields].
+  destruct Hcontext as (context & Hbuild & Hcause & Hva & Hgva).
+  exists context. split; [|exact (conj Hcause (conj Hva (conj Hgva Hbuild)))].
   replace (t_mode ++ t_ukte ++ t_mode)
     with (t_mode ++ t_ukte ++ (t_mode ++ []) ++ []) by now rewrite !app_nil_r.
   eapply sail_translateAddr_s_stage_from_vs_stage;
@@ -323,8 +326,8 @@ Proof.
     as [t_ukte [Hukte Hukte_reads]].
   destruct (sv39_translate_noncanonical_agrees cfg cs tlb vm_priv vm_access
     base size va access priv s ram t_mode t_ukte Hcanonical Hactive Hpriv Haccess Hmode Hukte)
-    as [Hvm [context [Hsail Hfields]]].
+    as (Hvm & context & Hsail & Hcause & Hva & Hgva & _).
   split; [exact Hvm |].
   exists (t_mode ++ t_ukte ++ t_mode), context. split; [exact Hsail |].
-  split; [|exact Hfields]. now rewrite !ptw_read_txns_app, Hmode_reads, Hukte_reads.
+  split; [|exact (conj Hcause (conj Hva Hgva))]. now rewrite !ptw_read_txns_app, Hmode_reads, Hukte_reads.
 Qed.

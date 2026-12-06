@@ -118,11 +118,10 @@ Proof.
   destruct op; reflexivity.
 Qed.
 
-(** The [FMIN/FMAX] envelope in [Hart.v] is written directly with the
-    [FloatOps] comparison kernel, while the Sail instruction expands the
-    comparison inline through [fle_S]/[fle_D].  The main theorems therefore
-    carry the kernel-agreement fact [Heval] explicitly; the Sail run and the
-    relational effects are proved below. *)
+(** The generated execution lemmas take the selected result and flags
+    as a premise. The ordered-bit, NaN and signed-zero cases in
+    [ScalarAccessFpMinMaxEval] derive this selection from the source
+    evaluator for each pair of input words. *)
 
 Theorem execute_FMINMAX_S_agrees
   fallback h s rd rs1 rs2 op fl0 r0

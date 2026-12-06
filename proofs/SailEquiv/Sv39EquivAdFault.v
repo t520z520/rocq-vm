@@ -82,6 +82,28 @@ Proof.
   now rewrite !sv39_pte_with_ad_low by lia.
 Qed.
 
+Lemma sv39_permission_with_ad_only cs priv access pte :
+  access <> AccAMO ->
+  pte_check_perm cs priv access (sv39_pte_with_ad pte) = true ->
+  pte_check_perm cs priv access pte = false ->
+  sv39_ad_missing access pte.
+Proof.
+  intros Hscalar Hallow Hdeny.
+  unfold pte_check_perm, pte_U, pte_R, pte_W, pte_X in Hallow, Hdeny.
+  rewrite !sv39_pte_with_ad_low in Hallow by lia.
+  assert (HA : pte_A (sv39_pte_with_ad pte) = true).
+  { unfold pte_A. rewrite sv39_pte_with_ad_bit.
+    change (bv_bit (Z_to_bv 64 0xc0) 6) with true. apply orb_true_r. }
+  assert (HD : pte_D (sv39_pte_with_ad pte) = true).
+  { unfold pte_D. rewrite sv39_pte_with_ad_bit.
+    change (bv_bit (Z_to_bv 64 0xc0) 7) with true. apply orb_true_r. }
+  rewrite HA, HD in Hallow.
+  destruct access; try contradiction;
+    destruct (pte_A pte) eqn:Ha; try now left;
+    try solve [exfalso; congruence].
+  destruct (pte_D pte) eqn:Hd; [congruence|now right].
+Qed.
+
 Local Lemma sv39_ad_missing_denies cs priv access pte :
   sv39_ad_missing access pte -> pte_check_perm cs priv access pte = false.
 Proof.

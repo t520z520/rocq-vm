@@ -129,9 +129,11 @@ Proof.
   - exact (sv39_translate_cached_success_agrees cfg cs tlb vm_priv vm_access
       base size va s ram access priv e sent Hactive Hcanonical Hpriv Haccess Hsatp
       Hstatus Hmisa Hsxl Huser Hsse Hpbmte Hin Hentry Hslot Hmatch Hshape Hleaf Hperm).
-  - exact (sv39_translate_cached_fault_agrees cfg cs tlb vm_priv vm_access
+  - destruct (sv39_translate_cached_fault_agrees cfg cs tlb vm_priv vm_access
       base size va s ram access priv e sent Hactive Hcanonical Hpriv Haccess Hsatp
-      Hstatus Hmisa Hsxl Huser Hsse Hpbmte Hin Hentry Hslot Hmatch Hshape Hleaf Hperm).
+      Hstatus Hmisa Hsxl Huser Hsse Hpbmte Hin Hentry Hslot Hmatch Hshape Hleaf Hperm)
+      as (Hsource & trace & context & Hrun & Htrace & Hcause & Hva & Hgva & _).
+    split; [exact Hsource|]. exists trace, context. repeat split; assumption.
 Qed.
 
 Local Lemma sv39_success_walk_leaf_allowed cfg cs eff acc base size va s ram
