@@ -29,7 +29,7 @@ From RocqVMProofs.SailEquiv Require Import LrScEquiv WfiBoundary.
 Import ListNotations.
 Open Scope Z_scope.
 
-Theorem scalar_sail_board_mscratch_modify_macro_from_fetch `{FloatOps} ram_size sys h s step_no
+Theorem scalar_sail_board_mscratch_modify_checked_fetch `{FloatOps} ram_size sys h s step_no
     (rs1 rd : reg_id) (clear : bool) tlb' ic txns cs' :
   let board := sail_rva20s64_board_config ram_size in
   let cfg := board_to_platform_cfg board 0 in
@@ -38,6 +38,7 @@ Theorem scalar_sail_board_mscratch_modify_macro_from_fetch `{FloatOps} ram_size 
   let rom := sys_rom sys in
   let ram := sys_ram sys in
   let s_irq := sail_mip_before_callback s in
+  let sampled := sample_retirement_state s_irq in
   let handle := sail_scalar_physical_effects board in
   let mem := mkSailPhysicalMemory rom ram in
   let bus := ram_bus_step (vb_ram_base board) (vb_ram_size board) in
@@ -52,16 +53,20 @@ Theorem scalar_sail_board_mscratch_modify_macro_from_fetch `{FloatOps} ram_size 
   let retired := retire_to h_write next_pc in
   let h_final := set_sbuf retired [] in
   let sys_final := scalar_source_board_tick (scalar_source_board h_final sys ram) in
-  R_scalar_board_boundary sys h s ->
+  scalar_source_single_hart sys ->
+  sys_harts sys !! 0%nat = Some h ->
+  hart_sbuf h = [] ->
+  R_hart h s ->
+  R_sail_board_devices sys s ->
+  R_scalar_direct_translation_cache (hart_tlb h) s ->
+  scalar_mip_software_frame (hart_csr h) s ->
   @eq_vec 1 (Sail._get_Misa_S (ST.register_lookup sail_r_misa s)) ('b"1") = true ->
   hart_wait h = false ->
   select_pending_interrupt cs priv irqs mtime = None ->
   hart_priv h = PrivM ->
   scalar_mscratch_modify_csr h rs1 clear = Some cs' ->
-  (forall sampled,
-    R_hart h sampled ->
+  (R_hart h sampled ->
     R_scalar_direct_translation_cache (hart_tlb h) sampled ->
-    scalar_board_sv39_controls sampled ->
     fetch_instr_direct cfg h txns (FetchOk 4 raw (Some (I_CSRReg (scalar_mscratch_modify_source_op clear) rd rs1 plain_mscratch_addr)) tlb' ic) /\
     bus_txns_step bus txns ram ram /\
     exists fetched trace decode_trace,
@@ -81,24 +86,27 @@ Theorem scalar_sail_board_mscratch_modify_macro_from_fetch `{FloatOps} ram_size 
     sail_macro_step handle step_no false (fun _ => true) s mem false final mem trace /\
     sail_macro_observes_hart_outcome handle step_no false s mem false trace HRetired /\
     scalar_board_macro_execution board step_no sys h s sys_final h_final final /\
-    R_scalar_board_boundary sys_final h_final final /\
+    R_hart h_final final /\
+    R_sail_board_devices sys_final final /\
+    R_scalar_direct_translation_cache (hart_tlb h_final) final /\
+    scalar_mip_software_frame (hart_csr h_final) final /\
     sail_pc final = next_pc /\
     sail_xread final rd = (if bool_decide (bv_unsigned rd = 0) then Z_to_bv 64 0 else old) /\
     ST.register_lookup plain_mscratch_reg final = csr_mscratch cs' /\
     scalar_board_controls_preserved s final /\
     R_wfi_boundary h_final final /\
-    (R_sail_reservation (hart_reservation h) s -> R_sail_reservation (hart_reservation h_final) final).
+    (R_sail_reservation (hart_reservation h) s -> R_sail_reservation (hart_reservation h_final) final) /\
+    ST.register_lookup (ST.R_bitvector_64 ST.mhartid) final =
+    ST.register_lookup (ST.R_bitvector_64 ST.mhartid) s.
 Proof.
-  intros board cfg irqs mtime rom ram s_irq handle mem bus cs priv raw sail_insn old next_pc
-    h_read h_write retired h_final sys_final Hboundary HS Hwait Hnone Hmachine Hwrite
+  intros board cfg irqs mtime rom ram s_irq sampled handle mem bus cs priv raw sail_insn old next_pc
+    h_read h_write retired h_final sys_final Hsingle Hhart0 Hbuffer Hrel Hdev Hcache Hsoftware
+    HS Hwait Hnone Hmachine Hwrite
     Hfetch_opcode Htrace_success Hcy Hir.
   destruct (scalar_mscratch_modify_csr_frame _ _ _ _ Hwrite) as (Hcount & Hsw & Hiom).
-  destruct Hboundary as [Hsingle Hhart0 Hbuffer Hrel Hdev Hcache Hcontrols Hsoftware].
   destruct (sail_scalar_update_mip_with_board_inputs ram_size sys step_no false h s mem
     Hrel HS Hdev Hsoftware) as (ti & Hirq & Hirq_rel & Hmip & Hmask).
-  set (sampled := sample_retirement_state s_irq).
   pose proof (R_hart_sample_retirement h s_irq Hirq_rel) as Hsample.
-  pose proof (scalar_board_controls_through_irq_sample s) as Hsample_frame.
   assert (Hsample_cache : R_scalar_direct_translation_cache (hart_tlb h) sampled).
   { apply (scalar_direct_cache_lookup_frame (hart_tlb h) s); [|exact Hcache].
     unfold sampled. rewrite sample_retirement_lookup_other by reflexivity.
@@ -111,8 +119,7 @@ Proof.
   { unfold sampled, s_irq.
     now rewrite sample_retirement_lookup_other, ScalarAccessUpdateMip.scalar_mip_update_lookup
       by reflexivity. }
-  destruct (Hfetch_opcode sampled Hsample Hsample_cache
-    (scalar_board_sv39_controls_frame s sampled Hsample_frame Hcontrols))
+  destruct (Hfetch_opcode Hsample Hsample_cache)
     as (Hsource_fetch & Hbus & fetched & tf & tdecode & Hfetch & Hfetched_cache & Hframe & Hdecode_regs).
   set (initial := put_sail_nextpc fetched (@add_vec_int 64 (sail_pc fetched) 4)).
   set (changed := if bool_decide (bv_unsigned rs1 = 0) then initial
@@ -239,6 +246,14 @@ Proof.
     unfold scalar_board_control_registers in Hin.
     repeat destruct Hin as [<-|Hin]; try contradiction;
       apply Hchanged_lookup; reflexivity || discriminate. }
+  assert (Hmhartid : ST.register_lookup (ST.R_bitvector_64 ST.mhartid) final =
+    ST.register_lookup (ST.R_bitvector_64 ST.mhartid) s).
+  { unfold final.
+    rewrite tick_clock_lookup_other, successful_try_step_state_lookup_other by reflexivity.
+    change (ST.register_lookup (ST.R_bitvector_64 ST.mhartid) (sail_xwrite changed rd old) =
+      ST.register_lookup (ST.R_bitvector_64 ST.mhartid) s).
+    rewrite sail_xwrite_lookup_other_number by (cbn [ST.num_of_register_bitvector_64]; lia).
+    now rewrite Hchanged_lookup by (reflexivity || discriminate). }
   assert (Hfinal_mip : scalar_mip_software_frame (hart_csr h_final) final).
   { unfold h_final, retired, h_write, retire_to. cbn [set_sbuf set_pc set_csr hart_csr].
     rewrite MisaPreservation.write_xreg_preserves_csr.
@@ -258,9 +273,9 @@ Proof.
       h_final final ram trace Hschedule Hmacro eq_refl Hrelated_final Hdevices_final Hfinal_cache
       Hfinal_controls Hfinal_mip). }
   exists final, trace. split; [exact Hmain|]. split; [exact Hmacro|]. split; [exact Houtcome|].
-  split; [exact Hexecution|]. split.
-  - apply (scalar_macro_execution_boundary _ _ _ _ _ _ _ _ Hexecution). constructor; assumption.
-  - split.
+  split; [exact Hexecution|]. split; [exact Hrelated_final|].
+  split; [exact Hdevices_final|]. split; [exact Hfinal_cache|]. split; [exact Hfinal_mip|].
+  split.
     + symmetry. exact (R_hart_pc _ _ Hrelated_final).
     + split.
       * rewrite <- (R_hart_xregs _ _ Hrelated_final rd).
@@ -278,7 +293,8 @@ Proof.
            ++ apply R_wfi_boundary_active.
               unfold h_final, retired, h_write, retire_to, write_xreg.
               destruct (bool_decide (bv_unsigned rd = 0)); exact Hwait.
-           ++ unfold R_sail_reservation. intro Hreservation.
+           ++ split; [|exact Hmhartid].
+              unfold R_sail_reservation. intro Hreservation.
               assert (Hsource_reservation : hart_reservation h_final = hart_reservation h).
               { unfold h_final, retired, h_write, retire_to, write_xreg.
                 destruct (bool_decide (bv_unsigned rd = 0)); reflexivity. }
@@ -290,6 +306,85 @@ Proof.
               rewrite Hchanged_lookup by (reflexivity || discriminate).
               exact Hreservation.
 Qed.
+
+Theorem scalar_sail_board_mscratch_modify_macro_from_fetch `{FloatOps} ram_size sys h s step_no
+    (rs1 rd : reg_id) (clear : bool) tlb' ic txns cs' :
+  let board := sail_rva20s64_board_config ram_size in
+  let cfg := board_to_platform_cfg board 0 in
+  let irqs := derive_irqs board sys 0 in
+  let mtime := clint_mtime (sys_clint sys) in
+  let rom := sys_rom sys in
+  let ram := sys_ram sys in
+  let s_irq := sail_mip_before_callback s in
+  let handle := sail_scalar_physical_effects board in
+  let mem := mkSailPhysicalMemory rom ram in
+  let bus := ram_bus_step (vb_ram_base board) (vb_ram_size board) in
+  let cs := hart_csr h in
+  let priv := hart_priv h in
+  let raw := encode_csr_reg plain_mscratch_addr rs1 rd (scalar_mscratch_modify_sail_op clear) in
+  let sail_insn := ST.CSRReg (plain_mscratch_addr, ST.Regidx rs1, ST.Regidx rd, scalar_mscratch_modify_sail_op clear) in
+  let old := csr_mscratch (hart_csr h) in
+  let next_pc := bv_add_Z (hart_pc h) 4 in
+  let h_read := set_icache (set_tlb h tlb') ic in
+  let h_write := write_xreg (set_csr h_read cs') rd old in
+  let retired := retire_to h_write next_pc in
+  let h_final := set_sbuf retired [] in
+  let sys_final := scalar_source_board_tick (scalar_source_board h_final sys ram) in
+  R_scalar_board_boundary sys h s ->
+  @eq_vec 1 (Sail._get_Misa_S (ST.register_lookup sail_r_misa s)) ('b"1") = true ->
+  hart_wait h = false ->
+  select_pending_interrupt cs priv irqs mtime = None ->
+  hart_priv h = PrivM ->
+  scalar_mscratch_modify_csr h rs1 clear = Some cs' ->
+  (forall sampled,
+    R_hart h sampled ->
+    R_scalar_direct_translation_cache (hart_tlb h) sampled ->
+    scalar_board_sv39_controls sampled ->
+    fetch_instr_direct cfg h txns (FetchOk 4 raw (Some (I_CSRReg (scalar_mscratch_modify_source_op clear) rd rs1 plain_mscratch_addr)) tlb' ic) /\
+    bus_txns_step bus txns ram ram /\
+    exists fetched trace decode_trace,
+      sail_run handle (Sail.fetch tt) (sampled, mem) (ST.F_Base raw) (fetched, mem) trace /\
+      R_scalar_direct_translation_cache tlb' fetched /\
+      (forall r, r <> sail_tlb_reg -> ST.register_lookup r fetched = ST.register_lookup r sampled) /\
+      sail_run (with_registers reject_effects) (Sail.ext_decode raw)
+        fetched sail_insn fetched decode_trace) ->
+  Forall scalar_ram_load_store_success txns ->
+  Sail.counter_priv_filter_bit (ST.register_lookup (ST.R_bitvector_64 ST.mcyclecfg) s_irq)
+    (ST.register_lookup sail_priv_reg s_irq) = ('b"0") ->
+  Sail.counter_priv_filter_bit (ST.register_lookup (ST.R_bitvector_64 ST.minstretcfg) s_irq)
+    (ST.register_lookup sail_priv_reg s_irq) = ('b"0") ->
+  exists final trace,
+    hart_labeled_macro_step translate_addr_direct cfg irqs mtime bus h ram
+      (mkHartMacroObservation HRetired txns) h_final ram /\
+    sail_macro_step handle step_no false (fun _ => true) s mem false final mem trace /\
+    sail_macro_observes_hart_outcome handle step_no false s mem false trace HRetired /\
+    scalar_board_macro_execution board step_no sys h s sys_final h_final final /\
+    R_scalar_board_boundary sys_final h_final final /\
+    sail_pc final = next_pc /\
+    sail_xread final rd = (if bool_decide (bv_unsigned rd = 0) then Z_to_bv 64 0 else old) /\
+    ST.register_lookup plain_mscratch_reg final = csr_mscratch cs' /\
+    scalar_board_controls_preserved s final /\
+    R_wfi_boundary h_final final /\
+    (R_sail_reservation (hart_reservation h) s -> R_sail_reservation (hart_reservation h_final) final).
+Proof.
+  cbv zeta.
+  intros Hboundary HS Hwait Hnone Hmachine Hwrite Hfetch Htrace Hcycle Hretire.
+  pose proof Hboundary as Hboundary_fields.
+  destruct Hboundary_fields as [Hsingle Hhart0 Hbuffer Hrel Hdev Hcache Hcontrols Hsoftware].
+  destruct (scalar_sail_board_mscratch_modify_checked_fetch
+    ram_size sys h s step_no rs1 rd clear tlb' ic txns cs' Hsingle Hhart0 Hbuffer Hrel Hdev Hcache Hsoftware
+    HS Hwait Hnone Hmachine Hwrite
+    ltac:(intros Hsample Hsample_cache; apply Hfetch; [exact Hsample|exact Hsample_cache|];
+      eapply scalar_board_sv39_controls_frame; [apply scalar_board_controls_through_irq_sample|exact Hcontrols])
+    Htrace Hcycle Hretire)
+    as (final & trace & Hmain & Hmacro & Houtcome & Hexecution & _ & _ & _ & _ &
+      Hpc & Hreg & Hcsr & Hframe & Hwait' & Hreserve & _).
+  exists final, trace. split; [exact Hmain|]. split; [exact Hmacro|].
+  split; [exact Houtcome|]. split; [exact Hexecution|]. split.
+  - exact (scalar_macro_execution_boundary _ _ _ _ _ _ _ _ Hexecution Hboundary).
+  - exact (conj Hpc (conj Hreg (conj Hcsr (conj Hframe (conj Hwait' Hreserve))))).
+Qed.
+
 
 Local Lemma scalar_mscratch_modify_low_two rs1 rd clear :
   bv_extract 0 2 (encode_csr_reg plain_mscratch_addr rs1 rd (scalar_mscratch_modify_sail_op clear)) = Z_to_bv 2 3.

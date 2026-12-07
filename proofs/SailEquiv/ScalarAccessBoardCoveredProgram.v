@@ -16,7 +16,10 @@ From RocqVMProofs.SailEquiv Require Import SailBridge
   ScalarAccessBoardDispatchLoadPmpFault ScalarAccessBoardDispatchStoreTranslationFault
   ScalarAccessBoardDispatchStorePmpFault ScalarAccessBoardDispatchRvcControlCoverage
   ScalarAccessBoardDispatchEcall ScalarAccessBoardDispatchZba ScalarAccessBoardDispatchMtime
-  ScalarAccessBoardDispatchMtimecmp ScalarAccessBoardMtimecmpRead.
+  ScalarAccessBoardDispatchMtimecmp ScalarAccessBoardMtimecmpRead
+  ScalarAccessBoardDispatchFpSign ScalarAccessFpSignEncoding
+  ScalarAccessBoardDispatchFpMove ScalarAccessFpMoveEncoding
+  ScalarAccessBoardDispatchAmoMisaligned.
 
 Open Scope Z_scope.
 
@@ -93,6 +96,19 @@ Definition scalar_base_clint_timer_load_encoding h s (raw : word32) : Prop :=
     decode32 raw = Some (I_Load W8 true rd rs delta) /\
     bv_add (read_xreg h rs) delta = addr.
 
+Definition scalar_base_fp_sign_encoding h (raw : word32) : Prop :=
+  fp_enabled (hart_csr h) = true /\
+  bv_extract 0 7 raw = Z_to_bv 7 0x53 /\
+  exists fmt op,
+    bv_extract 25 7 raw = fp_sign_funct7 fmt /\
+    bv_extract 12 3 raw = fp_sign_funct3 op.
+
+Definition scalar_base_fp_move_encoding h (raw : word32) : Prop :=
+  fp_enabled (hart_csr h) = true /\
+  bv_extract 0 7 raw = Z_to_bv 7 0x53 /\
+  bv_extract 12 3 raw = Z_to_bv 3 0 /\
+  exists fmt from_x, bv_extract 20 12 raw = fp_move_imm12 fmt from_x.
+
 Definition scalar_base_covered_encoding sys h s tlb raw : Prop :=
   scalar_base_integer_encoding raw \/
   scalar_base_fence_encoding raw \/
@@ -108,7 +124,10 @@ Definition scalar_base_covered_encoding sys h s tlb raw : Prop :=
   scalar_base_aligned_store_translation_fault sys h tlb raw \/
   scalar_base_aligned_ram_store_pmp_fault sys h s tlb raw \/
   scalar_base_zba_register_encoding raw \/
-  scalar_base_clint_timer_load_encoding h s raw.
+  scalar_base_clint_timer_load_encoding h s raw \/
+  scalar_base_fp_sign_encoding h raw \/
+  scalar_base_fp_move_encoding h raw \/
+  scalar_base_misaligned_amo_encoding h s raw.
 
 Section CoveredProgram.
 Context (initial_ram : RamState) (disk : gmap Z byte) (sectors : Z).
@@ -153,7 +172,7 @@ Proof.
       Hram Hsystem Hfault Hfp Hfetch.
     destruct (Hbase sys h s txns raw tlb ic Hreach Hprofile Hwait Hnone Hfetch)
       as [Hknown|[Hknown|[Hknown|[Hknown|[Hknown|[Hknown|[Hknown|
-        [Hscratch|[Hbreak|[Hcall|[Hload_pmp|[Hstore_translation|[Hstore_pmp|[Hzba|Htimer]]]]]]]]]]]]]];
+        [Hscratch|[Hbreak|[Hcall|[Hload_pmp|[Hstore_translation|[Hstore_pmp|[Hzba|[Htimer|Hadditional]]]]]]]]]]]]]]];
       try contradiction.
     + destruct Hscratch as (Hmachine & Hop & Hcsr & op & Hkind).
       exact (scalar_sail_board_dispatch_raw_mscratch sys h s step_no txns raw tlb ic op
@@ -187,6 +206,15 @@ Proof.
       * exact (scalar_sail_board_dispatch_reachable_mtimecmp0_load initial_ram disk sectors sys h s step_no
           txns raw rd rs delta tlb ic Hreach Hprofile Hwait Hnone Hop Hdecode Hfetch Hhartid Haddr
           Hmachine Hpmm Hallow).
+    + destruct Hadditional as [Hsign | [Hmove | Hamo]].
+      * destruct Hsign as (Hfs & Hop & fmt & op & Hfmt & Hkind).
+        exact (scalar_sail_board_dispatch_raw_fp_sign sys h s step_no txns raw tlb ic fmt op
+          Hprofile Hwait Hnone Hfs Hop Hfmt Hkind Hfetch).
+      * destruct Hmove as (Hfs & Hop & Hfunct3 & fmt & from_x & Himm).
+        exact (scalar_sail_board_dispatch_raw_fp_move sys h s step_no txns raw tlb ic fmt from_x
+          Hprofile Hwait Hnone Hfs Hop Himm Hfunct3 Hfetch).
+      * exact (scalar_sail_board_dispatch_reachable_misaligned_amo initial_ram disk sectors
+          sys h s step_no txns raw tlb ic Hreach Hprofile Hwait Hnone Hamo Hfetch).
   - apply scalar_compressed_fetch_coverage_after_alu_nop_and_control.
     intros step_no sys h s txns half tlb ic Hreach Hprofile Hwait Hnone Hother Hfetch.
     exfalso. exact (Hother (Hcompressed sys h s txns half tlb ic Hreach Hprofile Hwait Hnone Hfetch)).

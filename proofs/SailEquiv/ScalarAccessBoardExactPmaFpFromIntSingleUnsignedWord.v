@@ -1,0 +1,158 @@
+(** * Symbolic decode and exact-PMA replay of FCVT.S.WU *)
+From Stdlib Require Import Bool List ZArith Lia Relations.Relation_Operators.
+From stdpp Require Import gmap decidable bitvector.definitions.
+From SailStdpp Require Import Values Operators_mwords TypeCasts MachineWord.
+From RocqVM.Base Require Import Types BitOps.
+From RocqVM.Bus Require Import RAM.
+From RocqVM.ISA Require Import Ast CSR Hart FloatOps.
+From RocqVM.Machine Require Import Virt.
+From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailMacro SailWordOps
+  SailPhysicalBus SailScalarPhysicalBus ClockBridge HartStateEquiv MachineRegisterEquiv
+  IrqEquivTimerProfile IrqEquivUpdateFull FenceEquiv MacroSchedule Bitfield
+  ScalarAccessFpSignDecode ScalarAccessFpSignEncoding MulEquiv_DecodeFull
+  ScalarAccessFpCvtI2FDecode ScalarAccessFpCvtI2FSingleUnsignedWordPrefix ScalarAccessFpCvtToFEncoding
+  ScalarAccessFpCvtToFState ScalarAccessBoardExactPmaBoundary ScalarAccessBoardExactPmaFetchTotal
+  ScalarAccessBoardExactPmaDispatchStoreProtection ScalarAccessBoardExactPmaFetchFaultSchedule
+  ScalarAccessBoardExactPmaFpFromInt.
+From RocqVMProofs.SailEquiv Require SailPostlude.
+
+Open Scope Z_scope.
+
+Local Lemma scalar_i2f_rounding_matches rm :
+  Sail.encdec_rounding_mode_backwards_matches (Sail.encdec_rounding_mode_forwards rm) = true.
+Proof. destruct rm; reflexivity. Qed.
+
+Local Definition scalar_fp_i2f_s_wu_selected_branch rm rd rs1 :
+  {rest : ST.M ST.instruction |
+    proj1_sig (scalar_fp_i2f_s_wu_checked_prefix rm rd rs1) = rest}.
+Proof.
+  eexists.
+  abstract (
+    lazymatch goal with
+    | |- ?left = ?right =>
+        let residual := eval lazy beta iota zeta delta
+          [scalar_fp_i2f_s_wu_checked_prefix proj1_sig] in left in
+        change (residual = right)
+    end;
+    repeat (scalar_i2f_peel_false scalar_i2f_opcode);
+    lazymatch goal with
+    | |- ST.Defs.bind (if ?test then ?candidate else ?other) ?next = _ =>
+        let H := fresh "Hmatch" in
+        assert (H : test = true) by
+          (cbn [Sail.encdec_freg_backwards_matches];
+           rewrite MulEquiv_DecodeFull.reg_decoding_matches,
+             sail_slice_imm12, scalar_i2f_imm12, sail_slice_funct3, scalar_i2f_encoded_rm,
+             scalar_i2f_rounding_matches, (sail_low7 32), scalar_i2f_opcode;
+           reflexivity);
+        refine (eq_trans (scalar_i2f_select_candidate test candidate other next H) _);
+        let Hbranch := fresh "Hbranch" in
+        assert (Hbranch : candidate = scalar_fp_i2f_s_candidate FmtU32 rm rd rs1)
+          by reflexivity;
+        rewrite Hbranch;
+        reflexivity
+    end).
+Defined.
+
+Local Lemma sail_run_fp_i2f_selected_candidate fallback s
+    (candidate : ST.M (option ST.instruction)) (ins : ST.instruction)
+    candidate_trace (rest : ST.M ST.instruction) :
+  sail_run (with_registers fallback) candidate s (Some ins) s candidate_trace ->
+  exists trace, sail_run (with_registers fallback)
+    (ST.Defs.bind candidate
+      (fun decoded => match decoded with Some value => ST.returnM value | None => rest end))
+    s ins s trace.
+Proof.
+  intro Hcandidate.
+  eexists. eapply sail_run_bind; [exact Hcandidate|constructor].
+Qed.
+
+Theorem sail_decode_fp_i2f_s_wu_from_guard fallback s rm rd rs1 guard_trace :
+  sail_run (with_registers fallback) (Sail.haveSingleFPU tt) s true s guard_trace ->
+  exists decode_trace,
+    sail_run (with_registers fallback)
+      (Sail.ext_decode (encode_fp_i2f Fp32 FmtU32 rm rd rs1)) s
+      (scalar_fp_i2f_sail_instr Fp32 FmtU32 rm rd rs1) s decode_trace.
+Proof.
+  intro Hguard.
+  destruct (scalar_fp_i2f_s_candidate_runs fallback s FmtU32 rm rd rs1 s guard_trace Hguard)
+    as (tc & Hcandidate).
+  rewrite (proj2_sig (scalar_fp_i2f_s_wu_checked_prefix rm rd rs1)),
+    (proj2_sig (scalar_fp_i2f_s_wu_selected_branch rm rd rs1)).
+  lazymatch goal with
+  | |- exists tr, sail_run ?handler ?program ?before ?result ?after tr =>
+      let selected := eval lazy beta iota zeta delta
+        [scalar_fp_i2f_s_wu_selected_branch proj1_sig] in program in
+      change (exists tr, sail_run handler selected before result after tr)
+  end.
+  exact (sail_run_fp_i2f_selected_candidate fallback s _ _ tc _ Hcandidate).
+Qed.
+
+Section Replay.
+Context `{fops : FloatOps}.
+Context (initial_ram : RamState) (disk : gmap Z byte) (sectors : Z).
+
+Local Definition board := sail_rva20s64_board_config 0x80000000.
+Local Definition handle := sail_scalar_physical_effects board.
+Local Definition board_memory sys := mkSailPhysicalMemory (sys_rom sys) (sys_ram sys).
+Local Definition related := scalar_exact_board_fetch_fault_invariant initial_ram disk sectors.
+
+Definition scalar_exact_board_fp_from_int_single_unsigned_word_admissible i s mem : Prop :=
+  let sampled := sample_retirement_state (sail_mip_before_callback s) in
+  input_exit_wait i = false /\
+  macro_ticks_once i /\
+  ST.register_lookup SailPostlude.sail_hart_state_reg s = ST.HART_ACTIVE tt /\
+  negb (bool_decide (bv_unsigned
+    (bv_extract 13 2 (ST.register_lookup (ST.R_bitvector_64 ST.mstatus) s)) = 0)) = true /\
+  (exists trace, sail_run handle
+    (Sail.dispatchInterrupt (ST.register_lookup sail_priv_reg sampled))
+    (sampled, mem) None (sampled, mem) trace) /\
+  (exists rm_in rm rd rs1 fetched trace,
+    resolve_rm (Sail.encdec_rounding_mode_forwards rm_in)
+      (ST.register_lookup (ST.R_bitvector_32 ST.fcsr) s) = Some rm /\
+    (forall sys h, related sys h s -> mem = board_memory sys ->
+      scalar_exact_fp_from_int_compatible h Fp32 FmtU32 rm_in rd rs1) /\
+    sail_run handle (Sail.fetch tt)
+      (sampled, mem) (ST.F_Base (encode_fp_i2f Fp32 FmtU32 rm_in rd rs1)) (fetched, mem) trace).
+
+Theorem scalar_exact_board_fp_from_int_single_unsigned_word_round i sys h s :
+  related sys h s ->
+  scalar_exact_board_fp_from_int_single_unsigned_word_admissible i s (board_memory sys) ->
+  exists sys' h' final trace,
+    clos_refl_trans SysState (fun before after => sys_step board before EvSilent after) sys sys' /\
+    sail_macro_step handle (input_step_no i) false (fun _ => true)
+      s (board_memory sys) false final (board_memory sys') trace /\
+    related sys' h' final.
+Proof.
+  intros Hrelated
+    (Hwait & Hticks & Hactive & Hfs & Hdispatch & rm_in & rm & rd & rs1
+      & fetched & t_fetch & Hrm & Hcompatible & Hactual).
+  pose proof Hrelated as (Hreach & Hcoherent & Hboundary).
+  pose proof (scalar_exact_boundary_hart _ _ _ _ Hboundary) as Hhart.
+  assert (Hfs_source : fp_enabled (hart_csr h) = true).
+  { rewrite (R_mc_mstatus _ _ (R_hart_machine_csrs _ _ Hhart)) in Hfs.
+    exact Hfs. }
+  destruct (scalar_exact_board_reachable_data_profile initial_ram disk sectors sys h s Hreach Hboundary)
+    as (Hpaging & Hsatp & _ & Hlegal & Haligned & _).
+  destruct (scalar_exact_board_actual_base_fetch_match sys h s (encode_fp_i2f Fp32 FmtU32 rm_in rd rs1)
+    fetched t_fetch Hboundary Hpaging Hsatp Hlegal Hcoherent Haligned Hactual)
+    as (txns & tlb & ic & Hmatch & _ & _).
+  destruct Hmatch as (_ & _ & _ & _ & Hfetched & _ & Hframe).
+  destruct (scalar_exact_board_sampled_fetch_inputs 0x80000000 sys h s (input_step_no i) false Hboundary)
+    as (_ & _ & _ & _ & _ & _ & _ & Hsample_misa).
+  assert (HF :
+    @eq_vec 1 (Sail._get_Misa_F (ST.register_lookup SailPostlude.sail_misa_reg fetched)) ('b"1") = true).
+  { change (@eq_vec 1 (Sail._get_Misa_F (ST.register_lookup sail_r_misa fetched)) ('b"1") = true).
+    rewrite Hframe by discriminate. rewrite Hsample_misa. reflexivity. }
+  destruct (scalar_fp_sign_guard_runs reject_effects (set_tlb h tlb) fetched Fp32
+    Hfetched Hfs_source HF ltac:(intro Hwidth; discriminate Hwidth)) as (tg & Hguard).
+  pose proof (sail_decode_fp_i2f_s_wu_from_guard reject_effects
+    fetched rm_in rd rs1 tg Hguard) as Hdecoded.
+  apply (scalar_exact_board_fp_from_int_round initial_ram disk sectors i sys h s Hrelated).
+  split; [exact Hwait|]. split; [exact Hticks|]. split; [exact Hactive|].
+  split; [exact Hfs|]. split; [exact Hdispatch|].
+  exists Fp32, FmtU32, rm_in, rm, rd, rs1, fetched, t_fetch.
+  split; [exact Hrm|]. split; [exact Hcompatible|].
+  split; [exact Hdecoded|exact Hactual].
+Qed.
+
+End Replay.

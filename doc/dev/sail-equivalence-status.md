@@ -1154,17 +1154,45 @@ AMO.W/D has a checked generated execution fault before translation
 and the matching labeled source fault. The F2I execution theorem
 now derives actual rounding selection from the source resolution.
 
+The runtime PMA table now participates in the reset and sampled
+boundary relation. Split fetch matches high-half PMP and PMA
+denials, and a matched fetch fault runs the generated trap and
+one clock tick to another exact boundary. Matched integer writeback
+and a waiting idle round also preserve that boundary. Generic
+schedule replay can be instantiated with this relation and a
+one-round matcher.
+
+The actual fetch fault and WFI paths now have finite exact replay
+theorems. Fetch fault schedules carry reset reachability and
+instruction-cache coherence and lift to relaxed board execution.
+WFI schedules can contain idle rounds and wake retirement.
+An admitted finite schedule may mix base ALU retirement and fetch
+faults from reset and replay into the relaxed board.
+Successful aligned RAM loads and stores use the exact PMA table
+and preserve the exact boundary. Loads preserve fetch coherence;
+stores preserve it when their byte writes avoid cached instructions.
+
+The mixed active schedule has a concrete reset ADDI witness.
+An active M/S WFI entry from actual sampled fetch relates the
+saved successor PC and full exact endpoint and preserves I-cache
+coherence. An aligned RAM load
+rejected by PMP after a successful translation produces the
+matching clocked access trap and preserves the filled TLB.
+
+Certified compressed ALU encodings now retire to the same exact
+boundary from a matched sampled compressed fetch.
+
 ## Remaining proof obligations
 
-* **Fetch:** The aligned Sail Ziccif fetch reads W4. The source can
-  read one or two W2 fragments or hit its I-cache. The checked cases
-  include aligned Bare and translated base fetches, C.ADDI at both
-  halfword positions, and matched translation and protection traps.
-  The general dispatcher still needs a fetch result for every reachable
-  source state in the common profile. That includes I-cache hits,
-  compressed decode beyond the covered macros, and width-sensitive
-  protection or device outcomes. The observable relation compares
-  bytes and effects under the common policy.
+* **Fetch:** On the fixed 2 GiB board the exact PMA proof covers both
+  even PC residues, including cache-backed source observations and
+  width-sensitive translation and protection traps. It reflects the
+  actual Sail fetch by determinism and preserves source cache coherence
+  across successful fetches. Clocked fetch-fault replay uses the
+  reset-reachable trap profile. The full success dispatcher still
+  needs generated decode and execution beyond the covered macros.
+  Its executable-cache coherence premise must be transported through
+  the remaining instructions and memory updates.
 * **Stores:** An empty store buffer is an instruction-boundary condition,
   not an invariant of every instruction step. Sail issues a write during
   ordinary store execution. Use a retirement plus zero or more permitted
@@ -1776,3 +1804,221 @@ Exact PMA denial for instruction fetch now reflects in both
 directions for every address. It composes with the generated PMP
 scan and the fetch-byte instruction access fault after successful
 translation.
+
+
+Exact PMA gives both directions of actual Bare/Sv39 direct
+translation, including aligned PTE reads, protection denials and
+the matching direct TLB or fault. It yields total paired fetch
+at word-aligned PCs for base and compressed instructions and
+translation or protection faults on the full board.
+
+Raw clocked dispatch now covers the enabled FSGNJ-family and FMV
+instructions with waiting and reservation preservation.
+
+
+Exact PMA now also supports successful compressed fetch and split
+base fetch at PC modulo 4 equal to 2 with matched successful
+translations. In the split case the two physical halfword
+addresses and source cache choices are independent.
+
+Raw misaligned AMO.W/D dispatch has a checked clocked access
+fault with the matching fetch traffic, WFI and reservation.
+
+
+The exact PMA low PMP denial and high-half translation fault now
+pair with actual Sail.fetch at PC modulo 4 equal to 2. A high
+translation fault preserves the low half's TLB effect and high
+walk trace.
+
+An exact reset boundary now supplies the sampled state through the
+actual MIP update. Finite schedule replay is parameterized by the
+board boundary and the matching one-step proof.
+
+
+## Exact mixed board replay
+
+`realize_exact_board_mixed_schedule_from_reset` reconstructs a
+source schedule for every admitted finite Sail schedule on the
+fixed 2 GiB board. It retains each actual Sail round and trace
+and proves its source endpoint preserves the exact board relation
+and instruction-cache coherence. The source schedule lifts to the
+relaxed board. The round guard covers encoded base and certified
+compressed ALU, JAL/JALR, all six base conditional branches,
+the checked FENCE.I, FENCE rw,rw and FENCE.TSO encodings, fetch
+faults, the six selected interrupts, WFI entry and waiting rounds,
+covered aligned scalar RAM LOAD and STORE, W8 CLINT timer loads,
+and W8 mtimecmp[0] stores. A sparse reset image instantiates the theorem with
+actual WFI entry followed by an idle round.
+
+The aligned data dispatcher derives the translation and
+protection outcomes from the canonical source fetch and resulting
+direct TLB. It handles page/access translation faults, PMP or PMA
+denials, and successful RAM reads and writes. Allowed data
+accesses in this dispatcher require RAM, and a successful STORE
+requires disjoint cached instruction bytes. The guard retains the
+alignment and applicable machine pointer-mask requirements.
+
+The clocked mtime and mtimecmp[0] reads and mtimecmp[0] writes
+require effective M mode, disabled pointer masking, and PMP
+permission. A write from actual sampled fetch updates the compare
+value before the tick, reports the matching MMIO transaction, and
+preserves the exact boundary and the RAM byte map.
+
+
+### Additional instruction coverage after Q221
+
+Mixed exact-board replay now covers C.J, C.BEQZ, C.BNEZ, C.JR,
+C.JALR, encoded RV64M, raw LUI/AUIPC, and all seven raw Zba
+register forms. The certified Zbb/Zbs route replays the generated
+decoder using its MISA-only trace. Misaligned AMO and LR/SC
+match the actual early generated trap before data translation,
+under the alignment and applicable machine pointer-mask guards.
+
+The exact mixed schedule also accepts C.NOP and its immediate
+hints, permissible MRET/SRET, and enabled FCLASS.S/D and
+FMV.X.W/D. The integer writeback macro supplies the fetched
+architectural relation to decoders that consult additional
+registers.
+
+
+The exact software-trap route covers ECALL, EBREAK, C.EBREAK and
+the separately certified all-zero compressed illegal halfword.
+SFENCE.VMA x0,x0 runs in the mixed schedule directly. A paired
+decoder certificate also admits arbitrary register selectors
+under the privilege, TVM and selected-VA canonicality guards.
+The enabled floating-register route includes FMV.W.X/D.X, the six
+FSGNJ forms and FADD/FSUB/FMUL/FDIV/FMIN/FMAX in both precisions.
+The arithmetic guards retain the actual FP enable and applicable
+rounding checks, plus source/Sail evaluator agreement for the
+instruction and operands.
+
+### Additional instruction coverage after Q242
+
+The exact mixed schedule includes aligned LR.W and LR.D from
+actual sampled fetch, through Bare or successful Sv39 data
+translation, to retirement. It matches the signed LR.W result
+and the installed physical reservation. Exact RAM selection also
+supplies the generated SC permission, announcement and commit
+proofs for both widths.
+
+The floating-point route now includes FSQRT, all four fused
+multiply-add forms, precision conversion, and the three comparison
+forms. Certified actual decodes admit integer-to-float and
+float-to-integer conversions in both precisions and all four RV64
+integer formats. The raw FCVT.W.S proof supplies the symbolic
+decode route for that conversion. Floating-point rounds retain
+their FP enable, applicable rounding and evaluator requirements.
+
+The aligned atomic route also matches AMO.W/D RAM updates and
+SC.W/D retirement for both reservation results after successful
+translation. The noncanonical Sv39 route matches actual aligned
+LR load page faults and AMO and SC store page faults.
+
+M-mode CSRRS reads of mscratch with rs1=x0 now replay from
+actual fetch for all integer destinations. The proof matches the
+read value, x0 behavior, and clocked retirement.
+
+For FCVT.S.W, the symbolic decoder now discharges the actual
+decode certificate for all register fields and supported
+rounding encodings.
+
+For canonical aligned atomic virtual addresses, the exact round
+also covers cached Sv39 page-permission denials for LR.W/D,
+SC.W/D, and AMO.W/D. The decision uses the TLB installed by fetch
+and matches the appropriate page-fault cause and fault address.
+
+The same decoder guarantee is now available for FCVT.D.W with
+the actual double-FPU guard. A checked structural Sv39 walk
+translation bridge and a clocked trap finalizer preserve the
+projected atomic data-walk trace.
+
+The single-precision route also derives symbolic decode for
+FCVT.S.WU and matches the unsigned 32-bit source conversion.
+
+Both precisions now have symbolic decoding for the signed and
+unsigned 32-bit integer source conversions, FCVT.S.W/WU and
+FCVT.D.W/WU.
+
+Actual sampled LR.W/D, SC.W/D and AMO.W/D now match source
+Sv39 walk faults, including structural, permission and A/D
+cases, through trap entry. The round guards require the source
+fault and its RAM transaction run on an aligned canonical TLB
+miss. The generated PTE-read projection is derived by the proof.
+The exact M-mode mscratch read covers CSRRS/CSRRC with rs1=x0
+and CSRRSI/CSRRCI with uimm=0 for every destination.
+
+Raw integer-to-FP rounds now derive the generated decoder
+for both precisions and all four RV64 integer formats.
+
+Both precisions now have raw FP-to-integer decoding for W
+and WU, with actual rounding and accrued-flag writeback.
+
+The L/LU routes now also derive raw FP-to-integer decode
+in both precisions. All base F/D conversions between floating
+values and W/WU/L/LU derive the actual decoder certificate.
+
+At the LR physical and virtual read layers, aligned exact-RAM
+PMP denials now produce a generated load access fault for both
+widths. The virtual read keeps the translated TLB and reports
+the original virtual address.
+
+The LR.W/D and SC.W/D PMP-denial routes now replay actual
+sampled fetch and successful data translation through trap
+entry. The resulting exact board boundary retains the post-data
+TLB and original fault address with unchanged RAM.
+
+For AMO.W/D, actual sampled fetch and successful translation
+now also match a denied RAM PMP check through the clocked
+store/AMO access fault. All aligned atomic families have this
+exact RAM PMP-denial route.
+
+SC.W/D after successful translation and PMP permission
+also replays an exact source PMA denial anywhere on the
+physical board. Both reservation outcomes report the original
+fault address and preserve RAM.
+
+LR.W/D and AMO.W/D use the corresponding actual sampled
+PMA-denial rounds with PMP permission. All three aligned
+atomic families now match denied PMA under the exact board
+table through trap entry.
+
+The aligned atomic protection guards now accept any source
+PMP or PMA rejection after a successful translation, including
+simultaneous denial, through actual sampled LR, SC and AMO traps.
+
+The mixed dispatcher now selects the aligned or early
+misaligned path from the actual fetched LR, SC or AMO.
+The aligned route derives translation and its PTE walk and
+classifies the source data outcome internally. Source decode
+for LR/SC or encoded AMO, the applicable machine pointer
+masking guard and conditional cache disjointness for writes
+remain explicit.
+
+Actual C.SD and C.SDSP writes to CLINT mtime and mtimecmp[0] now have
+checked clocked rounds and exact labelled Sail-to-source retirement in
+machine-mode Bare with PMP permission. The theorem preserves the exact
+board relation and projects the timer write before the board tick. The
+labelled reset dispatcher still needs the timer outcome adapter.
+
+Machine CSRRW and CSRRWI on mtvec and stvec now have checked
+legalization, Sail execution, source retirement and clocked board
+rounds. For a reachable old vector mode, a reserved new mode retains
+the old low two bits while updating the base. Both unreserved modes
+write the complete supplied value, with normal x0 destination handling.
+The actual observation matcher also passed. Its admission is wired
+into the labelled reset dispatcher, whose rebuild remains pending.
+
+Actual machine-mode mhartid reads by CSRRS/CSRRC with rs1=x0 and
+CSRRSI/CSRRCI with uimm=0 now replay for every destination. The source
+reads the configured hart ID, and the exact single-hart board relates
+it to Sail's mhartid value of zero. The clocked int-write proof now
+exposes the fetch register frame to callers that need that relation.
+The observed matcher passed and is wired into the labelled reset
+dispatcher pending its rebuild.
+
+Actual compressed STORE page faults now select the singleton or
+split virtual-range proof from the fetched instruction. Actual
+machine mtvec/stvec CSRRS, CSRRC, CSRRSI and CSRRCI also have checked
+clocked retirement with an arbitrary destination and source field.
+The labelled reset dispatcher includes these matchers. Its rebuild
+remains pending.
