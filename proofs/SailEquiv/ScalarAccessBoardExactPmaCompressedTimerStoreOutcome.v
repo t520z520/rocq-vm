@@ -27,7 +27,7 @@ Proof.
   - exact Hsource.
   - destruct timer; [apply ScalarExactBoardTimerTimeWrite | apply ScalarExactBoardTimerCompareWrite].
   - exact Hprojection.
-  - reflexivity.
+  - destruct timer; reflexivity.
   - exact Hobserve.
   - exact Hclock.
   - exact Hnext.

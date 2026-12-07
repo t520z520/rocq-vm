@@ -36,6 +36,58 @@ From RocqVMProofs.SailEquiv Require Import SailMacro SailPhysicalBus SailScalarP
   ScalarAccessBoardExactPmaRawCompressedBareSingletonLoadFaultFromActualSchedule
   ScalarAccessBoardExactPmaRawCompressedSplitStoreHighTranslationTrapSchedule.
 
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedMidelegWrite.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedMedelegWrite.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedMidelegModify.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedMedelegModify.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaRawObservedBaseRamRetirementSchedule.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedMieWrite.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedBaseDataFaultOutcome.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedMieModify.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedMachineSieRead.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedBaseClintWideLoad.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedBaseClintWordLoad.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedSieWrite.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedSieModify.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedMachineMisaRead.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedMachineMisaCsrPointwise.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedMachineMstatusRead.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedMachineSstatusRead.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedMachineCounterenRead.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedMachineSatpRead.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedSatpWrite.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedSatpModify.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedMachineSenvcfgRead.
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedMachineStimecmpRead.
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedSupervisorStimecmpRead.
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedSupervisorStimecmpFault.
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedCounterenFetch.
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedCounterenWrite.
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedStimecmpWrite.
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedStimecmpModify.
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaObservedSenvcfgWrite.
+
 Open Scope Z_scope.
 
 From RocqVMProofs.SailEquiv Require Import
@@ -46,6 +98,24 @@ From RocqVMProofs.SailEquiv Require Import
   ScalarAccessBoardExactPmaObservedMscratchAll
   ScalarAccessBoardExactPmaObservedCompressedTimerLoad
   ScalarAccessBoardExactPmaCompressedTimerLoadOutcome
+  ScalarAccessBoardExactPmaObservedCompressedTimerStore
+  ScalarAccessBoardExactPmaCompressedTimerStoreOutcome
+  ScalarAccessBoardExactPmaObservedCompressedTimerWordStore
+  ScalarAccessBoardExactPmaCompressedTimerWordStoreOutcome
+  ScalarAccessBoardExactPmaObservedCompressedMsipStore
+  ScalarAccessBoardExactPmaCompressedMsipStoreOutcome
+  ScalarAccessBoardExactPmaObservedCompressedMsipWordStore
+  ScalarAccessBoardExactPmaCompressedMsipWordStoreOutcome
+  ScalarAccessBoardExactPmaObservedCompressedClintWordLoad
+  ScalarAccessBoardExactPmaCompressedClintWordLoadOutcome
+  ScalarAccessBoardExactPmaObservedMarchidRead
+  ScalarAccessBoardExactPmaObservedMachineInfoRead
+  ScalarAccessBoardExactPmaObservedMachineTrapCsrRead
+  ScalarAccessBoardExactPmaRawCompressedBareStoreFaultSchedule
+  ScalarAccessBoardExactPmaRawCompressedPagedSingletonStorePhysicalFaultSchedule
+  ScalarAccessBoardExactPmaRawCompressedSplitStoreAccessFaultSchedule
+  ScalarAccessBoardExactPmaRawCompressedStoreFaultSchedule
+  ScalarAccessBoardExactPmaRawCompressedMisalignedStoreRetirementSchedule
   ScalarAccessBoardExactPmaRawCompressedSplitStorePageFaultSchedule
   ScalarAccessBoardExactPmaRawCompressedSplitStorePageFaultFromActualSchedule
   ScalarAccessBoardExactPmaRawCompressedSingletonStorePageFaultFromActualSchedule
@@ -69,6 +139,42 @@ Local Definition board_memory sys := mkSailPhysicalMemory (sys_rom sys) (sys_ram
 Local Definition boundary := scalar_exact_board_machine_pmm_boundary initial_ram disk sectors.
 
 Definition scalar_exact_board_labelled_memory_csr_active_input i s mem : Prop :=
+  scalar_exact_board_observed_machine_counteren_write_input i s mem \/
+  scalar_exact_board_observed_illegal_stimecmp_read_input i s mem \/
+  scalar_exact_board_observed_supervisor_stimecmp_read_input i s mem \/
+  scalar_exact_board_observed_stimecmp_write_input i s mem \/
+  scalar_exact_board_observed_stimecmp_modify_input i s mem \/
+  scalar_exact_board_observed_machine_stimecmp_read_input i s mem \/
+  scalar_exact_board_observed_machine_senvcfg_read_input i s mem \/
+  scalar_exact_board_observed_satp_modify_input i s mem \/
+  scalar_exact_board_observed_satp_write_input i s mem \/
+  scalar_exact_board_observed_machine_satp_read_input i s mem \/
+  scalar_exact_board_observed_machine_counteren_read_input i s mem \/
+  scalar_exact_board_observed_machine_sstatus_read_input i s mem \/
+  scalar_exact_board_observed_machine_mstatus_read_input i s mem \/
+  scalar_exact_board_observed_misa_csr_input i s mem \/
+  scalar_exact_board_observed_machine_misa_read_input i s mem \/
+  scalar_exact_board_observed_sie_modify_input i s mem \/
+  scalar_exact_board_observed_sie_write_input i s mem \/
+  scalar_exact_board_observed_machine_sie_read_input i s mem \/
+  scalar_exact_board_observed_mie_modify_input i s mem \/
+  scalar_exact_board_observed_base_data_fault_input initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_mie_write_input i s mem \/
+  scalar_exact_board_observed_base_ram_retirement_input initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_medeleg_modify_input i s mem \/
+  scalar_exact_board_observed_mideleg_modify_input i s mem \/
+  scalar_exact_board_observed_medeleg_write_input i s mem \/
+  scalar_exact_board_observed_mideleg_write_input i s mem \/
+  scalar_exact_board_observed_compressed_misaligned_store_retirement_input initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_compressed_store_fault_input initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_compressed_split_store_access_fault_input initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_compressed_paged_singleton_store_physical_fault_input initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_compressed_bare_store_fault_input initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_machine_trap_csr_read_input i s mem \/
+  scalar_exact_board_observed_mvendorid_read_input i s mem \/
+  scalar_exact_board_observed_mimpid_read_input i s mem \/
+  scalar_exact_board_observed_mconfigptr_read_input i s mem \/
+  scalar_exact_board_observed_marchid_read_input i s mem \/
   scalar_exact_board_observed_tvec_write_input i s mem \/
   scalar_exact_board_observed_mhartid_read_input i s mem \/
   scalar_exact_board_observed_tvec_modify_input i s mem \/
@@ -111,17 +217,89 @@ Theorem scalar_exact_board_labelled_memory_csr_active_matcher :
   scalar_exact_board_ram_outcome_matcher initial_ram disk sectors scalar_exact_board_labelled_memory_csr_active_input.
 Proof.
   intros i sys h s waiting final final_mem trace Hinvariant Hpmm
-    [Hstore_fault | [Htvec_modify | [Hmhartid | [Htvec | [Hprevious | [Hbare | [Hcause | [Hram | [Hread | [Hextraread |
+    [Hmachine_counteren_write | [Hillegal_stimecmp_read | [Hsupervisor_stimecmp_read | [Hstimecmp_write | [Hstimecmp_modify | [Hmachine_stimecmp_read | [Hmachine_senvcfg_read | [Hsatp_modify | [Hsatp | [Hmachine_satp_read | [Hmachine_counteren_read | [Hmachine_sstatus_read | [Hmachine_mstatus_read | [Hmisa_csr | [Hmachine_misa_read | [Hsie_modify | [Hsie | [Hmachine_sie_read | [Hmie_modify | [Hbase_data_fault | [Hmie | [Hbase_ram | [Hmedeleg_modify | [Hmideleg_modify | [Hmedeleg | [Hmideleg | [Hmisaligned_store_retires | [Hstore_fault_computed | [Hsplit_store_fault | [Hpaged_store_fault | [Hbare_store_fault | [Hmachine_trap_csr | [Hmvendorid | [Hmimpid | [Hmconfigptr | [Hmarchid | [Htvec | [Hmhartid | [Htvec_modify | [Hstore_fault | [Hprevious | [Hbare | [Hcause | [Hram | [Hread | [Hextraread |
      [Hsingleton | [Hsoftware | [Hcsr_immediate | [Hsplit | [Hsplit_low | [Hsplit_page |
-      [Hstore_protection | [Hcause_modify | [Hactual_page | [Hactual_store | [Hstore_translation | [Hactual_load_fault | [Hstore_split_low | [Hpaged_load_fault | [Htrap_value | [Hcnop | [Hbare_load_fault | [Hstore_split_high | [Htrap_value_modify | [Hcompressed_load_fault | [Hepc_write | [Hepc_modify | [Hstore_split_page_fault | [Hstore_split_page_fault_actual | [Hstore_singleton_page_fault_actual | [Hsscratch | Hmscratch]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] Hrun.
-  - exact (scalar_exact_board_observed_compressed_store_page_fault_from_actual_ram_matcher
-      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hstore_fault Hrun).
-  - exact (scalar_exact_board_observed_tvec_modify_ram_outcome_matcher
-      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Htvec_modify Hrun).
-  - exact (scalar_exact_board_observed_mhartid_read_ram_outcome_matcher
-      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmhartid Hrun).
+      [Hstore_protection | [Hcause_modify | [Hactual_page | [Hactual_store | [Hstore_translation | [Hactual_load_fault | [Hstore_split_low | [Hpaged_load_fault | [Htrap_value | [Hcnop | [Hbare_load_fault | [Hstore_split_high | [Htrap_value_modify | [Hcompressed_load_fault | [Hepc_write | [Hepc_modify | [Hstore_split_page_fault | [Hstore_split_page_fault_actual | [Hstore_singleton_page_fault_actual | [Hsscratch | Hmscratch]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] Hrun.
+  - exact (scalar_exact_board_observed_machine_counteren_write_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmachine_counteren_write Hrun).
+  - exact (scalar_exact_board_observed_illegal_stimecmp_read_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hillegal_stimecmp_read Hrun).
+  - exact (scalar_exact_board_observed_supervisor_stimecmp_read_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hsupervisor_stimecmp_read Hrun).
+  - exact (scalar_exact_board_observed_stimecmp_write_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hstimecmp_write Hrun).
+  - exact (scalar_exact_board_observed_stimecmp_modify_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hstimecmp_modify Hrun).
+  - exact (scalar_exact_board_observed_machine_stimecmp_read_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmachine_stimecmp_read Hrun).
+  - exact (scalar_exact_board_observed_machine_senvcfg_read_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmachine_senvcfg_read Hrun).
+  - exact (scalar_exact_board_observed_satp_modify_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hsatp_modify Hrun).
+  - exact (scalar_exact_board_observed_satp_write_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hsatp Hrun).
+  - exact (scalar_exact_board_observed_machine_satp_read_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmachine_satp_read Hrun).
+  - exact (scalar_exact_board_observed_machine_counteren_read_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmachine_counteren_read Hrun).
+  - exact (scalar_exact_board_observed_machine_sstatus_read_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmachine_sstatus_read Hrun).
+  - exact (scalar_exact_board_observed_machine_mstatus_read_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmachine_mstatus_read Hrun).
+  - exact (scalar_exact_board_observed_misa_csr_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmisa_csr Hrun).
+  - exact (scalar_exact_board_observed_machine_misa_read_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmachine_misa_read Hrun).
+  - exact (scalar_exact_board_observed_sie_modify_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hsie_modify Hrun).
+  - exact (scalar_exact_board_observed_sie_write_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hsie Hrun).
+  - exact (scalar_exact_board_observed_machine_sie_read_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmachine_sie_read Hrun).
+  - exact (scalar_exact_board_observed_mie_modify_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmie_modify Hrun).
+  - exact (scalar_exact_board_observed_base_data_fault_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hbase_data_fault Hrun).
+  - exact (scalar_exact_board_observed_mie_write_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmie Hrun).
+  - exact (scalar_exact_board_observed_base_ram_retirement_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hbase_ram Hrun).
+  - exact (scalar_exact_board_observed_medeleg_modify_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmedeleg_modify Hrun).
+  - exact (scalar_exact_board_observed_mideleg_modify_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmideleg_modify Hrun).
+  - exact (scalar_exact_board_observed_medeleg_write_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmedeleg Hrun).
+  - exact (scalar_exact_board_observed_mideleg_write_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmideleg Hrun).
+  - exact (scalar_exact_board_observed_compressed_misaligned_store_retirement_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmisaligned_store_retires Hrun).
+  - exact (scalar_exact_board_observed_compressed_store_fault_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hstore_fault_computed Hrun).
+  - exact (scalar_exact_board_observed_compressed_split_store_access_fault_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hsplit_store_fault Hrun).
+  - exact (scalar_exact_board_observed_compressed_paged_singleton_store_physical_fault_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hpaged_store_fault Hrun).
+  - exact (scalar_exact_board_observed_compressed_bare_store_fault_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hbare_store_fault Hrun).
+  - exact (scalar_exact_board_observed_machine_trap_csr_read_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmachine_trap_csr Hrun).
+  - exact (scalar_exact_board_observed_mvendorid_read_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmvendorid Hrun).
+  - exact (scalar_exact_board_observed_mimpid_read_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmimpid Hrun).
+  - exact (scalar_exact_board_observed_mconfigptr_read_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmconfigptr Hrun).
+  - exact (scalar_exact_board_observed_marchid_read_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmarchid Hrun).
   - exact (scalar_exact_board_observed_tvec_write_ram_outcome_matcher
       initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Htvec Hrun).
+  - exact (scalar_exact_board_observed_mhartid_read_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hmhartid Hrun).
+  - exact (scalar_exact_board_observed_tvec_modify_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Htvec_modify Hrun).
+  - exact (scalar_exact_board_observed_compressed_store_page_fault_from_actual_ram_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hstore_fault Hrun).
   - exact (scalar_exact_board_labelled_extended_active_matcher initial_ram disk sectors
       i sys h s waiting final final_mem trace Hinvariant Hpmm Hprevious Hrun).
   - exact (scalar_exact_board_observed_compressed_load_bare_physical_trap_matcher initial_ram disk sectors
@@ -191,24 +369,66 @@ Proof.
 Qed.
 
 Definition scalar_exact_board_labelled_memory_csr_device_input i s mem : Prop :=
+  scalar_exact_board_observed_base_clint_w4_load_input initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_base_clint_w8_load_input initial_ram disk sectors i s mem \/
   scalar_exact_board_observed_clint_outcome_input initial_ram disk sectors i s mem \/
-  scalar_exact_board_observed_compressed_w8_timer_load_input initial_ram disk sectors i s mem.
+  scalar_exact_board_observed_compressed_w8_clint_load_input initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_compressed_w8_timer_store_input initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_compressed_w4_timer_store_input initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_compressed_w8_msip0_store_input initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_compressed_msip0_word_store_input initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_compressed_w4_clint_load_input initial_ram disk sectors i s mem.
 
 Theorem scalar_exact_board_labelled_memory_csr_device_matcher :
   scalar_exact_board_timer_outcome_matcher initial_ram disk sectors
     scalar_exact_board_labelled_memory_csr_device_input.
 Proof.
-  intros i sys h s waiting final final_mem trace Hinvariant [Hclint | Hcompressed] Hrun.
+  intros i sys h s waiting final final_mem trace Hinvariant [Hbase_word | [Hbase_wide | [Hclint | [Hcompressed | [Hcompressed_store | [Hcompressed_word_store | [Hcompressed_msip_store | [Hcompressed_msip_word_store | Hcompressed_word_load]]]]]]]] Hrun.
+  - exact (scalar_exact_board_observed_base_clint_w4_load_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hbase_word Hrun).
+  - exact (scalar_exact_board_observed_base_clint_w8_load_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hbase_wide Hrun).
   - exact (scalar_exact_board_observed_clint_outcome_matcher
       initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hclint Hrun).
-  - exact (scalar_exact_board_observed_compressed_w8_timer_load_outcome_matcher
+  - exact (scalar_exact_board_observed_compressed_w8_clint_load_outcome_matcher
       initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hcompressed Hrun).
+  - exact (scalar_exact_board_observed_compressed_w8_timer_store_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hcompressed_store Hrun).
+  - exact (scalar_exact_board_observed_compressed_w4_timer_store_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hcompressed_word_store Hrun).
+  - exact (scalar_exact_board_observed_compressed_w8_msip0_store_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hcompressed_msip_store Hrun).
+  - exact (scalar_exact_board_observed_compressed_msip0_word_store_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hcompressed_msip_word_store Hrun).
+  - exact (scalar_exact_board_observed_compressed_w4_clint_load_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hcompressed_word_load Hrun).
 Qed.
 
 Definition scalar_exact_board_labelled_memory_csr_input i s mem : Prop :=
-  scalar_exact_board_before_instruction_admissible_for initial_ram disk sectors
+  (scalar_exact_board_before_instruction_admissible_for initial_ram disk sectors
     scalar_exact_board_labelled_memory_csr_active_input i s mem \/
-  scalar_exact_board_labelled_memory_csr_device_input i s mem.
+   scalar_exact_board_labelled_memory_csr_device_input i s mem) \/
+  scalar_exact_board_observed_senvcfg_write_input i s mem.
+
+Theorem scalar_exact_board_labelled_memory_csr_matcher :
+  scalar_exact_board_data_outcome_matcher initial_ram disk sectors
+    scalar_exact_board_labelled_memory_csr_input.
+Proof.
+  intros i sys h s waiting final final_mem trace Hboundary
+    [Hprevious | Hsenvcfg] Hrun.
+  - exact (scalar_exact_board_ram_timer_data_outcome_matcher initial_ram disk sectors _ _
+      (scalar_exact_board_labelled_before_instruction_matcher initial_ram disk sectors
+        scalar_exact_board_labelled_memory_csr_active_input
+        scalar_exact_board_labelled_memory_csr_active_matcher)
+      scalar_exact_board_labelled_memory_csr_device_matcher
+      i sys h s waiting final final_mem trace Hboundary Hprevious Hrun).
+  - destruct (scalar_exact_board_observed_senvcfg_write_round
+      initial_ram disk sectors i sys h s waiting final final_mem trace
+      Hboundary Hsenvcfg Hrun) as (sys1 & h1 & observation & Hmem & Hsource & Hobserved & Hclock & Hnext).
+    exists sys1, h1, observation, None.
+    exact (conj Hmem (conj Hnext (ScalarDataOutcomeNoDevice initial_ram disk sectors
+      i sys h s waiting sys1 h1 final trace observation Hsource Hobserved Hclock))).
+Qed.
 
 Theorem scalar_exact_board_replay_labelled_memory_csr_from_reset inputs boundaries sf memf :
   let sys0 := scalar_board_reset_sys 0x80000000 initial_ram disk sectors in
@@ -225,15 +445,9 @@ Theorem scalar_exact_board_replay_labelled_memory_csr_from_reset inputs boundari
     boundary sysf hf sf /\ memf = board_memory sysf.
 Proof.
   intros sys0 h0 s0 Hschedule.
-  destruct (scalar_exact_board_replay_data_outcome_schedule_from_reset_with_timer initial_ram disk sectors
-    (scalar_exact_board_before_instruction_admissible_for initial_ram disk sectors
-      scalar_exact_board_labelled_memory_csr_active_input)
-    scalar_exact_board_labelled_memory_csr_device_input
-    inputs boundaries sf memf
-    (scalar_exact_board_labelled_before_instruction_matcher initial_ram disk sectors
-      scalar_exact_board_labelled_memory_csr_active_input
-      scalar_exact_board_labelled_memory_csr_active_matcher)
-    scalar_exact_board_labelled_memory_csr_device_matcher
+  destruct (scalar_exact_board_replay_data_outcome_schedule_from_reset_with_matcher
+    initial_ram disk sectors scalar_exact_board_labelled_memory_csr_input
+    inputs boundaries sf memf scalar_exact_board_labelled_memory_csr_matcher
     Hschedule) as (sysf & hf & observations & Hreplay & Hrelaxed & Hboundary & Hmemory).
   exists sysf, hf, observations. split; [exact Hreplay|]. split; [|exact (conj Hrelaxed (conj Hboundary Hmemory))].
   exact (scalar_exact_board_data_outcome_schedule_projects_outcomes initial_ram disk sectors

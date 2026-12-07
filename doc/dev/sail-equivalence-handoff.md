@@ -61,6 +61,12 @@ imports. The zero-admit and coordinator-only build rules still apply.
 
 ## 3. Current Progress Snapshot
 
+- Exact labelled reset replay covers machine medeleg writes and guarded
+  mideleg writes, including set/clear and immediate forms. The ordinary
+  integer LOAD/STORE matcher now derives the served fetch from typed
+  successful execution. The 1767-source proof roster passed. See
+  Q916–Q921 for the checked statements and Q922 onward for follow-up work.
+
 - Exact mixed replay includes aligned LR, SC and AMO retirement,
   plus the checked Sv39 atomic fault paths. Floating-point replay
   covers square roots, fused arithmetic, precision conversion,
@@ -1064,12 +1070,74 @@ Before starting a task, the coordinator sets its status from `READY` to `CLAIMED
 | `Q435` | `ScalarAccessBoardExactPmaServedStoreInitialAccessFaultRound.v` | Replay an initial STORE access fault using the exact served source descriptor, VA, and TLB | Q417, Q433 | `INTEGRATED` |
 | `Q436` | `ScalarAccessBoardExactPmaServedSplitStoreHighAccessFaultRound.v` | Replay a served high STORE access fault after the low RAM commit | Q433, Q434, Q435 | `INTEGRATED` |
 | `Q438` | `ScalarAccessWriteRangeServedIoFault.v` | Characterize the first failed I/O write under the source RAM-only route | Q433 | `INTEGRATED` |
-| `Q896` | `ScalarAccessBoardExactPmaRawCompressedStorePageFaultFromActualSchedule.v` | Select singleton or split route for actual compressed STORE page faults | Q893, Q894 | `COMPILED (unified matcher; reset dispatcher edited, build pending)` |
-| `Q897` | `ScalarAccessBoardExactPmaCompressedTimerStoreRound.v`, `ScalarAccessBoardExactPmaObservedCompressedTimerStore.v` | Reflect C.SD and C.SDSP CLINT timer writes and their exact device transactions | Q895 | `COMPILED (actual retirement and clocked round; reset dispatcher pending)` |
-| `Q898` | `ScalarAccessTvecWrite.v`, `ScalarAccessBoardTvecWrite.v`, `ScalarAccessBoardExactPmaObservedTvecWrite.v` | Match exact machine CSRRW and CSRRWI on mtvec and stvec | Q895 | `COMPILED (actual matcher; reset dispatcher edited, build pending)` |
-| `Q899` | `ScalarAccessTvecModify.v`, `ScalarAccessTvecModifyBody.v`, `ScalarAccessBoardTvecModify.v`, `ScalarAccessBoardExactPmaObservedTvecModify.v` | Match exact machine CSRRS/CSRRC and immediate counterparts on mtvec and stvec | Q898 | `COMPILED (actual matcher; reset dispatcher edited, build pending)` |
-| `Q900` | `ScalarAccessMhartidRead.v`, `ScalarAccessBoardExactPmaObservedMhartidRead.v` | Replay mhartid reads by the four zero-source CSR encodings with arbitrary destination | Q898 | `COMPILED (actual matcher; reset dispatcher edited, build pending)` |
-| `Q901` | `ScalarAccessBoardExactPmaMisalignedBareStoreFaultFromActual.v` | Derive the exact source access fault for a misaligned Bare STORE from the generated virtual write | Q896 | `COMPILED (virtual-write source fault; clocked round pending)` |
+| `Q896` | `ScalarAccessBoardExactPmaRawCompressedStorePageFaultFromActualSchedule.v` | Select singleton or split route for actual compressed STORE page faults | Q893, Q894 | `INTEGRATED (unified matcher; reset dispatcher checked)` |
+| `Q897` | `ScalarAccessBoardExactPmaCompressedTimerStoreRound.v`, `ScalarAccessBoardExactPmaObservedCompressedTimerStore.v` | Reflect C.SD and C.SDSP CLINT timer writes and their exact device transactions | Q895 | `INTEGRATED (clocked round, actual retirement and device adapter checked, reset dispatcher checked)` |
+| `Q898` | `ScalarAccessTvecWrite.v`, `ScalarAccessBoardTvecWrite.v`, `ScalarAccessBoardExactPmaObservedTvecWrite.v` | Match exact machine CSRRW and CSRRWI on mtvec and stvec | Q895 | `INTEGRATED (actual matcher; reset dispatcher checked)` |
+| `Q899` | `ScalarAccessTvecModify.v`, `ScalarAccessTvecModifyBody.v`, `ScalarAccessBoardTvecModify.v`, `ScalarAccessBoardExactPmaObservedTvecModify.v` | Match exact machine CSRRS/CSRRC and immediate counterparts on mtvec and stvec | Q898 | `INTEGRATED (actual matcher; reset dispatcher checked)` |
+| `Q900` | `ScalarAccessMhartidRead.v`, `ScalarAccessBoardExactPmaObservedMhartidRead.v` | Replay mhartid reads by the four zero-source CSR encodings with arbitrary destination | Q898 | `INTEGRATED (actual matcher; reset dispatcher checked)` |
+| `Q901` | `ScalarAccessBoardExactPmaMisalignedBareStoreFaultFromActual.v`, `ScalarAccessBoardExactPmaCompressedMisalignedBareStoreTrap.v`, `ScalarAccessBoardExactPmaRawCompressedBareStoreFaultSchedule.v` | Derive the exact source access fault and clocked replay for compressed Bare STORE | Q896 | `INTEGRATED (computed Bare matcher checked, reset dispatcher checked)` |
+| `Q902` | `ScalarAccessBoardExactPmaCompressedTimerWordStoreRound.v`, `ScalarAccessBoardExactPmaObservedCompressedTimerWordStore.v` | Replay C.SW and C.SWSP writes to either half of mtime and mtimecmp[0] | Q897 | `INTEGRATED (clocked round, actual retirement and device adapter checked, reset dispatcher checked)` |
+| `Q903` | `ScalarAccessMarchidRead.v`, `ScalarAccessBoardExactPmaObservedMarchidRead.v` | Replay machine marchid reads by the four zero-source forms for every rd | Q900 | `INTEGRATED (actual matcher; reset dispatcher checked)` |
+| `Q904` | `ScalarAccessBoardExactPmaCompressedMsipStoreRound.v`, `ScalarAccessBoardExactPmaObservedCompressedMsipStore.v` | Replay actual C.SD and C.SDSP writes to MSIP[0] | Q897 | `INTEGRATED (clocked round, actual retirement and device adapter checked, reset dispatcher checked)` |
+| `Q905` | `ScalarAccessBoardExactPmaCompressedMsipWordStoreRound.v`, `ScalarAccessBoardExactPmaObservedCompressedMsipWordStore.v` | Replay actual C.SW and C.SWSP writes to MSIP[0] | Q902, Q904 | `INTEGRATED (clocked round, actual retirement and device adapter checked, reset dispatcher checked)` |
+| `Q906` | `ScalarAccessMachineTrapCsrRead.v`, `ScalarAccessBoardExactPmaObservedMachineTrapCsrRead.v` | Replay machine medeleg, mideleg and mie reads with the four zero-source encodings and arbitrary rd | Q900 | `INTEGRATED (actual matcher checked, reset dispatcher checked)` |
+| `Q907` | `ScalarAccessBoardExactPmaRawCompressedPagedSingletonStorePhysicalFaultSchedule.v` | Replay actual compressed STORE protection traps after successful paged singleton translation | Q893, Q901 | `INTEGRATED (exact matcher checked, reset dispatcher checked)` |
+| `Q908` | `ScalarAccessMidelegMaskWitness.v` | Exhibit an actual Sail CSR write that clears LCOFI while source csr_write preserves it | Q906 | `INTEGRATED (both write results checked)` |
+| `Q909` | `ScalarAccessBoardExactPmaRawCompressedSplitStoreAccessFaultSchedule.v` | Replay actual split STORE access faults, including low-fragment committed RAM writes and upper-fragment failure | Q901, Q907 | `INTEGRATED (split matcher checked, reset dispatcher checked)` |
+| `Q910` | `ScalarAccessBoardExactPmaCompressedClintWordLoadOutcome.v` | Replay C.LW and C.LWSP reads of MSIP[0] and both 32-bit halves of each timer register | Q895, Q905 | `INTEGRATED (actual retirement and device adapter checked, reset dispatcher checked)` |
+| `Q911` | `ScalarAccessBoardExactPmaRawCompressedStoreFaultSchedule.v` | Compute singleton versus split actual STORE fault route and cover access or page traps | Q896, Q907, Q909 | `INTEGRATED (unified matcher checked, reset dispatcher checked)` |
+| `Q912` | `ScalarAccessMachineInfoRead.v`, `ScalarAccessBoardExactPmaObservedMachineInfoRead.v` | Replay machine mvendorid, mimpid and mconfigptr reads through four zero-source encodings | Q903 | `INTEGRATED (guarded actual matchers checked, reset dispatcher checked)` |
+| `Q913` | `ScalarAccessMidelegGeneralMask.v`, `ScalarAccessMachineInfoResetGuards.v` | Derive the exact mideleg mask condition and establish the machine ID guards at reset | Q908, Q912 | `INTEGRATED (1748-source serial build checked)` |
+| `Q914` | `ScalarAccessBoardExactPmaRawCompressedMisalignedStoreRetirementSchedule.v` | Replay actual successful misaligned compressed STORE with computed singleton or split geometry | Q911 | `INTEGRATED (actual matcher checked, reset dispatcher checked)` |
+| `Q915` | `ScalarAccessBoardExactPmaCompressedTimerLoadOutcome.v` | Add actual C.LD and C.LDSP W8 reads of MSIP[0] to the exact device outcome relation | Q905, Q910 | `INTEGRATED (clocked replay and exact outcome checked, reset dispatcher checked)` |
+| Q916 | ScalarAccessMidelegWrite.v, ScalarAccessMidelegImmediate.v | Guarded machine CSRRW / CSRRWI for mideleg | Q913 | INTEGRATED (actual observed retirement and labelled dispatcher checked) |
+| Q917 | ScalarAccessMedelegWrite.v | Machine CSRRW / CSRRWI for medeleg | Q912 | INTEGRATED (actual observed retirement and labelled dispatcher checked) |
+| Q918 | ScalarAccessMachineInfoResetScheduleGuards.v | Carry reset machine ID guards across explicit framed schedules | Q913 | INTEGRATED (schedule and reset specialization checked) |
+| Q919 | ScalarAccessMidelegModify.v | Guarded machine CSRRS and CSRRC, including immediate forms, for mideleg | Q916 | INTEGRATED (actual observed retirement and labelled dispatcher checked) |
+| Q920 | ScalarAccessBoardExactPmaRawObservedBaseRamRetirementSchedule.v | Replay typed base integer LOAD and STORE without a source fetch witness | Q914 | INTEGRATED (typed matcher and labelled dispatcher checked) |
+| Q921 | ScalarAccessMedelegModify.v | Machine CSRRS and CSRRC, including immediate forms, for medeleg | Q917 | INTEGRATED (actual observed retirement and labelled dispatcher checked) |
+| Q922 | ScalarAccessMieGeneralMask.v, ScalarAccessMieReachable.v, ScalarAccessMieWriteBody.v | Compare mie legalization under its reset-reachable old-value mask and replay actual CSR writes | Q912 | INTEGRATED (reachable old-value mask, actual write replay, and full build checked) |
+| Q923 | ScalarAccessBoardExactPmaObservedBaseDataFaultOutcome.v | Replay typed paged LOAD, ordinary STORE and Bare LOAD faults | Q920 | INTEGRATED (actual fault matcher and labelled dispatcher checked) |
+| Q924 | ScalarAccessMieModify.v | Replay machine mie CSRRS and CSRRC, including immediates | Q922 | INTEGRATED (actual set/clear matcher and labelled dispatcher checked) |
+| Q925 | ScalarAccessBoardExactPmaObservedBaseClintWideLoad.v | Replay base LD reads of CLINT MSIP and timer registers | Q905, Q920 | INTEGRATED (actual device result and labelled dispatcher checked) |
+| Q926 | ScalarAccessBoardExactPmaObservedBaseClintWordLoad.v | Replay base LW and LWU reads of the five CLINT word routes | Q910, Q920 | INTEGRATED (actual device result and labelled dispatcher checked) |
+| Q927 | ScalarAccessSieRead.v, ScalarAccessBoardExactPmaObservedMachineSieRead.v | Replay machine SIE reads using reset-reachable mie | Q922 | INTEGRATED (actual read and labelled dispatcher checked) |
+| Q928 | ScalarAccessSieWriteMask.v, ScalarAccessSieWrite.v | Compare SIE write legalization under reset-reachable mie | Q922, Q927 | INTEGRATED (legalization, generated write and readback checked) |
+| Q929 | ScalarAccessSieWriteBody.v, ScalarAccessBoardExactPmaObservedSieWrite.v | Replay actual machine SIE CSRRW / CSRRWI | Q928 | INTEGRATED (actual observed write and labelled dispatcher checked) |
+| Q930 | ScalarAccessSieModify.v | Replay actual machine SIE set and clear CSR forms | Q929 | INTEGRATED (actual observed set/clear and labelled dispatcher checked) |
+| Q931 | ScalarAccessBoardExactPmaClintNarrowLoadFault.v | Pair unsupported byte and halfword CLINT load faults | Q925, Q926 | COMPILED (data-stage and served BusFault bridge; full macro pending) |
+| Q932 | ScalarAccessMachineMisaRead.v, ScalarAccessBoardExactPmaObservedMachineMisaRead.v | Replay machine MISA reads through four zero-source encodings | Q924 | INTEGRATED (actual observed read and labelled dispatcher checked) |
+| Q933 | ScalarAccessMachineMisaWritePointwise.v | Replay configured MISA CSR operations using pointwise register framing | Q932 | INTEGRATED (pointwise body, actual retirement and labelled dispatcher checked) |
+| Q934 | BoardMstatusSdtPreservation.v, ScalarAccessBoardExactPmaObservedMachineMstatusRead.v | Replay machine MSTATUS reads using reset-reachable SDT and SD | Q932 | INTEGRATED (source reachability, actual read and labelled dispatcher checked) |
+| Q935 | ScalarAccessBoardExactPmaObservedClintNarrowFault.v | Replay actual typed byte and halfword CLINT load faults | Q931 | INTEGRATED (typed clocked trap and fault-capable device outcome checked) |
+| Q936 | BoardSstatusFixedPreservation.v, ScalarAccessBoardExactPmaObservedMachineSstatusRead.v | Replay machine SSTATUS reads using reset-reachable fixed fields | Q934 | INTEGRATED (reachable read, actual observed read and labelled dispatcher checked) |
+| Q937 | ScalarAccessBoardExactPmaClintNarrowStoreFault.v, ScalarAccessBoardExactPmaClintNarrowCheckedWrite.v | Pair SB and SH CLINT access faults at data and checked-write phases | Q935 | COMPILED (data and checked-write phases passed) |
+| Q938 | ScalarAccessMachineCounterenRead.v, ScalarAccessBoardExactPmaObservedMachineCounterenRead.v | Replay machine mcounteren and scounteren reads | Q936 | INTEGRATED (actual read, labelled dispatcher, and full build checked) |
+| Q939 | ScalarAccessBoardExactPmaObservedClintNarrowStoreFault.v | Replay actual typed SB and SH faults at the CLINT device boundary | Q937 | INTEGRATED (typed clocked trap and fault-capable device outcome checked) |
+| Q940 | ScalarAccessMachineSatpRead.v, ScalarAccessBoardExactPmaObservedMachineSatpRead.v | Replay machine SATP reads through the four zero-source encodings | Q938 | INTEGRATED (actual read, labelled dispatcher, and full build checked) |
+| Q941 | ScalarAccessBoardExactPmaClintMisalignedWordLoadFault.v | Pair first-fragment LW failure at MSIP[0]+2 | Q935 | INTEGRATED (paired first BusFault and full build checked) |
+| Q942 | ScalarAccessSatpWriteMask.v, ScalarAccessSatpWriteBody.v, ScalarAccessSatpModifyBody.v | Compare configured SATP write, set and clear for all mode fields | Q940 | INTEGRATED (mode and full-width fields, source retirement and Sail execute checked) |
+| Q943 | ScalarAccessBoardExactPmaObservedClintMisalignedWordLoadFault.v | Recover actual LW and LWU typed first-fragment trap at MSIP[0]+2 | Q941 | INTEGRATED (typed Sail trap and served source fault checked) |
+| Q944 | ScalarAccessBoardExactPmaObservedSatpWrite.v, ScalarAccessBoardExactPmaObservedSatpModify.v | Replay actual typed SATP CSR writes, sets and clears from reset | Q942 | INTEGRATED (actual observed retirement, exact boundary and labelled dispatcher checked) |
+| Q945 | BoardSenvcfgSsePreservation.v, ScalarAccessBoardExactPmaObservedMachineSenvcfgRead.v | Replay machine senvcfg reads with reset-reachable SSE clear | Q938 | INTEGRATED (reachable SSE frame, actual read and labelled dispatcher checked) |
+| Q946 | ScalarAccessBoardExactPmaObservedClintMisalignedWordLoadRound.v | Replay clocked LW and LWU first-halfword CLINT fault at MSIP[0]+2 | Q943 | INTEGRATED (typed clocked first-fragment trap and device dispatcher checked) |
+| Q947 | ScalarAccessSenvcfgWriteMask.v, ScalarAccessSenvcfgWriteExact.v, ScalarAccessSenvcfgWriteBody.v, ScalarAccessSenvcfgModifyBody.v | Derive the reachable FIOM-only profile and compare all six Machine senvcfg write forms | Q945 | INTEGRATED (source reachability, legalization, write_CSR and all six instruction bodies checked) |
+| Q948 | ScalarAccessBoardExactPmaClintWordPlusTwoLoadFault.v | Generalize the first W2 BusFault to all five CLINT word aliases plus two | Q946 | INTEGRATED (paired physical and source paths checked) |
+| Q949 | ScalarAccessMachineStimecmpRead.v, ScalarAccessBoardExactPmaObservedMachineStimecmpRead.v | Replay machine stimecmp reads from actual typed retirement | Q945 | INTEGRATED (targeted modules and labelled dispatcher checked) |
+| Q950 | ScalarAccessBoardExactPmaClintMisalignedWordLoadFaultRound.v, ScalarAccessBoardExactPmaObservedClintMisalignedWordLoadRound.v, ScalarAccessBoardExactPmaTimerOutcome.v | Replay first-halfword CLINT faults at all five word aliases plus two | Q948 | INTEGRATED (matched-fetch round, typed round, CLINT outcome and labelled replay checked) |
+| Q951 | ScalarAccessBoardTrapCsrRound.v, ScalarAccessBoardSenvcfgWrite.v, ScalarAccessBoardExactPmaObservedSenvcfgWrite.v, ScalarAccessBoardExactPmaDataOutcomeSchedule.v | Replay FIOM-changing senvcfg writes from actual typed retirement | Q947 | INTEGRATED (shared round, actual observed matcher and generic and labelled schedule induction checked) |
+| Q952 | ScalarAccessStimecmpWriteBody.v, ScalarAccessStimecmpModify.v, ScalarAccessStimecmpModifyBody.v, ScalarAccessBoardStimecmp*.v, ScalarAccessBoardExactPmaObservedStimecmp*.v | Replay six machine stimecmp write, set and clear operations | Q949 | INTEGRATED (instruction bodies and both clocked observed matchers and labelled replay checked) |
+| Q953 | ScalarAccessBoardExactPmaClintWordPlusTwoStore*.v, ScalarAccessBoardExactPmaClintWordPlusTwoVirtualStore.v, ScalarAccessBoardExactPmaObservedClintWordPlusTwoStoreFault.v | Replay misaligned SW first-halfword CLINT faults across all five word aliases | Q950 | INTEGRATED (physical, virtual, clocked, observed, and labelled replay checked) |
+| Q954 | ScalarAccessCounterenWriteExact.v, ScalarAccessCounterenWriteBody.v | Match machine mcounteren/scounteren write masks and CSRRW/CSRRWI | Q938 | INTEGRATED (paired writes, readback and instruction bodies checked) |
+| Q955 | ScalarAccessSupervisorStimecmpRead.v, ScalarAccessBoardExactPmaObservedSupervisorStimecmpRead.v | Relate supervisor stimecmp CSR gates and replay accepted reads | Q949, Q952 | INTEGRATED (both guards, bodies and observed round and labelled replay checked) |
+| Q956 | ScalarAccessCounterenModifyBody.v | Pair counteren set and clear operations | Q954 | INTEGRATED (source and generated set/clear instruction bodies checked) |
+| Q957 | ScalarAccessSupervisorStimecmpFault.v, ScalarAccessBoardExactPmaObservedSupervisorStimecmpFault.v | Replay failed supervisor stimecmp reads with original instruction tval | Q955 | INTEGRATED (denial body, exact observed trap and matcher and labelled replay checked) |
+| Q958 | ScalarAccessBoardTrapCsrRound.v, ScalarAccessBoardExactPmaObservedCounterenFetch.v | Extend the checked round and recover machine counteren served fetch | Q954, Q956 | INTEGRATED (shared 32-bit round, both decoders and typed fetch extraction checked) |
+| Q959 | ScalarAccessBoardExactPmaCounterenWrite.v, ScalarAccessBoardExactPmaObservedCounterenWrite.v | Clock and replay both machine counteren CSRs from actual retirement | Q958 | INTEGRATED (all six forms checked through actual observed matcher and labelled reset replay) |
+| Q960 | ScalarAccessStatusWriteSamples.v, BoardMstatusWriteProfile.v | Match reset status writes, configured MPP legalization and reset-reachable fixed old fields | Q936, Q938 | INTEGRATED (paired reset writes, stale-XS mismatch and fixed-field source invariant checked) |
+| Q961 | ScalarAccessMenvcfgWriteMask.v, BoardMenvcfgFiomStcePreservation.v, ScalarAccessMenvcfgWriteBoundary.v | Check configured menvcfg writes and STCE latch compatibility | Q945, Q955 | INTEGRATED (arbitrary-value exact writing, reachable profile, Sv39/clock projections and sampled STIP frame checked) |
+| Q962 | ScalarAccessMachineMenvcfgWriteBody.v, ScalarAccessMenvcfgWriteBoundary.v | Compose machine menvcfg access, exact read and CSRRW/CSRRWI writeback | Q961 | INTEGRATED (source retirement, generated execution and latched post-state relation checked) |
+| Q963 | ScalarAccessSstatusWriteLift.v | Reduce arbitrary sstatus writes to the configured mstatus legalizer | Q960 | INTEGRATED (arbitrary-input mask, source legalization and generated lift checked; symbolic generated mstatus core remains) |
 
 
 
@@ -6363,3 +6431,355 @@ branches are present in `ScalarAccessBoardExactPmaLabelledMemoryCsrReplay.v`.
 The targeted modules passed; the edited labelled reset dispatcher and
 full project still need a serial rebuild. The previous fully checked
 roster recorded above has 1694 sources.
+
+
+### Q902-Q912. Actual CLINT, STORE fault and CSR replay
+
+The clocked compressed CLINT write and W4 read rounds and their device
+outcome adapters passed. The labelled input includes C.SD/C.SDSP and
+C.SW/C.SWSP timer and MSIP[0] writes, and C.LW/C.LWSP reads of MSIP[0]
+or either 32-bit half of mtime and mtimecmp[0].
+
+The compressed STORE matcher computes singleton versus split routing
+from the actual fetched encoding and effective address. The singleton
+and split data reflectors recover the exact cause, trap address, served
+traffic and TLB. A high-fragment fault retains the bytes committed by the
+lower RAM fragment, under the post-fetch ICache range condition.
+
+Machine marchid, mvendorid, mimpid and mconfigptr reads have checked
+actual matchers with value guards against the source configuration.
+Machine medeleg, mideleg and mie reads use the existing machine CSR
+relation. The mideleg write witness checks that writing 0x2000 breaks
+the machine CSR relation under the current extension configuration.
+
+The roster has 1742 sources. Targeted checks passed for the new modules.
+The combined labelled dispatcher and the 1742-source serial proof
+roster build both passed. The build log is
+`/tmp/opencode/resume-targeted/final-build.log`.
+
+
+### Q913-Q915. Checked continuation after the labelled rebuild
+
+The 1748-source proof roster passed the serial incremental build.
+The source and Sail mideleg write masks agree exactly when input bit 13
+is clear. The generalized generated write result is value AND 0x222
+in the checked extension profile. All four machine information register
+value guards hold at exact board reset and carry through a macro whose
+event trace frames those registers.
+
+Actual W8 MSIP reads through C.LD and C.LDSP have checked CLINT routing,
+clocked retirement and device outcomes. The earlier W8 timer load
+interfaces remain available through wrappers. Successful misaligned
+compressed STORE now has a checked data reflector, clocked retirement
+proof and raw schedule matcher. The matcher computes singleton or split
+geometry and preserves RAM and post-fetch ICache coherence according to
+its range policy. Both admissions are wired into the labelled reset
+dispatcher. The 1749-source serial incremental build passed.
+The build log is `/tmp/opencode/resume-targeted/extended-roster.log`.
+
+
+### Q916-Q921. Delegation CSR writes and typed base RAM retirement
+
+Machine medeleg now has exact clocked retirement and labelled reset
+replay for the register and immediate write, set and clear operations.
+The masks and old-value writeback agree, including the zero-source
+set/clear rule.
+
+Machine mideleg has the same six forms under the exact mask agreement
+condition. An effective write requires bit 13 clear. A zero-source
+set/clear leaves the CSR unchanged. CSRRWI discharges the condition
+from the five-bit immediate width.
+
+The base LOAD/STORE matcher derives the exact fetch from actual typed
+retirement. Its admission supplies the successful RAM route and the
+STORE ICache compatibility condition. It preserves the exact ordering
+of fetch and data transactions and covers all supported base widths.
+
+The four machine-information reset guards now carry through explicit
+Sail macro schedules whose traces frame the corresponding registers.
+
+The targeted matchers and labelled memory/CSR dispatcher passed in
+/tmp/opencode/codex-q916/dispatcher1.log.
+
+The 1767-source serial proof roster passed. Build log:
+`/tmp/opencode/codex-q916/verified-roster.log`.
+
+
+### Q922-Q924. Machine interrupt enables and typed base memory faults
+
+The source mie mask is invariant from reset. Direct mie writes mask the
+input. SIE writes use a submask and preserve zeros outside the supported
+bits. Other source steps frame mie. Under this invariant generated Sail
+writes produce the same value as the source for CSRRW, CSRRWI, CSRRS,
+CSRRC, CSRRSI and CSRRCI. The actual observation matchers derive the
+old-value constraint from board reachability.
+
+Typed base paged LOAD and ordinary STORE traps and Bare LOAD traps now
+also replay through the labelled RAM outcome dispatcher. The admitted
+Bare misaligned routes retain the PMA or first denied PMP chunk guard.
+
+The 1777-source serial proof roster passed. Build log:
+`/tmp/opencode/codex-q916/full5.log`.
+
+
+### Q925-Q928. CLINT reads and supervisor interrupt-enable CSRs
+
+Actual base LD supports the exact device reads of MSIP[0], mtime and
+mtimecmp[0]. The LW and LWU matcher covers MSIP[0] and both 32-bit
+halves of each timer register. It preserves signed or unsigned
+writeback, the device transaction before the tick and the exact
+labelled reset boundary.
+
+Machine SIE reads now replay for the zero-source register and immediate
+forms using the reset-reachable mie mask. Under the same invariant
+Sail SIE write legalization matches the source masked update. The
+generated write stores the full mie value and returns the projected
+SIE value.
+
+The 1789-source serial proof roster passed. Build log:
+`/tmp/opencode/codex-q916/full10.log`.
+
+
+### Q929-Q931. Exact SIE writes and narrow CLINT device faults
+
+Machine SIE write, set and clear now replay through the labelled reset
+schedule for all register and immediate source fields. The clocked
+proof distinguishes the old SIE projection written back to rd from
+the complete mie value stored by the instruction. A zero source
+field for set or clear preserves mie.
+
+The byte and halfword CLINT data-stage bridge pairs generated MMIO
+rejection with source ExcLoadAccessFault and the exact served
+BusFault transaction. The end-to-end typed trap composition is
+a continuation.
+
+The 1797-source serial proof roster passed. Build log:
+`/tmp/opencode/codex-q916/full11.log`.
+
+
+### Q932-Q935. Configured MISA, MSTATUS reads and CLINT access faults
+
+Machine MISA CSR operations replay with the fixed configured value.
+The generated write event is retained. The proof frames register
+lookups pointwise through the update and recovers the exact retired
+writeback through the ordinary CSR round.
+
+Machine MSTATUS reads replay through the four zero-source encodings.
+Source reset reachability derives SDT clear and SD synchronized.
+
+Actual LB, LBU, LH and LHU at the five supported CLINT register
+addresses now replay their rejected narrow-width reads. The exact
+device outcome contains the served BusFault, the load access fault
+at the decoded address, and the clocked trap boundary. Successful
+device operations still carry their checked retirement outcomes.
+
+The 1809-source serial proof roster passed. Build logs:
+`/tmp/opencode/codex-q916/full12.log` records the main rebuild.
+`/tmp/opencode/codex-q916/full13.log` records the corrected compressed
+timer store adapter and the verified labelled dispatcher.
+
+
+### Q936-Q937. Supervisor status and narrow CLINT writes
+
+Machine SSTATUS reads replay through the four zero-source encodings.
+Source reset reachability supplies the fixed VS and SPELP fields and
+synchronized SD. The reachable read theorem and the actual labelled
+matcher both passed.
+
+The SB and SH data-stage and checked-write phases pair Sail MMIO
+rejection with source ExcStoreAccessFault and the exact device
+BusFault. Full observed trap replay is the remaining write path.
+
+The 1816-source serial proof roster passed. Build log:
+`/tmp/opencode/codex-q916/full16.log`.
+
+### Q938. Counter-enable CSR reads
+
+Machine mcounteren and scounteren reads replay through the four
+zero-source encodings. The exact board MISA supplies Ext_U and Ext_S
+respectively. Both 32-bit values zero-extend to the architecture width.
+
+The 1818-source serial proof roster passed. Build log:
+`/tmp/opencode/codex-q916/full17.log`.
+
+
+### Q939-Q940. Narrow CLINT store faults and SATP reads
+
+Actual SB and SH at the five CLINT register addresses now replay the
+rejected narrow-width store. The exact source trace keeps the
+original BusFault transaction. The device outcome records its
+normalized payload, the store access fault and the clocked trap
+boundary.
+
+Machine SATP reads now replay for the four zero-source encodings.
+The generated read returns the related SATP register value.
+
+The 1823-source serial proof roster passed. Build log:
+`/tmp/opencode/codex-q916/full18.log`.
+
+### Q941. Misaligned CLINT word read
+
+The checked word read at MSIP[0] plus two splits into two halfword
+requests. The device rejects the first halfword. The generated run
+stops there, and the source serves exactly one BusFault transaction
+with no high-fragment permission premise.
+
+The 1824-source serial proof roster passed. Build log:
+`/tmp/opencode/codex-q916/verified-1824.log`.
+
+
+### Q942-Q943. SATP writes and typed misaligned CLINT observation
+
+Configured SATP legalization preserves the full ASID and PPN for
+Bare and Sv39. Every other mode retains the old register value. The
+source retirement and generated execution proofs cover the six
+machine write, set and clear variants with the RV64-SXL and Ext_S
+profile. The clocked actual-observation adapter is a continuation.
+
+A typed misaligned LW or LWU at MSIP[0] plus two recovers the precise
+original instruction bits and the LOAD access-fault address. Source
+data service produces one failing halfword transaction.
+
+The 1829-source serial proof roster passed. Build log:
+`/tmp/opencode/codex-q916/full26.log`.
+
+### Q944. Actual SATP write replay
+
+The six configured machine SATP CSR operations now replay from actual
+typed retirement. Source reset reachability supplies Supervisor RV64
+and the S extension guard. The round frames the fetch-updated TLB and
+carries the exact reset boundary through accepted Bare and Sv39 writes
+and writes whose unsupported mode retains the old value.
+
+The 1833-source serial proof roster passed. Build log:
+`/tmp/opencode/codex-q916/full27.log`.
+
+
+### Q945-Q946. Senvcfg reads and misaligned CLINT trap replay
+
+Machine senvcfg reads recover the same value from the actual typed
+Sail retirement and source execution. The source FIOM-only write
+mask ensures SSE stays clear from reset, so the generated read's
+SSE update preserves the register.
+
+The concrete LW or LWU at MSIP[0] plus two now has a clocked exact
+labelled reset replay. The device label contains one W2 BusFault
+for the executed first halfword. No permission condition is imposed
+on the unexecuted high halfword.
+
+The 1838-source serial proof roster passed. Build log:
+`/tmp/opencode/codex-q916/full36.log`.
+
+
+### Q947-Q948. Senvcfg write bodies and the five misaligned CLINT word aliases
+
+A reusable source invariant now carries any mask-closed senvcfg
+predicate from reset. Its FIOM-only instance supplies the old-value
+guard for configured source and Sail senvcfg legalization. Exact
+generated writes and all six machine write, set and clear instructions
+preserve the architectural relation at the instruction-body boundary.
+
+The checked FIOM update preserves the Sv39 control projections. We also
+proved that the existing full-register control frame requires
+unchanged senvcfg, so a FIOM-changing write needs an update-aware
+board replay contract.
+
+At each of the five configured CLINT word addresses plus two, the
+generated split word read and source checks agree on the first
+halfword BusFault. The first request alone requires PMP permission.
+
+The 1844-source serial proof roster passed. Build log:
+`/tmp/opencode/codex-q916/full48.log`.
+
+
+### Q949-Q950. Machine stimecmp reads and generalized misaligned CLINT read traps
+
+Machine stimecmp reads cover the four zero-source register and immediate
+CSR instructions, with the Ext_S check supplied by the exact board MISA.
+The source and generated instruction return the related full-width value
+and the actual observation supplies the matching fetched word.
+
+The clocked LW and LWU fault replay now covers all five CLINT word aliases
+plus two. The exact labelled outcome serves one W2 BusFault, requires PMP
+permission only for that first halfword and preserves RAM. The original
+MSIP-only interfaces remain available.
+
+Both stimecmp modules and the three generalized CLINT modules passed their
+targeted builds. The labelled replay is in the next serial build.
+
+
+### Q949–Q957. Verified 1868-source serial roster
+
+The labelled reset replay now includes the four zero-source machine
+stimecmp reads, the six machine stimecmp and senvcfg write operations,
+and both successful and illegal supervisor stimecmp reads. The
+supervisor guard proofs cover both STCE and TM and preserve the original
+instruction trap value on rejection.
+
+Both LW/LWU and SW now replay misaligned CLINT word faults at all five
+word aliases plus two. SW checks both halfword permissions at announce
+time before the first halfword is rejected. Its source trace retains
+the original served W2 fault and the device outcome retains the
+normalized transaction. No second bus transaction is served.
+
+Machine mcounteren and scounteren have paired bodies for all six write,
+set and clear instructions. Typed fetch extraction is the next stage
+toward retirement and labelled reset replay.
+
+The 1868-source serial build exited successfully. Build log:
+`/tmp/opencode/q957-full.log`.
+
+
+### Q958–Q959. Exact counter-enable retirement and verified 1871-source roster
+
+The 32-bit storage variant of the checked CSR round supports both machine
+counter-enable registers. Typed actual retirement recovers the served fetch
+and encoded instruction, then derives the exact source retirement and
+clocked board boundary. CSRRW, CSRRWI, CSRRS, CSRRC, CSRRSI and CSRRCI
+track the stored three-bit value, the old XLEN writeback, and the zero-source
+set/clear rule. Both registers are now admitted by labelled reset replay.
+
+The 1871-source serial build exited successfully. Build log:
+`/tmp/opencode/q959-full.log`.
+
+
+### Q960–Q961. Status and menvcfg profiles, verified 1876-source roster
+
+Reset-reachable source mstatus has the configured fixed fields, RV64 XL
+values, legal MPP, and synchronized SD. The paired actual status CSR
+writes cover zero, all ones and the reserved MPP input from reset.
+Arbitrary requested and prior MPP fields have a checked legalization.
+A stale XS=Dirty witness outside the reset profile differs because the
+source preserves XS while the generated status legalizer clears it.
+
+Machine menvcfg has an arbitrary-value exact CSR write under the
+reset-reachable FIOM/STCE-only old profile. The resulting XLEN value
+is masked by 0x8000000000000001. Sv39 configuration projections and
+clock-filter bits carry through the write. When STCE is disabled,
+the source STIP latch agrees with the already sampled generated mip.
+Full-register control equality still requires an unchanged menvcfg,
+so actual retirement needs the update-aware board path.
+
+The 1876-source serial build exited successfully. Build log:
+`/tmp/opencode/q961-full.log`.
+
+
+### Q962–Q963. Status lift and menvcfg bodies, verified 1878-source roster
+
+Machine menvcfg now has the exact generated read and configured CSR
+access checks. CSRRW and CSRRWI preserve the old-value writeback and
+execute with the masked value. The source matched-fetch retirement
+applies the STIP latch, and the companion generated execute theorem
+relates the latched hart and frames nextPC. Clocked actual observation
+still needs the update-aware menvcfg round.
+
+For arbitrary old and new words, the Sail sstatus lifting operation
+followed by the source mstatus write mask produces the source sstatus
+masked update. Under the checked fixed-old-field profile and legal MPP,
+source legalization of the lift gives the expected sstatus result. The
+generated nonvirtual sstatus program reduces to the generated mstatus
+legalizer on that lift. The remaining symbolic execution and result
+agreement for the generated mstatus core serves both CSR addresses.
+
+The 1878-source serial build exited successfully. Build log:
+`/tmp/opencode/q963-full.log`.

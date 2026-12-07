@@ -16,7 +16,7 @@ From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailRunDeterminism
   ScalarAccessBoardExactPmaFetchTotal ScalarAccessBoardExactPmaFetchReplay
   ScalarAccessBoardExactPmaLoadBoardFinishLength ScalarAccessBoardExactPmaCompressedLoadReflect
   ScalarAccessActiveRvcInversion RvcAddiComposition ScalarAccessRvcOrdinaryLoadDecode
-  ScalarAccessBoardExactPmaTimerLoad ScalarAccessBoardExactPmaCompressedTimerLoadData.
+  ScalarAccessBoardExactPmaTimerLoad ScalarAccessBoardExactPmaCompressedClintWideLoadData.
 From RocqVMProofs.SailEquiv Require SailPostlude.
 
 Import ListNotations.
@@ -27,7 +27,7 @@ Local Definition cfg := board_to_platform_cfg board 0.
 Local Definition handle := sail_scalar_physical_effects board.
 Local Definition ram_bus := ram_bus_step (vb_ram_base board) (vb_ram_size board).
 
-Theorem scalar_exact_board_compressed_w8_timer_load_active_reflects `{FloatOps}
+Theorem scalar_exact_board_compressed_w8_clint_load_active_reflects `{FloatOps}
     timer sys h s fetched step_no half tlb1 ic1 fetch_txns reentrant
     t_dispatch t_reenter t_fetch observed final trace :
   let rom := sys_rom sys in
@@ -47,11 +47,11 @@ Theorem scalar_exact_board_compressed_w8_timer_load_active_reflects `{FloatOps}
   let cs := hart_csr h in
   let priv := hart_priv h in
   let eff := effective_priv cs priv AccLoad in
-  let addr := scalar_board_clint_timer_address timer in
-  let raw_value := scalar_board_clint_timer_value timer (sys_clint sys) in
+  let addr := scalar_board_clint_w8_load_address timer in
+  let raw_value := scalar_board_clint_w8_load_value timer (sys_clint sys) in
   let bytes := word_to_le_bytes W8 raw_value in
   let value := le_bytes_to_sext64 W8 bytes in
-  let txn := (BusLoad addr W8 RData, BusOk raw_value) in
+  let txn := scalar_board_clint_w8_load_txn timer (sys_clint sys) in
   R_scalar_exact_board_boundary 0x80000000 sys h s ->
   rvc_ordinary_load_bits half ->
   w = W8 ->
@@ -133,11 +133,72 @@ Proof.
   change (sail_run handle (Sail.execute_LOAD imm (ST.Regidx rs) (ST.Regidx rd) false (width_bytes_Z w))
     (entry, mem) result final t_exec) in Hexec.
   rewrite Hw in Hexec.
-  destruct (scalar_exact_board_w8_clint_timer_execute_load timer sys h_read entry rs rd imm
+  destruct (scalar_exact_board_w8_clint_execute_load timer sys h_read entry rs rd imm
     Haddr Hmachine Hentry Hstatus Hregs HS Hentry_pmm Hhartid Hclint Htable Hlegal Hallow)
     as (expected & Hcanonical & Hsource_data & Hbus & Hmmio).
   destruct (sail_run_deterministic _ _ _ _ _ _ _ _ _ Hexec Hcanonical) as (Hretire & Hfinal & _).
   rewrite Hretire in Hobs.
   exact (conj Hsource_fetch (conj Hfetch_bus (conj Hobs (conj Hfinal (conj Hentry (conj Hcache
     (conj Hnext (conj Hentry_frame (conj Hsource_data (conj Hbus Hmmio)))))))))).
+Qed.
+
+Theorem scalar_exact_board_compressed_w8_timer_load_active_reflects `{FloatOps}
+    timer sys h s fetched step_no half tlb1 ic1 fetch_txns reentrant
+    t_dispatch t_reenter t_fetch observed final trace :
+  let rom := sys_rom sys in
+  let ram := sys_ram sys in
+  let mem := mkSailPhysicalMemory rom ram in
+  let sampled := sample_retirement_state (sail_mip_before_callback s) in
+  let entry := put_sail_nextpc fetched (@add_vec_int 64 (sail_pc fetched) 2) in
+  let h_read := set_icache (set_tlb h tlb1) ic1 in
+  let encoding := rvc_ordinary_load_encoding half in
+  let instruction := rvc_load_instruction encoding in
+  let w := rvc_load_width encoding in
+  let rs := rvc_load_base encoding in
+  let rd := rvc_load_destination encoding in
+  let imm := rvc_load_offset encoding in
+  let redirected := ST.LOAD (imm, ST.Regidx rs, ST.Regidx rd, false, width_bytes_Z w) in
+  let va := bv_add (read_xreg h rs) (sext64 imm) in
+  let cs := hart_csr h in
+  let priv := hart_priv h in
+  let eff := effective_priv cs priv AccLoad in
+  let addr := scalar_board_clint_timer_address timer in
+  let raw_value := scalar_board_clint_timer_value timer (sys_clint sys) in
+  let bytes := word_to_le_bytes W8 raw_value in
+  let value := le_bytes_to_sext64 W8 bytes in
+  let txn := (BusLoad addr W8 RData, BusOk raw_value) in
+  R_scalar_exact_board_boundary 0x80000000 sys h s ->
+  rvc_ordinary_load_bits half ->
+  w = W8 ->
+  scalar_exact_board_fetch_match h sampled rom ram fetch_txns
+    (FetchOk 2 (zext32 half) (decode16 half) tlb1 ic1) (ST.F_RVC half) tlb1 fetched t_fetch ->
+  sail_run handle (Sail.dispatchInterrupt (ST.register_lookup sail_priv_reg sampled))
+    (sampled, mem) None (sampled, mem) t_dispatch ->
+  sail_run handle (Sail.prevent_reentrance ST.TA_Breakpoint (ST.register_lookup sail_priv_reg sampled))
+    (sampled, mem) reentrant (sampled, mem) t_reenter ->
+  hart_scalar_paging_profile h_read ->
+  hart_satp_mode_legal h_read ->
+  scalar_mstatus_mode_legal (csr_mstatus cs) ->
+  scalar_pmm_disabled s eff ->
+  sv39_pmp_addresses_legal (csr_pmp cs) ->
+  va = addr ->
+  eff = PrivM ->
+  pmp_check (csr_pmp cs) eff addr W8 AccLoad = true ->
+  sail_run handle (Sail.run_hart_active step_no) (sampled, mem) observed final trace ->
+  fetch_instr_direct cfg h fetch_txns
+    (FetchOk 2 (zext32 half) (Some (I_Load W8 true rd rs (sext64 imm))) tlb1 ic1) /\
+  bus_txns_step ram_bus fetch_txns ram ram /\
+  observed = ST.Step_Execute
+    (ST.Retire_Success tt, active_rvc_redirect_info half sampled instruction redirected reentrant) /\
+  final = (sail_xwrite entry rd value, mem) /\
+  R_hart h_read entry /\ R_scalar_direct_translation_cache tlb1 entry /\
+  sail_nextpc entry = bv_add_Z (hart_pc h) 2 /\
+  scalar_fetch_data_reg_frame sampled entry /\
+  load_scalar_using translate_addr_direct cfg cs priv [] tlb1 va W8 [txn] (LoadOk bytes tlb1) /\
+  bus_txns_step (bus_route_step board (MasterHart 0)) [txn] sys sys /\
+  board_mmio_trace board [txn] = [txn].
+Proof.
+  exact (scalar_exact_board_compressed_w8_clint_load_active_reflects (Some timer)
+    sys h s fetched step_no half tlb1 ic1 fetch_txns reentrant
+    t_dispatch t_reenter t_fetch observed final trace).
 Qed.

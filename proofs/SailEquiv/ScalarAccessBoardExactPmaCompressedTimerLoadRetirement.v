@@ -27,6 +27,8 @@ From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailMacro
   ScalarAccessBoardExactPmaCompressedTimerLoadActive.
 From RocqVMProofs.SailEquiv Require SailPostlude.
 
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaCompressedClintWideLoadData.
+
 Import ListNotations.
 Open Scope Z_scope.
 
@@ -35,7 +37,7 @@ Local Definition cfg := board_to_platform_cfg board 0.
 Local Definition handle := sail_scalar_physical_effects board.
 Local Definition bus := bus_route_step board (MasterHart 0).
 
-Theorem scalar_exact_board_compressed_w8_timer_load_retires_from_matched_fetch `{FloatOps}
+Theorem scalar_exact_board_compressed_w8_clint_load_retires_from_matched_fetch `{FloatOps}
     timer initial_ram disk sectors sys h s step_no half tlb1 ic1 fetch_txns fetched t_fetch
     waiting final final_mem trace :
   let rom := sys_rom sys in
@@ -52,11 +54,11 @@ Theorem scalar_exact_board_compressed_w8_timer_load_retires_from_matched_fetch `
   let cs := hart_csr h in
   let priv := hart_priv h in
   let eff := effective_priv cs priv AccLoad in
-  let addr := scalar_board_clint_timer_address timer in
-  let device_value := scalar_board_clint_timer_value timer (sys_clint sys) in
+  let addr := scalar_board_clint_w8_load_address timer in
+  let device_value := scalar_board_clint_w8_load_value timer (sys_clint sys) in
   let bytes := word_to_le_bytes W8 device_value in
   let value := le_bytes_to_sext64 W8 bytes in
-  let txn := (BusLoad addr W8 RData, BusOk device_value) in
+  let txn := scalar_board_clint_w8_load_txn timer (sys_clint sys) in
   let h_read := set_icache (set_tlb h tlb1) ic1 in
   let retired := retire_to (write_xreg h_read rd value) (bv_add_Z (hart_pc h) 2) in
   let sys_final := scalar_source_board_tick (scalar_source_board retired sys ram) in
@@ -108,7 +110,7 @@ Proof.
   { rewrite SailIrqUpdate.prevent_reentrance_breakpoint_any. constructor. }
   destruct (scalar_exact_board_reachable_data_profile
     initial_ram disk sectors sys h s Hreach Hboundary) as (Hpaging & Hsatp & Hstatus & Hlegal & _).
-  destruct (scalar_exact_board_compressed_w8_timer_load_active_reflects timer sys h s fetched
+  destruct (scalar_exact_board_compressed_w8_clint_load_active_reflects timer sys h s fetched
     step_no half tlb1 ic1 fetch_txns false t_dispatch [] t_fetch
     (ST.Step_Execute (ST.Retire_Success tt, actual_info)) executed t_active
     Hboundary Hform Hw Hmatch Hdispatch Hreenter Hpaging Hsatp Hstatus Hpmm Hlegal Haddr Hmachine Hallow Hactive)
@@ -164,14 +166,14 @@ Proof.
   pose proof (scalar_sail_board_ram_trace_routes 0x80000000 fetch_txns sys ram
     (scalar_exact_boundary_single_hart _ _ _ _ Hboundary) Hrequests Hfetch_bus) as Hroute.
   replace (scalar_source_board_ram sys ram) with sys in Hroute by (unfold ram; destruct sys; reflexivity).
-  pose proof (scalar_exact_boundary_mhartid _ _ _ _ Hboundary) as Hhartid.
   assert (Hserved : bus_txns_step bus (fetch_txns ++ [txn]) sys sys /\
     board_mmio_trace board (fetch_txns ++ [txn]) = [txn]).
-  { destruct timer.
-    - exact (scalar_sail_board_mtime_route_append 0x80000000 sys s fetch_txns Hhartid
-        (sail_board_clint_agrees _ _ Hdevices) Hrange Hroute).
-    - exact (scalar_sail_board_mtimecmp0_route_append 0x80000000 sys s fetch_txns Hhartid
-        (sail_board_clint_agrees _ _ Hdevices) Hrange Hroute). }
+  { split.
+    - eapply bus_txns_step_append; [exact Hroute|exact Hdata_bus].
+    - assert (Hfetch_device : board_mmio_trace board fetch_txns = []).
+      { exact (sail_board_ram_traffic_projects_empty 0x80000000 fetch_txns Hrange). }
+      rewrite board_mmio_trace_app, Hfetch_device.
+      exact Hdata_mmio. }
   destruct Hserved as [Hbus Hprojection].
   assert (Hretired_empty : hart_sbuf retired = []).
   { exact (R_hart_sbuf_nil _ _ Hrelated). }
@@ -214,4 +216,57 @@ Proof.
   - eapply rt_trans; [exact Hreach|]. exact (scalar_exact_board_silent_steps_reachable _ _ Hschedule).
   - split; [|exact Hnext_boundary].
     change (icache_byte_matches_ram ram (hart_icache retired)). now rewrite Hic.
+Qed.
+
+Theorem scalar_exact_board_compressed_w8_timer_load_retires_from_matched_fetch `{FloatOps}
+    timer initial_ram disk sectors sys h s step_no half tlb1 ic1 fetch_txns fetched t_fetch
+    waiting final final_mem trace :
+  let rom := sys_rom sys in
+  let ram := sys_ram sys in
+  let mem := mkSailPhysicalMemory rom ram in
+  let s_irq := sail_mip_before_callback s in
+  let sampled := sample_retirement_state s_irq in
+  let entry := put_sail_nextpc fetched (@add_vec_int 64 (sail_pc fetched) 2) in
+  let encoding := rvc_ordinary_load_encoding half in
+  let w := rvc_load_width encoding in
+  let rs := rvc_load_base encoding in
+  let rd := rvc_load_destination encoding in
+  let imm := rvc_load_offset encoding in
+  let cs := hart_csr h in
+  let priv := hart_priv h in
+  let eff := effective_priv cs priv AccLoad in
+  let addr := scalar_board_clint_timer_address timer in
+  let device_value := scalar_board_clint_timer_value timer (sys_clint sys) in
+  let bytes := word_to_le_bytes W8 device_value in
+  let value := le_bytes_to_sext64 W8 bytes in
+  let txn := (BusLoad addr W8 RData, BusOk device_value) in
+  let h_read := set_icache (set_tlb h tlb1) ic1 in
+  let retired := retire_to (write_xreg h_read rd value) (bv_add_Z (hart_pc h) 2) in
+  let sys_final := scalar_source_board_tick (scalar_source_board retired sys ram) in
+  let irqs := derive_irqs board sys 0 in
+  let mtime := clint_mtime (sys_clint sys) in
+  scalar_exact_board_machine_pmm_boundary initial_ram disk sectors sys h s ->
+  rvc_ordinary_load_bits half ->
+  w = W8 ->
+  scalar_exact_board_fetch_match h sampled rom ram fetch_txns
+    (FetchOk 2 (zext32 half) (decode16 half) tlb1 ic1) (ST.F_RVC half) tlb1 fetched t_fetch ->
+  bv_add (read_xreg h rs) (sext64 imm) = addr ->
+  eff = PrivM ->
+  pmp_check (csr_pmp cs) eff addr W8 AccLoad = true ->
+  sail_macro_step handle step_no false (fun _ => true) s mem waiting final final_mem trace ->
+  sail_macro_observes_hart_outcome handle step_no false s mem waiting trace HRetired ->
+  fetch_instr_direct cfg h fetch_txns
+    (FetchOk 2 (zext32 half) (Some (I_Load W8 true rd rs (sext64 imm))) tlb1 ic1) /\
+  board_mmio_trace board (fetch_txns ++ [txn]) = [txn] /\
+  hart_labeled_macro_step translate_addr_direct cfg irqs mtime bus
+    h sys (mkHartMacroObservation HRetired (fetch_txns ++ [txn])) retired sys /\
+  hart_pc retired = bv_add_Z (hart_pc h) 2 /\ hart_tlb retired = tlb1 /\ hart_icache retired = ic1 /\
+  waiting = false /\ final_mem = mem /\
+  scalar_board_clocked_macro_execution board step_no sys h s sys_final retired final /\
+  scalar_exact_board_machine_pmm_boundary initial_ram disk sectors sys_final retired final /\
+  scalar_board_controls_preserved s final.
+Proof.
+  exact (scalar_exact_board_compressed_w8_clint_load_retires_from_matched_fetch (Some timer)
+    initial_ram disk sectors sys h s step_no half tlb1 ic1 fetch_txns fetched t_fetch
+    waiting final final_mem trace).
 Qed.

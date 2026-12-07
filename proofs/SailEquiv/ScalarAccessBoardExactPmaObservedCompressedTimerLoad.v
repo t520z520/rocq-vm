@@ -18,6 +18,8 @@ From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailMacro SailMacr
   MacroSchedule ScalarAccessBoardExactPmaMixedPendingInterruptReplay.
 From RocqVMProofs.SailEquiv Require SailPostlude.
 
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaCompressedClintWideLoadData.
+
 Import ListNotations.
 Open Scope Z_scope.
 
@@ -27,16 +29,16 @@ Local Definition handle := sail_scalar_physical_effects board.
 Local Definition ram_bus := ram_bus_step (vb_ram_base board) (vb_ram_size board).
 Local Definition bus := bus_route_step board (MasterHart 0).
 
-Definition scalar_exact_board_compressed_w8_timer_load_route timer h (half : word16) : Prop :=
+Definition scalar_exact_board_compressed_w8_clint_load_route timer h (half : word16) : Prop :=
   let cs := hart_csr h in
   let eff := effective_priv cs (hart_priv h) AccLoad in
-  let addr := scalar_board_clint_timer_address timer in
+  let addr := scalar_board_clint_w8_load_address timer in
   (exists rd rs imm, decode16 half = Some (I_Load W8 true rd rs imm) /\
     bv_add (read_xreg h rs) imm = addr) /\
   eff = PrivM /\
   pmp_check (csr_pmp cs) eff addr W8 AccLoad = true.
 
-Theorem scalar_exact_board_reachable_observed_compressed_w8_timer_load `{FloatOps}
+Theorem scalar_exact_board_reachable_observed_compressed_w8_clint_load `{FloatOps}
     timer initial_ram disk sectors sys h s step_no waiting final final_mem trace :
   let ram := sys_ram sys in
   let mem := mkSailPhysicalMemory (sys_rom sys) ram in
@@ -44,8 +46,8 @@ Theorem scalar_exact_board_reachable_observed_compressed_w8_timer_load `{FloatOp
   let typed := fun info : ST.instr_info =>
     sail_macro_observation handle step_no false initial s mem waiting trace
       (observe_sail_macro_outcome initial false waiting (ST.Step_Execute (ST.Retire_Success tt, info))) in
-  let addr := scalar_board_clint_timer_address timer in
-  let txn := (BusLoad addr W8 RData, BusOk (scalar_board_clint_timer_value timer (sys_clint sys))) in
+  let addr := scalar_board_clint_w8_load_address timer in
+  let txn := scalar_board_clint_w8_load_txn timer (sys_clint sys) in
   scalar_exact_board_machine_pmm_boundary initial_ram disk sectors sys h s ->
   sail_macro_step handle step_no false (fun _ => true) s mem waiting final final_mem trace ->
   sail_macro_observes_hart_outcome handle step_no false s mem waiting trace HRetired ->
@@ -55,7 +57,7 @@ Theorem scalar_exact_board_reachable_observed_compressed_w8_timer_load `{FloatOp
       ST.instr_info_instbits info = bv_zero_extend 32 half ->
       fetch_instr_direct cfg h fetch_txns (FetchOk 2 (zext32 half) (decode16 half) tlb ic) ->
       bus_txns_step ram_bus fetch_txns ram ram ->
-      scalar_exact_board_compressed_w8_timer_load_route timer h half) ->
+      scalar_exact_board_compressed_w8_clint_load_route timer h half) ->
   exists info half fetch_txns tlb ic retired,
     let sys_final := scalar_source_board_tick (scalar_source_board retired sys ram) in
     let encoding := rvc_ordinary_load_encoding half in
@@ -120,18 +122,65 @@ Proof.
   { exact (eq_trans (f_equal (fun decoded => match decoded with
       | I_Load _ _ _ base offset => bv_add (read_xreg h base) offset | _ => addr
       end) Hsame) Haddr). }
-  destruct (scalar_exact_board_compressed_w8_timer_load_retires_from_matched_fetch
+  destruct (scalar_exact_board_compressed_w8_clint_load_retires_from_matched_fetch
     timer initial_ram disk sectors sys h s step_no half tlb ic fetch_txns fetched t_fetch
     waiting final final_mem trace Hinvariant Hform Hwidth Hmatch Haddr' Hmachine Hallow Hmacro Hretired)
     as (Hfetch & Hprojection & Hsource & Hpc & Htlb & Hic & Hwaiting & Hmemory & Hclock & Hnext & Hcontrols).
   exists info, half, fetch_txns, tlb, ic.
-  set (bytes := word_to_le_bytes W8 (scalar_board_clint_timer_value timer (sys_clint sys))).
+  set (bytes := word_to_le_bytes W8 (scalar_board_clint_w8_load_value timer (sys_clint sys))).
   set (retired := retire_to (write_xreg (set_icache (set_tlb h tlb) ic) rd (le_bytes_to_sext64 W8 bytes))
     (bv_add_Z (hart_pc h) 2)).
   exists retired.
   exact (conj Htyped (conj Hcompressed (conj Hbits (conj Hfetch (conj Hprojection (conj Hsource
     (conj Hpc (conj Htlb (conj Hic (conj Hwaiting (conj Hmemory (conj Hclock (conj Hnext Hcontrols))))))))))))).
 Qed.
+
+Definition scalar_exact_board_observed_compressed_w8_clint_load_input `{FloatOps}
+    initial_ram disk sectors i s mem : Prop :=
+  let initial := ST.register_lookup SailPostlude.sail_hart_state_reg s in
+  input_exit_wait i = false /\ macro_ticks_once i /\
+  forall sys h waiting final final_mem trace,
+    mem = mkSailPhysicalMemory (sys_rom sys) (sys_ram sys) ->
+    scalar_exact_board_machine_pmm_boundary initial_ram disk sectors sys h s ->
+    sail_macro_step handle (input_step_no i) (input_exit_wait i) (input_tick i)
+      s mem waiting final final_mem trace ->
+    exists timer,
+      sail_macro_observes_hart_outcome handle (input_step_no i) (input_exit_wait i)
+        s mem waiting trace HRetired /\
+      forall info,
+        sail_macro_observation handle (input_step_no i) (input_exit_wait i) initial s mem waiting trace
+          (observe_sail_macro_outcome initial (input_exit_wait i) waiting
+            (ST.Step_Execute (ST.Retire_Success tt, info))) ->
+        ST.instr_info_compressed info = true /\
+        forall half fetch_txns tlb ic,
+          ST.instr_info_instbits info = bv_zero_extend 32 half ->
+          fetch_instr_direct cfg h fetch_txns (FetchOk 2 (zext32 half) (decode16 half) tlb ic) ->
+          bus_txns_step ram_bus fetch_txns (sys_ram sys) (sys_ram sys) ->
+          scalar_exact_board_compressed_w8_clint_load_route timer h half.
+
+Theorem scalar_exact_board_observed_compressed_w8_clint_load_matcher `{FloatOps}
+    initial_ram disk sectors :
+  scalar_exact_board_actual_macro_matcher initial_ram disk sectors
+    (scalar_exact_board_observed_compressed_w8_clint_load_input initial_ram disk sectors).
+Proof.
+  intros i sys h s waiting final final_mem trace Hinvariant (Hexit & Htick & Hadmit) Hrun.
+  destruct (Hadmit sys h waiting final final_mem trace eq_refl Hinvariant Hrun)
+    as (timer & Hobserve & Hroute).
+  pose proof (ScalarAccessBoardExactPmaFetchFaultSchedule.scalar_exact_board_use_fixed_clock
+    i s (mkSailPhysicalMemory (sys_rom sys) (sys_ram sys)) waiting final final_mem trace
+    Hexit Htick Hrun) as Hfixed.
+  rewrite Hexit in Hobserve, Hroute.
+  destruct (scalar_exact_board_reachable_observed_compressed_w8_clint_load
+    timer initial_ram disk sectors sys h s (input_step_no i) waiting final final_mem trace
+    Hinvariant Hfixed Hobserve Hroute) as
+    (info & half & fetch_txns & tlb & ic & retired & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
+      Hmemory & [[Hsteps _ _] _] & Hnext & _).
+  exists (scalar_source_board_tick (scalar_source_board retired sys (sys_ram sys))), retired.
+  exact (conj Hsteps (conj Hnext Hmemory)).
+Qed.
+
+Definition scalar_exact_board_compressed_w8_timer_load_route timer h (half : word16) : Prop :=
+  scalar_exact_board_compressed_w8_clint_load_route (Some timer) h half.
 
 Definition scalar_exact_board_observed_compressed_w8_timer_load_input `{FloatOps}
     initial_ram disk sectors i s mem : Prop :=
@@ -156,23 +205,68 @@ Definition scalar_exact_board_observed_compressed_w8_timer_load_input `{FloatOps
           bus_txns_step ram_bus fetch_txns (sys_ram sys) (sys_ram sys) ->
           scalar_exact_board_compressed_w8_timer_load_route timer h half.
 
+Theorem scalar_exact_board_observed_compressed_w8_timer_load_widens `{FloatOps}
+    initial_ram disk sectors i s mem :
+  scalar_exact_board_observed_compressed_w8_timer_load_input initial_ram disk sectors i s mem ->
+  scalar_exact_board_observed_compressed_w8_clint_load_input initial_ram disk sectors i s mem.
+Proof.
+  intros (Hexit & Htick & Hadmit). split; [exact Hexit|]. split; [exact Htick|].
+  intros sys h waiting final final_mem trace Hmemory Hboundary Hexec.
+  destruct (Hadmit sys h waiting final final_mem trace Hmemory Hboundary Hexec)
+    as (timer & Hobserve & Hroute).
+  exists (Some timer). exact (conj Hobserve Hroute).
+Qed.
+
+Theorem scalar_exact_board_reachable_observed_compressed_w8_timer_load `{FloatOps}
+    timer initial_ram disk sectors sys h s step_no waiting final final_mem trace :
+  let ram := sys_ram sys in
+  let mem := mkSailPhysicalMemory (sys_rom sys) ram in
+  let initial := ST.register_lookup SailPostlude.sail_hart_state_reg s in
+  let typed := fun info : ST.instr_info =>
+    sail_macro_observation handle step_no false initial s mem waiting trace
+      (observe_sail_macro_outcome initial false waiting (ST.Step_Execute (ST.Retire_Success tt, info))) in
+  let addr := scalar_board_clint_timer_address timer in
+  let txn := (BusLoad addr W8 RData, BusOk (scalar_board_clint_timer_value timer (sys_clint sys))) in
+  scalar_exact_board_machine_pmm_boundary initial_ram disk sectors sys h s ->
+  sail_macro_step handle step_no false (fun _ => true) s mem waiting final final_mem trace ->
+  sail_macro_observes_hart_outcome handle step_no false s mem waiting trace HRetired ->
+  (forall info, typed info ->
+    ST.instr_info_compressed info = true /\
+    forall half fetch_txns tlb ic,
+      ST.instr_info_instbits info = bv_zero_extend 32 half ->
+      fetch_instr_direct cfg h fetch_txns (FetchOk 2 (zext32 half) (decode16 half) tlb ic) ->
+      bus_txns_step ram_bus fetch_txns ram ram ->
+      scalar_exact_board_compressed_w8_timer_load_route timer h half) ->
+  exists info half fetch_txns tlb ic retired,
+    let sys_final := scalar_source_board_tick (scalar_source_board retired sys ram) in
+    let encoding := rvc_ordinary_load_encoding half in
+    let rd := rvc_load_destination encoding in
+    let rs := rvc_load_base encoding in
+    let imm := sext64 (rvc_load_offset encoding) in
+    typed info /\ ST.instr_info_compressed info = true /\
+    ST.instr_info_instbits info = bv_zero_extend 32 half /\
+    fetch_instr_direct cfg h fetch_txns (FetchOk 2 (zext32 half) (Some (I_Load W8 true rd rs imm)) tlb ic) /\
+    board_mmio_trace board (fetch_txns ++ [txn]) = [txn] /\
+    hart_labeled_macro_step translate_addr_direct cfg (derive_irqs board sys 0) (clint_mtime (sys_clint sys))
+      bus h sys (mkHartMacroObservation HRetired (fetch_txns ++ [txn])) retired sys /\
+    hart_pc retired = bv_add_Z (hart_pc h) 2 /\ hart_tlb retired = tlb /\ hart_icache retired = ic /\
+    waiting = false /\ final_mem = mem /\
+    scalar_board_clocked_macro_execution board step_no sys h s sys_final retired final /\
+    scalar_exact_board_machine_pmm_boundary initial_ram disk sectors sys_final retired final /\
+    scalar_board_controls_preserved s final.
+Proof.
+  exact (scalar_exact_board_reachable_observed_compressed_w8_clint_load (Some timer)
+    initial_ram disk sectors sys h s step_no waiting final final_mem trace).
+Qed.
+
 Theorem scalar_exact_board_observed_compressed_w8_timer_load_matcher `{FloatOps}
     initial_ram disk sectors :
   scalar_exact_board_actual_macro_matcher initial_ram disk sectors
     (scalar_exact_board_observed_compressed_w8_timer_load_input initial_ram disk sectors).
 Proof.
-  intros i sys h s waiting final final_mem trace Hinvariant (Hexit & Htick & Hadmit) Hrun.
-  destruct (Hadmit sys h waiting final final_mem trace eq_refl Hinvariant Hrun)
-    as (timer & Hobserve & Hroute).
-  pose proof (ScalarAccessBoardExactPmaFetchFaultSchedule.scalar_exact_board_use_fixed_clock
-    i s (mkSailPhysicalMemory (sys_rom sys) (sys_ram sys)) waiting final final_mem trace
-    Hexit Htick Hrun) as Hfixed.
-  rewrite Hexit in Hobserve, Hroute.
-  destruct (scalar_exact_board_reachable_observed_compressed_w8_timer_load
-    timer initial_ram disk sectors sys h s (input_step_no i) waiting final final_mem trace
-    Hinvariant Hfixed Hobserve Hroute) as
-    (info & half & fetch_txns & tlb & ic & retired & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
-      Hmemory & [[Hsteps _ _] _] & Hnext & _).
-  exists (scalar_source_board_tick (scalar_source_board retired sys (sys_ram sys))), retired.
-  exact (conj Hsteps (conj Hnext Hmemory)).
+  intros i sys h s waiting final final_mem trace Hboundary Hinput Hrun.
+  exact (scalar_exact_board_observed_compressed_w8_clint_load_matcher initial_ram disk sectors
+    i sys h s waiting final final_mem trace Hboundary
+    (scalar_exact_board_observed_compressed_w8_timer_load_widens initial_ram disk sectors i s
+      (mkSailPhysicalMemory (sys_rom sys) (sys_ram sys)) Hinput) Hrun).
 Qed.

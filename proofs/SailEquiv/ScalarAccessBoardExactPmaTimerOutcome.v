@@ -15,10 +15,24 @@ From RocqVMProofs.SailEquiv Require Import SailBridge SailMacro SailMacroOutcome
 From RocqVMProofs.SailEquiv Require SailPostlude.
 
 From RocqVMProofs.SailEquiv Require Import ScalarAccessExecuteStore
-  ScalarAccessBoardExactPmaClintWordStore ScalarAccessBoardExactPmaObservedClintWordStore.
+  ScalarAccessBoardExactPmaClintWordStore ScalarAccessBoardExactPmaObservedClintWordStore
+  ScalarAccessBoardClintWordLoadRoute.
 
 From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaMsipWordStoreRound
   ScalarAccessBoardExactPmaObservedMsipWordStore.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardMsipWideLoadRoute.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardClintWordLoadRoute
+  ScalarAccessBoardExactPmaClintNarrowLoadFault ScalarAccessBoardExactPmaObservedClintNarrowFault
+  ScalarAccessBoardExactPmaClintNarrowStoreFault ScalarAccessBoardExactPmaClintNarrowStoreFaultRound
+  ScalarAccessBoardExactPmaObservedClintNarrowStoreFault.
+
+From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardExactPmaClintMisalignedWordLoadFault
+  ScalarAccessBoardExactPmaClintWordPlusTwoLoadFault
+  ScalarAccessBoardExactPmaObservedClintMisalignedWordLoadRound
+  ScalarAccessBoardExactPmaClintWordPlusTwoStoreSource
+  ScalarAccessBoardExactPmaClintWordPlusTwoStoreRound ScalarAccessBoardExactPmaObservedClintWordPlusTwoStoreFault.
 
 Import ListNotations.
 Open Scope Z_scope.
@@ -35,6 +49,8 @@ Definition scalar_exact_board_timer_load_txn sys timer : BusTxn :=
 Inductive scalar_exact_board_timer_effect (sys : SysState) : BusTxn -> SysState -> Prop :=
 | ScalarExactBoardTimerRead timer :
     scalar_exact_board_timer_effect sys (scalar_exact_board_timer_load_txn sys timer) sys
+| ScalarExactBoardClintMsipWideRead :
+    scalar_exact_board_timer_effect sys (scalar_clint_msip0_w8_load_txn (sys_clint sys)) sys
 | ScalarExactBoardTimerCompareWrite value :
     scalar_exact_board_timer_effect sys (scalar_source_mtimecmp0_store_txn value)
       (scalar_source_write_mtimecmp0 sys value)
@@ -49,7 +65,34 @@ Inductive scalar_exact_board_timer_effect (sys : SysState) : BusTxn -> SysState 
       (scalar_source_write_clint_timer_word compare high sys data)
 | ScalarExactBoardClintSoftwareWordWrite data :
     scalar_exact_board_timer_effect sys (scalar_source_msip0_word_store_txn data)
-      (scalar_source_write_msip0 sys (zext64 data)).
+      (scalar_source_write_msip0 sys (zext64 data))
+| ScalarExactBoardClintWordRead target :
+    scalar_exact_board_timer_effect sys (scalar_clint_word_load_txn target (sys_clint sys)) sys
+| ScalarExactBoardClintNarrowLoadFault target w :
+    w = W1 \/ w = W2 ->
+    scalar_exact_board_timer_effect sys (scalar_clint_narrow_load_fault_txn target w) sys
+| ScalarExactBoardClintNarrowStoreFault target w source :
+    w = W1 \/ w = W2 ->
+    scalar_exact_board_timer_effect sys (scalar_clint_narrow_store_mmio_fault_txn target w source) sys
+| ScalarExactBoardClintWordPlusTwoLoadFault target :
+    scalar_exact_board_timer_effect sys (scalar_clint_word_plus_two_fault_txn target) sys
+| ScalarExactBoardClintWordPlusTwoStoreFault target source :
+    scalar_exact_board_timer_effect sys (scalar_clint_word_plus_two_store_mmio_fault_txn target source) sys.
+
+Lemma ScalarExactBoardClintMisalignedWordLoadFault sys :
+  scalar_exact_board_timer_effect sys scalar_clint_misaligned_word_load_fault_txn sys.
+Proof.
+  exact (ScalarExactBoardClintWordPlusTwoLoadFault sys ScalarClintWordMsip0).
+Qed.
+
+Definition scalar_exact_board_timer_transaction_outcome (transaction : BusTxn) : HartOutcome :=
+  match transaction with
+  | (BusLoad address _ RData, BusFault) =>
+      HTrap false (exception_code ExcLoadAccessFault) address
+  | (BusStore address _ _, BusFault) =>
+      HTrap false (exception_code ExcStoreAccessFault) address
+  | _ => HRetired
+  end.
 
 
 Local Lemma scalar_exact_board_active_timer_retirement_observes i s mem waiting trace info :
@@ -78,7 +121,8 @@ Record scalar_exact_board_timer_outcome_round i sys h s waiting sys_data sys' h'
     h sys observation h' sys_data;
   timer_outcome_effect : scalar_exact_board_timer_effect sys transaction sys_data;
   timer_outcome_mmio : board_mmio_trace board (macro_bus_trace observation) = [transaction];
-  timer_outcome_retired : macro_boundary_outcome observation = HRetired;
+  timer_outcome_label :
+    macro_boundary_outcome observation = scalar_exact_board_timer_transaction_outcome transaction;
   timer_outcome_observed : sail_macro_observes_hart_outcome handle (input_step_no i) (input_exit_wait i)
     s (board_memory sys) waiting trace (macro_boundary_outcome observation);
   timer_outcome_clocked : scalar_board_clocked_macro_execution board (input_step_no i) sys h s sys' h' final;
@@ -307,16 +351,118 @@ Proof.
       i sys h s waiting final final_mem trace Hboundary Htime Hrun).
 Qed.
 
+Theorem scalar_exact_board_observed_clint_narrow_load_fault_outcome_matcher :
+  scalar_exact_board_timer_outcome_matcher
+    (scalar_exact_board_observed_clint_narrow_load_fault_input initial_ram disk sectors).
+Proof.
+  intros i sys h s waiting final final_mem trace Hinvariant Hinput Hrun.
+  destruct (scalar_exact_board_observed_clint_narrow_load_fault_round initial_ram disk sectors
+    i sys h s waiting final final_mem trace Hinvariant Hinput Hrun)
+    as (target & w & fetch_txns & sys' & h' & Hnarrow & Hmmio & Hsource & Hobserved & Hmemory & Hclock & Hnext).
+  set (addr := scalar_clint_word_address target).
+  set (txn := scalar_clint_narrow_load_fault_txn target w).
+  exists sys, sys', h', (mkHartMacroObservation (HTrap false (exception_code ExcLoadAccessFault) addr)
+    (fetch_txns ++ [txn])), txn.
+  split; [exact Hmemory|]. constructor.
+  - exact Hsource.
+  - now apply ScalarExactBoardClintNarrowLoadFault.
+  - exact Hmmio.
+  - reflexivity.
+  - exact Hobserved.
+  - exact Hclock.
+  - exact Hnext.
+Qed.
+
+Theorem scalar_exact_board_observed_clint_narrow_store_fault_outcome_matcher :
+  scalar_exact_board_timer_outcome_matcher
+    (scalar_exact_board_observed_clint_narrow_store_fault_input initial_ram disk sectors).
+Proof.
+  intros i sys h s waiting final final_mem trace Hinvariant Hinput Hrun.
+  destruct (scalar_exact_board_observed_clint_narrow_store_fault_round initial_ram disk sectors
+    i sys h s waiting final final_mem trace Hinvariant Hinput Hrun)
+    as (target & w & rs2 & fetch_txns & sys' & h' & Hnarrow & Hmmio & Hsource & Hobserved & Hmemory & Hclock & Hnext).
+  set (addr := scalar_clint_word_address target).
+  set (txn := scalar_clint_narrow_store_fault_txn target w (read_xreg h rs2)).
+  set (device_txn := scalar_clint_narrow_store_mmio_fault_txn target w (read_xreg h rs2)).
+  exists sys, sys', h', (mkHartMacroObservation (HTrap false (exception_code ExcStoreAccessFault) addr)
+    (fetch_txns ++ [txn])), device_txn.
+  split; [exact Hmemory|]. constructor.
+  - exact Hsource.
+  - now apply ScalarExactBoardClintNarrowStoreFault.
+  - exact Hmmio.
+  - reflexivity.
+  - exact Hobserved.
+  - exact Hclock.
+  - exact Hnext.
+Qed.
+
+Theorem scalar_exact_board_observed_clint_word_plus_two_load_fault_outcome_matcher target :
+  scalar_exact_board_timer_outcome_matcher
+    (scalar_exact_board_observed_clint_word_plus_two_load_fault_input initial_ram disk sectors target).
+Proof.
+  intros i sys h s waiting final final_mem trace Hinvariant Hinput Hrun.
+  destruct (scalar_exact_board_observed_clint_word_plus_two_load_fault_round initial_ram disk sectors target
+    i sys h s waiting final final_mem trace Hinvariant Hinput Hrun)
+    as (fetch_txns & sys' & h' & Hmmio & Hsource & Hobserved & Hmemory & Hclock & Hnext).
+  set (addr := scalar_clint_word_plus_two_addr target).
+  set (txn := scalar_clint_word_plus_two_fault_txn target).
+  exists sys, sys', h', (mkHartMacroObservation (HTrap false (exception_code ExcLoadAccessFault) addr)
+    (fetch_txns ++ [txn])), txn.
+  split; [exact Hmemory|]. constructor.
+  - exact Hsource.
+  - apply ScalarExactBoardClintWordPlusTwoLoadFault.
+  - exact Hmmio.
+  - reflexivity.
+  - exact Hobserved.
+  - exact Hclock.
+  - exact Hnext.
+Qed.
+
+Theorem scalar_exact_board_observed_clint_misaligned_word_load_fault_outcome_matcher :
+  scalar_exact_board_timer_outcome_matcher
+    (scalar_exact_board_observed_clint_misaligned_word_load_fault_input initial_ram disk sectors).
+Proof.
+  exact (scalar_exact_board_observed_clint_word_plus_two_load_fault_outcome_matcher ScalarClintWordMsip0).
+Qed.
+
+Theorem scalar_exact_board_observed_clint_word_plus_two_store_fault_outcome_matcher :
+  scalar_exact_board_timer_outcome_matcher
+    (scalar_exact_board_observed_clint_word_plus_two_store_fault_input initial_ram disk sectors).
+Proof.
+  intros i sys h s waiting final final_mem trace Hinvariant Hinput Hrun.
+  destruct (scalar_exact_board_observed_clint_word_plus_two_store_fault_round initial_ram disk sectors
+    i sys h s waiting final final_mem trace Hinvariant Hinput Hrun)
+    as (target & rs2 & fetch_txns & sys' & h' & Hmmio & Hsource & Hobserved & Hmemory & Hclock & Hnext).
+  set (addr := scalar_clint_word_plus_two_addr target).
+  set (txn := scalar_clint_word_plus_two_store_fault_txn target (read_xreg h rs2)).
+  set (device_txn := scalar_clint_word_plus_two_store_mmio_fault_txn target (read_xreg h rs2)).
+  exists sys, sys', h', (mkHartMacroObservation (HTrap false (exception_code ExcStoreAccessFault) addr)
+    (fetch_txns ++ [txn])), device_txn.
+  split; [exact Hmemory|]. constructor.
+  - exact Hsource.
+  - apply ScalarExactBoardClintWordPlusTwoStoreFault.
+  - exact Hmmio.
+  - reflexivity.
+  - exact Hobserved.
+  - exact Hclock.
+  - exact Hnext.
+Qed.
+
 Definition scalar_exact_board_observed_clint_outcome_input i s mem : Prop :=
   scalar_exact_board_observed_extended_timer_outcome_input i s mem \/
   scalar_exact_board_observed_msip0_store_input initial_ram disk sectors i s mem \/
   scalar_exact_board_observed_clint_timer_word_store_input initial_ram disk sectors i s mem \/
-  scalar_exact_board_observed_msip0_word_store_input initial_ram disk sectors i s mem.
+  scalar_exact_board_observed_msip0_word_store_input initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_clint_narrow_load_fault_input initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_clint_narrow_store_fault_input initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_clint_word_plus_two_store_fault_input initial_ram disk sectors i s mem \/
+  exists target, scalar_exact_board_observed_clint_word_plus_two_load_fault_input
+    initial_ram disk sectors target i s mem.
 
 Theorem scalar_exact_board_observed_clint_outcome_matcher :
   scalar_exact_board_timer_outcome_matcher scalar_exact_board_observed_clint_outcome_input.
 Proof.
-  intros i sys h s waiting final final_mem trace Hboundary [Hprevious | [Hsoftware | [Hword | Hsoftwareword]]] Hrun.
+  intros i sys h s waiting final final_mem trace Hboundary [Hprevious | [Hsoftware | [Hword | [Hsoftwareword | [Hnarrow | [Hnarrow_store | [Hmisaligned_store | [target Hmisaligned_word]]]]]]]] Hrun.
   - exact (scalar_exact_board_observed_extended_timer_outcome_matcher
       i sys h s waiting final final_mem trace Hboundary Hprevious Hrun).
   - exact (scalar_exact_board_observed_msip0_store_outcome_matcher
@@ -325,6 +471,14 @@ Proof.
       i sys h s waiting final final_mem trace Hboundary Hword Hrun).
   - exact (scalar_exact_board_observed_msip0_word_store_outcome_matcher
       i sys h s waiting final final_mem trace Hboundary Hsoftwareword Hrun).
+  - exact (scalar_exact_board_observed_clint_narrow_load_fault_outcome_matcher
+      i sys h s waiting final final_mem trace Hboundary Hnarrow Hrun).
+  - exact (scalar_exact_board_observed_clint_narrow_store_fault_outcome_matcher
+      i sys h s waiting final final_mem trace Hboundary Hnarrow_store Hrun).
+  - exact (scalar_exact_board_observed_clint_word_plus_two_store_fault_outcome_matcher
+      i sys h s waiting final final_mem trace Hboundary Hmisaligned_store Hrun).
+  - exact (scalar_exact_board_observed_clint_word_plus_two_load_fault_outcome_matcher target
+      i sys h s waiting final final_mem trace Hboundary Hmisaligned_word Hrun).
 Qed.
 
 End ExactTimerOutcomes.
