@@ -9,7 +9,8 @@ From RocqVM.Machine Require Import Virt.
 From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailPhysicalBus SailScalarPhysicalBus
   HartStateEquiv PmpEquiv Sv39EquivPmpScan ScalarAccessBoardExactPma PCBridge ClockBridge
   ScalarAccessBoardExactPmaClintWordPlusTwoLoadFault ScalarAccessBoardExactPmaClintWordPlusTwoStoreSource
-  ScalarAccessBoardExactPmaClintWordPlusTwoStoreFault ScalarAccessBoardExactPmaBareLoadDenial
+  ScalarAccessBoardExactPmaClintWordMisalignedLoadData ScalarAccessBoardExactPmaClintWordMisalignedStoreData
+  ScalarAccessBoardExactPmaBareLoadDenial
   ScalarAccessExecuteStore ScalarAccessPaging ScalarAccessBareTranslation ScalarAccessVirtualWrite
   ScalarAccessSourceGeometry ScalarAccessGeometry ScalarAccessOrdinaryTrapHandler ScalarAccessTrapHandler.
 From RocqVMProofs.SailEquiv Require SailPostlude.
@@ -21,8 +22,8 @@ Local Definition board := sail_rva20s64_board_config 0x80000000.
 Local Definition cfg := board_to_platform_cfg board 0.
 Local Definition handle := sail_scalar_physical_effects board.
 
-Theorem scalar_exact_board_clint_word_plus_two_virtual_store_fault target (source : word64) cs priv tlb sys s :
-  let pa := scalar_clint_word_plus_two_addr target in
+Theorem scalar_exact_board_clint_word_misaligned_virtual_store_fault target offset (source : word64) cs priv tlb sys s :
+  let pa := scalar_clint_word_misaligned_addr target offset in
   let mem := mkSailPhysicalMemory (sys_rom sys) (sys_ram sys) in
   let eff := effective_priv cs priv AccStore in
   let width := width_bytes_Z W4 in
@@ -36,21 +37,20 @@ Theorem scalar_exact_board_clint_word_plus_two_virtual_store_fault target (sourc
     scalar_exact_board_pma_regions 0x80000000 ->
   R_pmp cs s ->
   sv39_pmp_addresses_legal (csr_pmp cs) ->
-  pmp_check (csr_pmp cs) eff pa W2 AccStore = true ->
-  pmp_check (csr_pmp cs) eff (bv_add_Z pa 2) W2 AccStore = true ->
+  scalar_clint_word_misaligned_store_pmp_allowed cs eff pa offset ->
   exists trace,
     sail_run handle
       (Sail.vmem_write_addr (ST.Virtaddr pa) width (scalar_store_payload W4 source) (ST.Store ST.Data) ai false false false)
       (s, mem) (Values.Err (ST.Trap (ST.register_lookup sail_priv_reg s, context, sail_pc s)))
       (s, mem) trace /\
     store_scalar_using translate_addr_direct cfg cs priv [] tlb pa W4 (word_to_le_bytes W4 source)
-      [scalar_clint_word_plus_two_store_fault_txn target source] (StoreFault ExcStoreAccessFault pa [] tlb) /\
+      [scalar_clint_word_misaligned_store_fault_txn target offset source] (StoreFault ExcStoreAccessFault pa [] tlb) /\
     bus_txns_step (bus_route_step board (MasterHart 0))
-      [scalar_clint_word_plus_two_store_fault_txn target source] sys sys.
+      [scalar_clint_word_misaligned_store_fault_txn target offset source] sys sys.
 Proof.
-  intros pa mem eff width ai context Hhart Hprofile Hbare Hregions Hpmp Hlegal Hallow_lo Hallow_hi.
-  destruct (scalar_exact_board_clint_word_plus_two_checked_store_fault target source cs priv tlb sys s
-    Hhart Hbare Hregions Hpmp Hlegal Hallow_lo Hallow_hi) as (tea & twrite & Hea & Hwrite & Hsource & Hbus).
+  intros pa mem eff width ai context Hhart Hprofile Hbare Hregions Hpmp Hlegal Hallowed.
+  destruct (scalar_exact_board_clint_word_misaligned_checked_store_fault target offset source cs priv tlb sys s
+    Hhart Hbare Hregions Hpmp Hlegal Hallowed) as (tea & twrite & Hea & Hwrite & Hsource & Hbus).
   destruct (sail_scalar_translate_bare board cs eff pa (ST.Store ST.Data) s mem
     Hprofile Hbare eq_refl) as (ttrans & Htrans).
   destruct (sail_scalar_is_vmem_active_board board mem cs eff s Hprofile) as (tpage & Hpage).
@@ -100,3 +100,34 @@ Proof.
   exists trace. exact (conj Hvirtual (conj Hsource Hbus)).
 Qed.
 
+Theorem scalar_exact_board_clint_word_plus_two_virtual_store_fault target (source : word64) cs priv tlb sys s :
+  let pa := scalar_clint_word_plus_two_addr target in
+  let mem := mkSailPhysicalMemory (sys_rom sys) (sys_ram sys) in
+  let eff := effective_priv cs priv AccStore in
+  let width := width_bytes_Z W4 in
+  let ai := {| ST.AccessInfo_eff_privilege := pmp_sail_priv eff;
+    ST.AccessInfo_pmlen := 0; ST.AccessInfo_as_guest := false |} in
+  let context := scalar_address_exception_context (ST.E_SAMO_Access_Fault tt) pa in
+  ST.register_lookup (ST.R_bitvector_64 ST.mhartid) s = Z_to_bv 64 0 ->
+  scalar_paging_registers cs eff s ->
+  translation_active cs eff = false ->
+  ST.register_lookup (ST.R_list_PMA_Region ST.pma_regions) s =
+    scalar_exact_board_pma_regions 0x80000000 ->
+  R_pmp cs s ->
+  sv39_pmp_addresses_legal (csr_pmp cs) ->
+  pmp_check (csr_pmp cs) eff pa W2 AccStore = true ->
+  pmp_check (csr_pmp cs) eff (bv_add_Z pa 2) W2 AccStore = true ->
+  exists trace,
+    sail_run handle
+      (Sail.vmem_write_addr (ST.Virtaddr pa) width (scalar_store_payload W4 source) (ST.Store ST.Data) ai false false false)
+      (s, mem) (Values.Err (ST.Trap (ST.register_lookup sail_priv_reg s, context, sail_pc s)))
+      (s, mem) trace /\
+    store_scalar_using translate_addr_direct cfg cs priv [] tlb pa W4 (word_to_le_bytes W4 source)
+      [scalar_clint_word_plus_two_store_fault_txn target source] (StoreFault ExcStoreAccessFault pa [] tlb) /\
+    bus_txns_step (bus_route_step board (MasterHart 0))
+      [scalar_clint_word_plus_two_store_fault_txn target source] sys sys.
+Proof.
+  intros pa mem eff width ai context Hhart Hprofile Hbare Hregions Hpmp Hlegal Hlow Hhigh.
+  exact (scalar_exact_board_clint_word_misaligned_virtual_store_fault target ScalarClintWordPlusTwo
+    source cs priv tlb sys s Hhart Hprofile Hbare Hregions Hpmp Hlegal (conj Hlow Hhigh)).
+Qed.

@@ -35,7 +35,8 @@ From RocqVMProofs.SailEquiv Require Import ScalarAccessActiveLoad
   ScalarAccessGeometry MacroSchedule SailRunDeterminism BoardMmioTrace
   ScalarAccessBoardClintMacroSchedule ScalarAccessBoardClintWordLoadRoute
   ScalarAccessBoardExactPmaClintMisalignedWordLoadFault
-  ScalarAccessBoardExactPmaClintWordPlusTwoLoadFault ScalarAccessFetchDataFrame
+  ScalarAccessBoardExactPmaClintWordPlusTwoLoadFault ScalarAccessBoardExactPmaClintWordMisalignedLoadData
+  ScalarAccessFetchDataFrame
   ScalarAccessBoardExactPmaLoadBoardFinishLength
   ScalarAccessBoardExactPmaObservedTrapFetchMatch ScalarAccessBoardExactPmaMixedRawDataTrapReplay
   ScalarAccessBoardMachinePmmFramedChain ScalarAccessSampledActiveInversion
@@ -50,8 +51,8 @@ Local Definition cfg := board_to_platform_cfg board 0.
 Local Definition handle := sail_scalar_physical_effects board.
 Local Definition bus := bus_route_step board (MasterHart 0).
 
-Theorem scalar_exact_board_clint_word_plus_two_load_fault_from_matched_fetch `{FloatOps}
-    initial_ram disk sectors target sys h s step_no (signed : bool) (imm : bv 12) (rs rd : reg_id)
+Theorem scalar_exact_board_clint_word_misaligned_load_fault_from_matched_fetch `{FloatOps}
+    initial_ram disk sectors target offset sys h s step_no (signed : bool) (imm : bv 12) (rs rd : reg_id)
     tlb ic fetch_bus fetched t_fetch waiting final final_mem trace cause trap_address :
   let irqs := derive_irqs board sys 0 in
   let mtime := clint_mtime (sys_clint sys) in
@@ -61,8 +62,8 @@ Theorem scalar_exact_board_clint_word_plus_two_load_fault_from_matched_fetch `{F
   let cs := hart_csr h in
   let priv := hart_priv h in
   let eff := effective_priv cs priv AccLoad in
-  let addr := scalar_clint_word_plus_two_addr target in
-  let txn := scalar_clint_word_plus_two_fault_txn target in
+  let addr := scalar_clint_word_misaligned_addr target offset in
+  let txn := scalar_clint_word_misaligned_load_txn target offset in
   let va := bv_add (read_xreg h rs) (sext64 imm) in
   let raw := encode_load W4 signed imm rs rd in
   let code := exception_code ExcLoadAccessFault in
@@ -75,7 +76,7 @@ Theorem scalar_exact_board_clint_word_plus_two_load_fault_from_matched_fetch `{F
     rom ram fetch_bus (FetchOk 4 raw (decode32 raw) tlb ic) (ST.F_Base raw) tlb fetched t_fetch ->
   va = addr ->
   eff = PrivM ->
-  pmp_check (csr_pmp cs) eff addr W2 AccLoad = true ->
+  pmp_check (csr_pmp cs) eff addr (scalar_clint_word_misaligned_chunk_width offset) AccLoad = true ->
   sail_macro_step handle step_no false (fun _ => true) s mem waiting final final_mem trace ->
   sail_macro_observes_hart_outcome handle step_no false s mem waiting trace (HTrap false cause trap_address) ->
   board_mmio_trace board (fetch_bus ++ [txn]) = [txn] /\
@@ -131,11 +132,10 @@ Proof.
   { unfold sail_r_misa in *. rewrite Hframe by (reflexivity || discriminate). exact HS. }
   pose proof (scalar_paging_registers_from_hart h_read body eff Hbody Hpaging Hsatp) as Hregs.
   assert (Hbare : translation_active cs eff = false) by (rewrite Hmachine; reflexivity).
-  destruct (scalar_exact_board_clint_word_plus_two_first_fault target cs priv tlb sys body
+  destruct (scalar_exact_board_clint_word_misaligned_load_first_fault target offset cs priv tlb sys body
     Hhartid Hbare Htable (R_hart_pmp _ _ Hbody) Hlegal Hallow) as (tread & Hread & Hdata & Hdata_bus).
   assert (Haligned : is_aligned addr W4 = false).
-  { unfold addr, scalar_clint_word_plus_two_addr. destruct target as [|compare high];
-      try (destruct compare, high); reflexivity. }
+  { exact (scalar_clint_word_misaligned_addr_unaligned target offset). }
   assert (Hranges : scalar_read_ranges translate_addr_direct cfg cs priv [] tlb [(addr, 4%nat)]
     [txn] (LoadFault ExcLoadAccessFault addr tlb)).
   { change (scalar_read_ranges translate_addr_direct cfg cs priv [] tlb
@@ -190,8 +190,7 @@ Proof.
     transitivity (board_mmio_trace board fetch_bus ++ board_mmio_trace board [txn]).
     - exact (board_mmio_trace_app board fetch_bus [txn]).
     - rewrite Hfetch_device.
-      unfold txn. destruct target as [|compare high];
-        try (destruct compare, high); reflexivity. }
+      exact (scalar_clint_word_misaligned_load_txn_projects target offset). }
   pose proof (scalar_exact_boundary_sbuf_empty _ _ _ _ Hboundary) as Hempty.
   assert (Hload_full : load_scalar_using translate_addr_direct cfg cs priv (hart_sbuf h) tlb va W4
     [txn] (LoadFault ExcLoadAccessFault addr tlb)).
@@ -258,6 +257,47 @@ Proof.
     change (icache_byte_matches_ram ram (hart_icache htrap)).
     unfold htrap, apply_trap, take_trap. cbn beta zeta.
     destruct (negb _ && _)%bool; exact Hcoherent_fetch.
+Qed.
+
+Theorem scalar_exact_board_clint_word_plus_two_load_fault_from_matched_fetch `{FloatOps}
+    initial_ram disk sectors target sys h s step_no (signed : bool) (imm : bv 12) (rs rd : reg_id)
+    tlb ic fetch_bus fetched t_fetch waiting final final_mem trace cause trap_address :
+  let irqs := derive_irqs board sys 0 in
+  let mtime := clint_mtime (sys_clint sys) in
+  let rom := sys_rom sys in
+  let ram := sys_ram sys in
+  let mem := mkSailPhysicalMemory rom ram in
+  let cs := hart_csr h in
+  let priv := hart_priv h in
+  let eff := effective_priv cs priv AccLoad in
+  let addr := scalar_clint_word_plus_two_addr target in
+  let txn := scalar_clint_word_plus_two_fault_txn target in
+  let va := bv_add (read_xreg h rs) (sext64 imm) in
+  let raw := encode_load W4 signed imm rs rd in
+  let code := exception_code ExcLoadAccessFault in
+  let h_read := set_icache (set_tlb h tlb) ic in
+  let htrap := apply_trap h_read false code addr in
+  let sys_final := scalar_source_board_tick (scalar_source_board htrap sys ram) in
+  scalar_exact_board_machine_pmm_boundary initial_ram disk sectors sys h s ->
+  hart_wait h = false ->
+  scalar_exact_board_fetch_match h (sample_retirement_state (sail_mip_before_callback s))
+    rom ram fetch_bus (FetchOk 4 raw (decode32 raw) tlb ic) (ST.F_Base raw) tlb fetched t_fetch ->
+  va = addr ->
+  eff = PrivM ->
+  pmp_check (csr_pmp cs) eff addr W2 AccLoad = true ->
+  sail_macro_step handle step_no false (fun _ => true) s mem waiting final final_mem trace ->
+  sail_macro_observes_hart_outcome handle step_no false s mem waiting trace (HTrap false cause trap_address) ->
+  board_mmio_trace board (fetch_bus ++ [txn]) = [txn] /\
+  hart_labeled_macro_step translate_addr_direct cfg irqs mtime bus h sys
+    (mkHartMacroObservation (HTrap false code addr) (fetch_bus ++ [txn])) htrap sys /\
+  sail_macro_observes_hart_outcome handle step_no false s mem waiting trace (HTrap false code addr) /\
+  final_mem = mkSailPhysicalMemory (sys_rom sys_final) (sys_ram sys_final) /\
+  scalar_board_clocked_macro_execution board step_no sys h s sys_final htrap final /\
+  scalar_exact_board_machine_pmm_boundary initial_ram disk sectors sys_final htrap final.
+Proof.
+  exact (scalar_exact_board_clint_word_misaligned_load_fault_from_matched_fetch
+    initial_ram disk sectors target ScalarClintWordPlusTwo sys h s step_no signed imm rs rd
+    tlb ic fetch_bus fetched t_fetch waiting final final_mem trace cause trap_address).
 Qed.
 
 Theorem scalar_exact_board_clint_misaligned_word_load_fault_from_matched_fetch `{FloatOps}

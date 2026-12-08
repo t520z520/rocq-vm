@@ -119,3 +119,40 @@ Proof.
   - destruct Hpmp; constructor; assumption.
   - destruct Hboundary; constructor; assumption.
 Qed.
+
+Lemma scalar_menvcfg_latch_count addr mtime before after :
+  csr_mcountinhibit (csr_latch_stip_on_stce_disable addr mtime before after) =
+  csr_mcountinhibit after.
+Proof.
+  unfold csr_latch_stip_on_stce_disable.
+  destruct (_ && _)%bool; reflexivity.
+Qed.
+
+Lemma scalar_menvcfg_latch_value addr mtime before after :
+  csr_menvcfg (csr_latch_stip_on_stce_disable addr mtime before after) =
+  csr_menvcfg after.
+Proof.
+  unfold csr_latch_stip_on_stce_disable.
+  destruct (_ && _)%bool; reflexivity.
+Qed.
+
+Lemma scalar_menvcfg_write_sampled_stip_frame_after_clock cs cs' irqs mtime sampled final value :
+  csr_write cs PrivM scalar_menvcfg_addr value = Some cs' ->
+  source_sail_mip_boundary cs irqs mtime sampled ->
+  six_irq_mask (sail_mip_raw sampled) ->
+  sail_mip_raw final = sail_mip_raw sampled ->
+  scalar_mip_software_frame
+    (bump_counters true
+      (csr_latch_stip_on_stce_disable scalar_menvcfg_addr mtime cs cs')) final.
+Proof.
+  intros Hwrite Hsample Hmask Hraw.
+  pose proof (scalar_menvcfg_write_sampled_stip_frame
+    _ _ _ _ _ _ Hwrite Hsample Hmask) as Hframe.
+  destruct Hframe as [Hssip Hseip Hstip Hmeip Hsix].
+  assert (Hregister :
+    sail_mip_raw (ST.register_set scalar_menvcfg_reg
+      (bv_and value menvcfg_writable_mask) sampled) = sail_mip_raw sampled).
+  { unfold sail_mip_raw, r_mip. now rewrite register_lookup_set_other by reflexivity. }
+  rewrite Hregister in Hssip, Hseip, Hstip, Hmeip, Hsix.
+  constructor; rewrite Hraw; assumption.
+Qed.

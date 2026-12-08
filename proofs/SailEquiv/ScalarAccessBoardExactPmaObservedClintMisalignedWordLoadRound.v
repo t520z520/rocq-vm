@@ -12,7 +12,7 @@ From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailMacro SailMacr
   ScalarAccessBoardClockSchedule ScalarAccessBoardExactPmaMixedRawDataTrapReplay
   ScalarAccessActiveFetchInstructionBits ScalarAccessBoardClintWordLoadRoute
   ScalarAccessBoardExactPmaClintMisalignedWordLoadFault ScalarAccessBoardExactPmaClintMisalignedWordLoadFaultRound
-  ScalarAccessBoardExactPmaClintWordPlusTwoLoadFault.
+  ScalarAccessBoardExactPmaClintWordPlusTwoLoadFault ScalarAccessBoardExactPmaClintWordMisalignedLoadData.
 
 From RocqVMProofs.SailEquiv Require SailPostlude.
 
@@ -24,7 +24,7 @@ Local Definition cfg := board_to_platform_cfg board 0.
 Local Definition handle := sail_scalar_physical_effects board.
 Local Definition board_memory sys := mkSailPhysicalMemory (sys_rom sys) (sys_ram sys).
 
-Definition scalar_exact_board_observed_clint_word_plus_two_load_fault_input `{FloatOps} initial_ram disk sectors target i s mem : Prop :=
+Definition scalar_exact_board_observed_clint_word_misaligned_load_fault_input `{FloatOps} initial_ram disk sectors target offset i s mem : Prop :=
   input_exit_wait i = false /\ input_tick i = (fun _ => true) /\
   forall sys h waiting final final_mem trace,
     mem = board_memory sys ->
@@ -33,7 +33,7 @@ Definition scalar_exact_board_observed_clint_word_plus_two_load_fault_input `{Fl
       s mem waiting final final_mem trace ->
     exists info fault_priv context fault_pc signed rd rs delta,
       let raw := ST.instr_info_instbits info in
-      let addr := scalar_clint_word_plus_two_addr target in
+      let addr := scalar_clint_word_misaligned_addr target offset in
       let cs := hart_csr h in
       let eff := effective_priv cs (hart_priv h) AccLoad in
       sail_macro_observation handle (input_step_no i) (input_exit_wait i) (ST.HART_ACTIVE tt)
@@ -44,17 +44,17 @@ Definition scalar_exact_board_observed_clint_word_plus_two_load_fault_input `{Fl
       decode32 raw = Some (I_Load W4 signed rd rs delta) /\
       bv_add (read_xreg h rs) delta = addr /\
       eff = PrivM /\
-      pmp_check (csr_pmp cs) eff addr W2 AccLoad = true.
+      pmp_check (csr_pmp cs) eff addr (scalar_clint_word_misaligned_chunk_width offset) AccLoad = true.
 
-Theorem scalar_exact_board_observed_clint_word_plus_two_load_fault_round `{FloatOps}
-    initial_ram disk sectors target i sys h s waiting final final_mem trace :
+Theorem scalar_exact_board_observed_clint_word_misaligned_load_fault_round `{FloatOps}
+    initial_ram disk sectors target offset i sys h s waiting final final_mem trace :
   scalar_exact_board_machine_pmm_boundary initial_ram disk sectors sys h s ->
-  scalar_exact_board_observed_clint_word_plus_two_load_fault_input initial_ram disk sectors target i s (board_memory sys) ->
+  scalar_exact_board_observed_clint_word_misaligned_load_fault_input initial_ram disk sectors target offset i s (board_memory sys) ->
   sail_macro_step handle (input_step_no i) (input_exit_wait i) (input_tick i)
     s (board_memory sys) waiting final final_mem trace ->
   exists fetch_txns sys' h',
-    let addr := scalar_clint_word_plus_two_addr target in
-    let txn := scalar_clint_word_plus_two_fault_txn target in
+    let addr := scalar_clint_word_misaligned_addr target offset in
+    let txn := scalar_clint_word_misaligned_load_txn target offset in
     let obs := mkHartMacroObservation (HTrap false (exception_code ExcLoadAccessFault) addr)
       (fetch_txns ++ [txn]) in
     board_mmio_trace board (macro_bus_trace obs) = [txn] /\
@@ -87,13 +87,42 @@ Proof.
     as (Hwait & fetch_txns & tlb & ic & fetched & t_fetch & Hmatching & _).
   destruct (scalar_load_raw_decode raw W4 signed rd rs delta Hop Hdecode) as (imm & Hraw & -> & _).
   rewrite Hraw in Hmatching.
-  destruct (scalar_exact_board_clint_word_plus_two_load_fault_from_matched_fetch initial_ram disk sectors target
+  destruct (scalar_exact_board_clint_word_misaligned_load_fault_from_matched_fetch initial_ram disk sectors target offset
     sys h s (input_step_no i) signed imm rs rd tlb ic fetch_txns fetched t_fetch
     waiting final final_mem trace cause address Hboundary Hwait Hmatching Haddr Hmachine Hallow
     Hrun Hobserve) as (Hmmio & Hsource & Hobserved & Hmemory & Hclock & Hnext).
   exists fetch_txns. do 2 eexists.
   split; [exact Hmmio|]. split; [exact Hsource|].
   split; [now rewrite Hexit|]. exact (conj Hmemory (conj Hclock Hnext)).
+Qed.
+
+Definition scalar_exact_board_observed_clint_word_plus_two_load_fault_input `{FloatOps}
+    initial_ram disk sectors target :=
+  scalar_exact_board_observed_clint_word_misaligned_load_fault_input
+    initial_ram disk sectors target ScalarClintWordPlusTwo.
+
+Theorem scalar_exact_board_observed_clint_word_plus_two_load_fault_round `{FloatOps}
+    initial_ram disk sectors target i sys h s waiting final final_mem trace :
+  scalar_exact_board_machine_pmm_boundary initial_ram disk sectors sys h s ->
+  scalar_exact_board_observed_clint_word_plus_two_load_fault_input initial_ram disk sectors target i s (board_memory sys) ->
+  sail_macro_step handle (input_step_no i) (input_exit_wait i) (input_tick i)
+    s (board_memory sys) waiting final final_mem trace ->
+  exists fetch_txns sys' h',
+    let addr := scalar_clint_word_plus_two_addr target in
+    let txn := scalar_clint_word_plus_two_fault_txn target in
+    let obs := mkHartMacroObservation (HTrap false (exception_code ExcLoadAccessFault) addr)
+      (fetch_txns ++ [txn]) in
+    board_mmio_trace board (macro_bus_trace obs) = [txn] /\
+    hart_labeled_macro_step translate_addr_direct cfg (derive_irqs board sys 0)
+      (clint_mtime (sys_clint sys)) (bus_route_step board (MasterHart 0)) h sys obs h' sys /\
+    sail_macro_observes_hart_outcome handle (input_step_no i) (input_exit_wait i) s (board_memory sys)
+      waiting trace (macro_boundary_outcome obs) /\
+    final_mem = board_memory sys' /\
+    scalar_board_clocked_macro_execution board (input_step_no i) sys h s sys' h' final /\
+    scalar_exact_board_machine_pmm_boundary initial_ram disk sectors sys' h' final.
+Proof.
+  exact (scalar_exact_board_observed_clint_word_misaligned_load_fault_round
+    initial_ram disk sectors target ScalarClintWordPlusTwo i sys h s waiting final final_mem trace).
 Qed.
 
 Definition scalar_exact_board_observed_clint_misaligned_word_load_fault_input `{FloatOps} initial_ram disk sectors :=

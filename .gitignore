@@ -12,11 +12,14 @@ result
 result-*
 
 # Rocq / Coq build artifacts (keep _CoqProject tracked)
+/.CoqProject.*
 /Makefile
 /Makefile.conf
 /Makefile.proofs
 /Makefile.proofs.conf
 /.Makefile.proofs.d
+/Makefile.q*
+/.Makefile.q*.d
 *.vo
 *.vok
 *.vos

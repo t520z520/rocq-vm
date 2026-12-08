@@ -2,7 +2,7 @@
 From Stdlib Require Import List ZArith Lia Relations.Relation_Operators.
 From stdpp Require Import gmap decidable bitvector.definitions.
 From RocqVM.Base Require Import Types BitOps.
-From RocqVM.Bus Require Import CLINT RAM.
+From RocqVM.Bus Require Import CLINT RAM Interface.
 From RocqVM.ISA Require Import Ast CSR Decode Hart Sv39 FloatOps.
 From RocqVM.Machine Require Import Virt.
 From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailMacro SailMacroOutcome SailRunDeterminism
@@ -42,7 +42,7 @@ Proof.
     intro Hkind. injection Hkind as <-. now apply bool_decide_eq_true in HS.
 Qed.
 
-Theorem scalar_exact_board_reachable_observed_xret_round `{FloatOps}
+Theorem scalar_exact_board_reachable_observed_xret_round_with_fetch `{FloatOps}
     initial_ram disk sectors sys h s step_no waiting final final_mem trace info sret :
   let initial := ST.register_lookup SailPostlude.sail_hart_state_reg s in
   let raw := ST.instr_info_instbits info in
@@ -61,6 +61,8 @@ Theorem scalar_exact_board_reachable_observed_xret_round `{FloatOps}
     let returned := scalar_return_hart h_read sret in
     let h' := set_csr returned (bump_counters true (hart_csr returned)) in
     let sys' := scalar_source_board_tick (scalar_source_board h' sys (sys_ram sys)) in
+    ((exists result, fetch_instr_direct cfg h fetch_txns result) /\
+      bus_txns_step bus fetch_txns (sys_ram sys) (sys_ram sys)) /\
     hart_labeled_macro_step translate_addr_direct cfg (derive_irqs board sys 0)
       (clint_mtime (sys_clint sys)) bus h (sys_ram sys)
       (mkHartMacroObservation HRetired fetch_txns) h' (sys_ram sys) /\
@@ -127,6 +129,8 @@ Proof.
   { unfold h', returned, h_read, scalar_return_hart. destruct sret; reflexivity. }
   split; [exact Hwaiting|].
   exists fetch_txns, tlb, ic.
+  split.
+  { split; [eexists; exact Hsource_fetch|exact Hbus]. }
   split; [exact Hsource|]. split; [exact Hpc|]. split; [exact Hreservation|].
   split.
   { rewrite <- Hreservation. exact (scalar_exact_boundary_reservation _ _ _ _ Hnext). }
@@ -140,6 +144,47 @@ Proof.
   - split; [|exact Hnext].
     change (icache_byte_matches_ram (sys_ram sys) (hart_icache h')).
     now rewrite Hic.
+Qed.
+
+Theorem scalar_exact_board_reachable_observed_xret_round `{FloatOps}
+    initial_ram disk sectors sys h s step_no waiting final final_mem trace info sret :
+  let initial := ST.register_lookup SailPostlude.sail_hart_state_reg s in
+  let raw := ST.instr_info_instbits info in
+  scalar_exact_board_machine_pmm_boundary initial_ram disk sectors sys h s ->
+  sail_macro_step handle step_no false (fun _ => true) s (board_memory sys)
+    waiting final final_mem trace ->
+  sail_macro_observes_hart_outcome handle step_no false s (board_memory sys) waiting trace HRetired ->
+  sail_macro_observation handle step_no false initial s (board_memory sys) waiting trace
+    (observe_sail_macro_outcome initial false waiting (ST.Step_Execute (ST.Retire_Success tt, info))) ->
+  ST.instr_info_compressed info = false ->
+  scalar_observed_xret_kind raw = Some sret ->
+  scalar_exact_board_xret_permitted s sret ->
+  waiting = false /\
+  exists fetch_txns tlb ic,
+    let h_read := set_icache (set_tlb h tlb) ic in
+    let returned := scalar_return_hart h_read sret in
+    let h' := set_csr returned (bump_counters true (hart_csr returned)) in
+    let sys' := scalar_source_board_tick (scalar_source_board h' sys (sys_ram sys)) in
+    hart_labeled_macro_step translate_addr_direct cfg (derive_irqs board sys 0)
+      (clint_mtime (sys_clint sys)) bus h (sys_ram sys)
+      (mkHartMacroObservation HRetired fetch_txns) h' (sys_ram sys) /\
+    sail_pc final = hart_pc returned /\
+    hart_reservation h' = hart_reservation h /\
+    R_sail_reservation (hart_reservation h) final /\
+    hart_tlb h' = tlb /\ R_scalar_direct_translation_cache tlb final /\
+    hart_icache h' = ic /\
+    scalar_board_clocked_macro_execution board step_no sys h s sys' h' final /\
+    scalar_exact_board_machine_pmm_boundary initial_ram disk sectors sys' h' final /\
+    final_mem = board_memory sys' /\ scalar_board_controls_preserved s final.
+Proof.
+  intros initial raw
+    Hboundary Hactual Hretired Htyped Hcompressed Hkind Hperm.
+  destruct (scalar_exact_board_reachable_observed_xret_round_with_fetch
+    initial_ram disk sectors sys h s step_no waiting final final_mem trace info sret
+    Hboundary Hactual Hretired Htyped Hcompressed Hkind Hperm)
+    as (Hwaiting & fetch_txns & tlb & ic & _ & Hround).
+  split; [exact Hwaiting|].
+  exists fetch_txns, tlb, ic. exact Hround.
 Qed.
 
 Definition scalar_exact_board_observed_xret_input i s (mem : SailPhysicalMemory) : Prop :=

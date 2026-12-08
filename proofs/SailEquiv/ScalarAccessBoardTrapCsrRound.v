@@ -21,13 +21,14 @@ From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailMacro HartStat
   ScalarAccessFetchDataFrame ScalarAccessCounterGates ScalarAccessBoardBareFetch PrivEquiv_MretSretMacro
   ScalarPagingProfilePreservation SatpModePreservation Sv39EquivPmpScan
   MisaPreservation ScalarAccessPaging Bitfield CsrComposition CsrEquiv_PlainRw
-  CsrEquiv_TrapCsrs CsrEquiv_SepcScause CsrEquiv_SupervisorRw CsrEquiv_SupervisorVecSatp MachineRegisterEquiv.
+  CsrEquiv_TrapCsrs CsrEquiv_Mstatus CsrEquiv_SepcScause CsrEquiv_SupervisorRw CsrEquiv_SupervisorVecSatp MachineRegisterEquiv.
 From RocqVMProofs.SailEquiv Require SailPostlude.
 From RocqVMProofs.SailEquiv Require LrScEquiv WfiBoundary CsrExecCore.
 
 From RocqVMProofs.SailEquiv Require Import ScalarAccessSenvcfgWriteBody ScalarAccessSenvcfgWriteMask
   ScalarAccessMachineCounterenRead ScalarAccessCounterenWriteExact ScalarAccessCounterenWriteBody
-  AmoEquiv_Op.
+  AmoEquiv_Op ScalarAccessMachineMcountinhibitRead ScalarAccessMachineMcountinhibitWriteBody
+  ScalarAccessMcountinhibitRetiredState ScalarAccessCounterWriteRetiredState CounterCsrWrite ScalarAccessMenvcfgWriteMask ScalarAccessMachineMenvcfgWriteBody ScalarAccessMenvcfgWriteBoundary.
 
 Import ListNotations.
 Open Scope Z_scope.
@@ -151,13 +152,21 @@ Inductive scalar_round_csr :=
   | RoundTrapCsr (target : scalar_trap_csr)
   | RoundSEnvcfg
   | RoundStimecmp
-  | RoundCounteren (supervisor : bool).
+  | RoundCounteren (supervisor : bool)
+  | RoundMEnvcfg
+  | RoundStatus (supervisor : bool)
+  | RoundMcountinhibit
+  | RoundCounter (instret : bool).
 
 Definition scalar_round_csr_supervisor target :=
   match target with
   | RoundTrapCsr csr => scalar_trap_csr_supervisor csr
   | RoundSEnvcfg | RoundStimecmp => true
   | RoundCounteren supervisor => supervisor
+  | RoundMEnvcfg => false
+  | RoundStatus supervisor => supervisor
+  | RoundMcountinhibit => false
+  | RoundCounter _ => false
   end.
 
 Definition scalar_round_csr_addr target :=
@@ -166,6 +175,10 @@ Definition scalar_round_csr_addr target :=
   | RoundSEnvcfg => sup_senvcfg_addr
   | RoundStimecmp => sup_stimecmp_addr
   | RoundCounteren supervisor => machine_counteren_read_addr supervisor
+  | RoundMEnvcfg => scalar_menvcfg_addr
+  | RoundStatus supervisor => if supervisor then sstatus_addr else mstatus_addr
+  | RoundMcountinhibit => scalar_mcountinhibit_addr
+  | RoundCounter instret => Z_to_bv 12 (if instret then 0xB02 else 0xB00)
   end.
 
 Definition scalar_round_csr_register target : ST.register :=
@@ -174,6 +187,10 @@ Definition scalar_round_csr_register target : ST.register :=
   | RoundSEnvcfg => sup_senvcfg_reg
   | RoundStimecmp => sup_stimecmp_reg
   | RoundCounteren supervisor => machine_counteren_read_reg supervisor
+  | RoundMEnvcfg => scalar_menvcfg_reg
+  | RoundStatus _ => ST.R_bitvector_64 ST.mstatus
+  | RoundMcountinhibit => sail_mcountinhibit_reg
+  | RoundCounter instret => if instret then sail_minstret_reg else sail_mcycle_reg
   end.
 
 Definition scalar_round_csr_get cs target :=
@@ -182,6 +199,10 @@ Definition scalar_round_csr_get cs target :=
   | RoundSEnvcfg => csr_senvcfg cs
   | RoundStimecmp => csr_stimecmp cs
   | RoundCounteren supervisor => machine_counteren_value supervisor cs
+  | RoundMEnvcfg => csr_menvcfg cs
+  | RoundStatus _ => csr_mstatus cs
+  | RoundMcountinhibit => zext64 (csr_mcountinhibit cs)
+  | RoundCounter instret => if instret then csr_minstret cs else csr_mcycle cs
   end.
 
 Definition scalar_round_csr_old h target (rd : reg_id) :=
@@ -191,6 +212,12 @@ Definition scalar_round_csr_old h target (rd : reg_id) :=
   | RoundStimecmp =>
       if bool_decide (bv_unsigned rd = 0) then Z_to_bv 64 0 else csr_stimecmp (hart_csr h)
   | RoundCounteren supervisor => scalar_csrrw_counteren_old h supervisor rd
+  | RoundMEnvcfg => scalar_csrrw_menvcfg_old h rd
+  | RoundStatus supervisor => if bool_decide (bv_unsigned rd = 0) then Z_to_bv 64 0
+      else if supervisor then get_sstatus (hart_csr h) else mstatus_sync_sd (csr_mstatus (hart_csr h))
+  | RoundMcountinhibit => scalar_mcountinhibit_csrrw_old h rd
+  | RoundCounter instret => if bool_decide (bv_unsigned rd = 0) then Z_to_bv 64 0
+      else if instret then csr_minstret (hart_csr h) else csr_mcycle (hart_csr h)
   end.
 
 Definition scalar_round_csr_lookup s target : word64 :=
@@ -199,6 +226,10 @@ Definition scalar_round_csr_lookup s target : word64 :=
   | RoundSEnvcfg => ST.register_lookup sup_senvcfg_reg s
   | RoundStimecmp => ST.register_lookup sup_stimecmp_reg s
   | RoundCounteren supervisor => machine_counteren_lookup s supervisor
+  | RoundMEnvcfg => ST.register_lookup scalar_menvcfg_reg s
+  | RoundStatus _ => ST.register_lookup (ST.R_bitvector_64 ST.mstatus) s
+  | RoundMcountinhibit => zext64 (ST.register_lookup sail_mcountinhibit_reg s)
+  | RoundCounter instret => if instret then ST.register_lookup sail_minstret_reg s else ST.register_lookup sail_mcycle_reg s
   end.
 
 Definition scalar_round_csr_set s target (value : word64) : ST.regstate :=
@@ -208,6 +239,10 @@ Definition scalar_round_csr_set s target (value : word64) : ST.regstate :=
   | RoundStimecmp => ST.register_set sup_stimecmp_reg value s
   | RoundCounteren supervisor =>
       ST.register_set (machine_counteren_read_reg supervisor) (bv_extract 0 32 value) s
+  | RoundMEnvcfg => ST.register_set scalar_menvcfg_reg value s
+  | RoundStatus _ => ST.register_set (ST.R_bitvector_64 ST.mstatus) value s
+  | RoundMcountinhibit => ST.register_set sail_mcountinhibit_reg (bv_extract 0 32 value) s
+  | RoundCounter instret => if instret then write_minstret_state s value else ST.register_set sail_mcycle_reg value s
   end.
 
 Lemma scalar_round_csr_set_counteren s supervisor cs :
@@ -221,40 +256,95 @@ Qed.
 
 Local Ltac scalar_round_csr_cases target :=
   let csr := fresh "csr" in let supervisor := fresh "supervisor" in
-  destruct target as [csr | | | supervisor]; [destruct csr | | | destruct supervisor].
+  let status_supervisor := fresh "status_supervisor" in
+  let instret := fresh "instret" in
+  destruct target as [csr | | | supervisor | | status_supervisor | | instret];
+    [destruct csr | | | destruct supervisor | | destruct status_supervisor | | destruct instret].
 
 Definition scalar_board_controls_except_senvcfg (s s' : ST.regstate) : Prop :=
   forall r, In r scalar_board_control_registers -> r <> sup_senvcfg_reg ->
     ST.register_lookup r s' = ST.register_lookup r s.
 
+Definition scalar_board_controls_except_menvcfg (s s' : ST.regstate) : Prop :=
+  forall r, In r scalar_board_control_registers -> r <> scalar_menvcfg_reg ->
+    ST.register_lookup r s' = ST.register_lookup r s.
+
+Definition scalar_round_csr_after target do_write mtime cs cs' :=
+  match target with
+  | RoundMEnvcfg => if do_write : bool then
+      csr_latch_stip_on_stce_disable scalar_menvcfg_addr mtime cs cs'
+      else cs'
+  | _ => cs'
+  end.
+
+Definition scalar_round_csr_ir_snapshot target (do_write : bool) (before after : CsrState) :=
+  match target with
+  | RoundMcountinhibit => if do_write then before else after
+  | _ => after
+  end.
+
+Definition scalar_round_csr_suppresses_ir target (do_write : bool) :=
+  match target with
+  | RoundCounter true => do_write
+  | _ => false
+  end.
+
+Definition scalar_round_csr_final_value target cs' h_final :=
+  match target with
+  | RoundCounter _ => scalar_round_csr_get (hart_csr h_final) target
+  | _ => scalar_round_csr_get cs' target
+  end.
+
+Definition scalar_round_csr_retire target do_write before h next_pc :=
+  let after := hart_csr h in
+  let snapshot := scalar_round_csr_ir_snapshot target do_write before after in
+  set_csr (set_pc h next_pc)
+    (bump_counters_with (negb (bv_bit (csr_mcountinhibit after) 0))
+      (negb (scalar_round_csr_suppresses_ir target do_write) &&
+        negb (bv_bit (csr_mcountinhibit snapshot) 2)) after).
+
 Definition scalar_round_csr_controls target s s' : Prop :=
   match target with
-  | RoundTrapCsr _ | RoundStimecmp | RoundCounteren _ => scalar_board_controls_preserved s s'
+  | RoundTrapCsr _ | RoundStimecmp | RoundCounteren _ | RoundStatus _ | RoundMcountinhibit | RoundCounter _ =>
+      scalar_board_controls_preserved s s'
   | RoundSEnvcfg => scalar_board_controls_except_senvcfg s s'
+  | RoundMEnvcfg => scalar_board_controls_except_menvcfg s s'
   end.
 
 Local Lemma scalar_round_csr_write_frame cs cs' target value :
   csr_write cs PrivM (scalar_round_csr_addr target) value = Some cs' ->
-  csr_mcountinhibit cs' = csr_mcountinhibit cs /\
-  csr_mip_sw cs' = csr_mip_sw cs /\ sstc_enabled cs' = sstc_enabled cs.
+  (target <> RoundMcountinhibit -> csr_mcountinhibit cs' = csr_mcountinhibit cs) /\
+  (target <> RoundMEnvcfg ->
+    csr_mip_sw cs' = csr_mip_sw cs /\ sstc_enabled cs' = sstc_enabled cs).
 Proof.
-  destruct target as [target | | | supervisor].
-  - exact (scalar_trap_csr_write_frame cs cs' target value).
+  destruct target as [target | | | supervisor | | status_supervisor | | instret].
+  - intro Hwrite. destruct (scalar_trap_csr_write_frame cs cs' target value Hwrite) as (Hcount & Hsw & Hstce).
+    auto.
   - intros Hwrite. inversion Hwrite. repeat split.
   - intros Hwrite. inversion Hwrite. repeat split.
   - destruct supervisor; intros Hwrite; inversion Hwrite; repeat split.
+  - intros Hwrite. inversion Hwrite. split; [reflexivity|congruence].
+  - destruct status_supervisor; intros Hwrite; inversion Hwrite; repeat split.
+  - intros Hwrite. inversion Hwrite. split; [congruence|]. repeat split.
+  - destruct instret; intros Hwrite; inversion Hwrite; repeat split.
 Qed.
 
 Local Lemma scalar_round_csr_hart_lookup h s target :
   R_hart h s -> scalar_round_csr_lookup s target = scalar_round_csr_get (hart_csr h) target.
 Proof.
-  destruct target as [target | | | supervisor].
+  destruct target as [target | | | supervisor | | status_supervisor | | instret].
   - exact (scalar_trap_csr_hart_lookup h s target).
   - exact (R_hart_senvcfg h s).
   - exact (R_hart_stimecmp h s).
   - intro Hrel. destruct supervisor.
     + exact (f_equal zext64 (R_hart_scounteren h s Hrel)).
     + exact (f_equal zext64 (R_hart_mcounteren h s Hrel)).
+  - exact (R_hart_menvcfg h s).
+  - intros Hrel. exact (R_mc_mstatus _ _ (R_hart_machine_csrs _ _ Hrel)).
+  - intro Hrel. cbn [scalar_round_csr_lookup scalar_round_csr_get].
+    exact (f_equal zext64 (eq_sym (R_hart_counter_inhibit _ _ Hrel))).
+  - intro Hrel. destruct (R_hart_counters _ _ Hrel) as [Hcy Hir].
+    destruct instret; simpl; symmetry; assumption.
 Qed.
 
 Theorem scalar_sail_board_csr_checked_fetch `{FloatOps} ram_size sys h s step_no
@@ -276,8 +366,8 @@ Theorem scalar_sail_board_csr_checked_fetch `{FloatOps} ram_size sys h s step_no
   let old := scalar_round_csr_old h target rd in
   let next_pc := bv_add_Z (hart_pc h) 4 in
   let h_read := set_icache (set_tlb h tlb') ic in
-  let h_write := write_xreg (set_csr h_read cs') rd old in
-  let retired := retire_to h_write next_pc in
+  let h_write := write_xreg (set_csr h_read (scalar_round_csr_after target do_write mtime cs cs')) rd old in
+  let retired := scalar_round_csr_retire target do_write cs h_write next_pc in
   let h_final := set_sbuf retired [] in
   let sys_final := scalar_source_board_tick (scalar_source_board h_final sys ram) in
   scalar_source_single_hart sys ->
@@ -333,7 +423,7 @@ Theorem scalar_sail_board_csr_checked_fetch `{FloatOps} ram_size sys h s step_no
     scalar_mip_software_frame (hart_csr h_final) final /\
     sail_pc final = next_pc /\
     sail_xread final rd = old /\
-    scalar_round_csr_lookup final target = scalar_round_csr_get cs' target /\
+    scalar_round_csr_lookup final target = scalar_round_csr_final_value target cs' h_final /\
     scalar_round_csr_controls target s final /\
     WfiBoundary.R_wfi_boundary h_final final /\
     (LrScEquiv.R_sail_reservation (hart_reservation h) s -> LrScEquiv.R_sail_reservation (hart_reservation h_final) final) /\
@@ -344,12 +434,12 @@ Proof.
     h_read h_write retired h_final sys_final Hsingle Hhart0 Hbuffer Hrel Hdev Hcache Hsoftware
     HS Hwait Hnone Hmachine Hwrite
     Hfetch_opcode Hexecute_callback Hsource_callback Htrace_success Hcy Hir.
-  assert (Hcsr_frame : csr_mcountinhibit cs' = csr_mcountinhibit cs /\
-    csr_mip_sw cs' = csr_mip_sw cs /\ sstc_enabled cs' = sstc_enabled cs).
+  assert (Hcsr_frame : (target <> RoundMcountinhibit -> csr_mcountinhibit cs' = csr_mcountinhibit cs) /\    (target <> RoundMEnvcfg ->
+      csr_mip_sw cs' = csr_mip_sw cs /\ sstc_enabled cs' = sstc_enabled cs)).
   { destruct do_write.
     - exact (scalar_round_csr_write_frame _ _ _ _ Hwrite).
     - now rewrite Hwrite. }
-  destruct Hcsr_frame as (Hcount & Hsw & Hiom).
+  destruct Hcsr_frame as (Hcount & Hsoftware_frame).
   destruct (sail_scalar_update_mip_with_board_inputs ram_size sys step_no false h s mem
     Hrel HS Hdev Hsoftware) as (ti & Hirq & Hirq_rel & Hmip & Hmask).
   pose proof (R_hart_sample_retirement h s_irq Hirq_rel) as Hsample.
@@ -372,11 +462,21 @@ Proof.
     else initial).
   assert (Hstate_frame : forall r,
     ST.register_beq r (scalar_round_csr_register target) = false ->
+    ST.register_beq r sail_minstret_increment_reg = false ->
     ST.register_lookup r changed = ST.register_lookup r initial).
-  { intros r Hneq. unfold changed, scalar_round_csr_set.
+  { intros r Hneq Hinc. unfold changed, scalar_round_csr_set.
     destruct do_write; [|reflexivity].
-    destruct target; unfold scalar_trap_csr_set;
+    destruct target as [csr | | | supervisor | | status_supervisor | | instret];
+      unfold scalar_trap_csr_set; try (apply register_lookup_set_other; exact Hneq).
+    destruct instret; [unfold write_minstret_state; rewrite register_lookup_set_other by exact Hinc|];
       apply register_lookup_set_other; exact Hneq. }
+  assert (Hincrement : ST.register_lookup sail_minstret_increment_reg changed =
+    if scalar_round_csr_suppresses_ir target do_write then false
+    else ST.register_lookup sail_minstret_increment_reg initial).
+  { unfold changed, scalar_round_csr_suppresses_ir, scalar_round_csr_set.
+    destruct do_write; [|destruct target; try reflexivity; destruct instret; reflexivity].
+    scalar_round_csr_cases target; unfold scalar_trap_csr_set, write_minstret_state;
+      first [apply register_lookup_set_same | rewrite register_lookup_set_other by reflexivity; reflexivity]. }
   set (body := sail_xwrite changed rd old).
   set (final := tick_clock_state (successful_try_step_state body)).
   destruct (scalar_fetch_data_hart_frame_at 4 h s_irq fetched initial tlb' ic
@@ -417,33 +517,41 @@ Proof.
     rewrite (R_hart_active h s Hrel Hwait). reflexivity. }
   destruct (scalar_counter_gates_after_fetch_data cs s_irq initial
     (R_hart_counter_inhibit _ _ Hirq_rel) Hcy Hir Hinitial_frame) as [Hcycle0 Hretire0].
-  assert (Hcsr : hart_csr h_write = cs').
+  assert (Hcsr : hart_csr h_write = scalar_round_csr_after target do_write mtime cs cs').
   { unfold h_write. rewrite MisaPreservation.write_xreg_preserves_csr. reflexivity. }
+  set (snapshot := scalar_round_csr_ir_snapshot target do_write cs (hart_csr h_write)).
+  assert (Hsnapshot : csr_mcountinhibit snapshot = csr_mcountinhibit cs).
+  { unfold snapshot. rewrite Hcsr.
+    destruct target as [target | | | supervisor | | status_supervisor | | instret].
+    all: try solve [apply Hcount; discriminate].
+    - cbn [scalar_round_csr_ir_snapshot scalar_round_csr_after].
+      destruct do_write;
+        try (rewrite scalar_menvcfg_latch_count); apply Hcount; discriminate.
+    - cbn [scalar_round_csr_ir_snapshot scalar_round_csr_after].
+      destruct do_write; [reflexivity|now rewrite Hwrite]. }
   assert (Hcycle : clock_gate body (ST.register_lookup sail_priv_reg body) =
     negb (bv_bit (csr_mcountinhibit (hart_csr h_write)) 0)).
-  { rewrite Hcsr, Hcount.
-    change (clock_gate (sail_xwrite changed rd old)
-      (ST.register_lookup sail_priv_reg (sail_xwrite changed rd old)) =
-      negb (bv_bit (csr_mcountinhibit cs) 0)).
-    unfold clock_gate.
+  { apply clock_gate_agrees; [exact (R_hart_counter_inhibit _ _ Hbody)|].
+    change (Sail.counter_priv_filter_bit
+      (ST.register_lookup (ST.R_bitvector_64 ST.mcyclecfg) (sail_xwrite changed rd old))
+      (ST.register_lookup sail_priv_reg (sail_xwrite changed rd old)) = ('b"0")).
     rewrite (sail_xwrite_lookup_other_number changed rd old ST.mcyclecfg) by
       (cbn [ST.num_of_register_bitvector_64]; lia).
     rewrite (sail_xwrite_lookup_other_bucket changed rd old sail_priv_reg) by (intros; discriminate).
-    rewrite (sail_xwrite_lookup_other_bucket changed rd old sail_mcountinhibit_reg) by
-      (intros; discriminate).
     rewrite !Hstate_frame by (scalar_round_csr_cases target; reflexivity).
-    exact Hcycle0. }
-  assert (Hretire : ST.register_lookup sail_minstret_increment_reg body =
-    negb (bv_bit (csr_mcountinhibit (hart_csr h_write)) 2)).
-  { rewrite Hcsr, Hcount.
-    change (ST.register_lookup sail_minstret_increment_reg (sail_xwrite changed rd old) =
-      negb (bv_bit (csr_mcountinhibit cs) 2)).
+    rewrite !Hinitial_frame by discriminate.
+    now rewrite !sample_retirement_lookup_other by reflexivity. }
+  set (inc_ir := negb (scalar_round_csr_suppresses_ir target do_write) &&
+    negb (bv_bit (csr_mcountinhibit snapshot) 2)).
+  assert (Hretire : ST.register_lookup sail_minstret_increment_reg body = inc_ir).
+  { change (ST.register_lookup sail_minstret_increment_reg (sail_xwrite changed rd old) = inc_ir).
     rewrite (sail_xwrite_lookup_other_bucket changed rd old sail_minstret_increment_reg) by
       (intros; discriminate).
-    rewrite Hstate_frame by (scalar_round_csr_cases target; reflexivity).
-    exact Hretire0. }
-  pose proof (scalar_retire_to_hart_agrees h_write body Hbody Hcycle Hretire Htrigger) as Hfinal.
-  change (R_hart (retire_to h_write (sail_nextpc body)) final) in Hfinal.
+    rewrite Hincrement. unfold inc_ir. rewrite Hsnapshot, Hretire0.
+    destruct (scalar_round_csr_suppresses_ir target do_write); reflexivity. }
+  pose proof (scalar_retire_with_sampled_ir_hart_agrees h_write body inc_ir
+    Hbody Hcycle Hretire Htrigger) as Hfinal.
+  change (R_hart (scalar_round_csr_retire target do_write cs h_write (sail_nextpc body)) final) in Hfinal.
   change (sail_nextpc body = sail_nextpc initial) in Hnext. rewrite Hnext, Hfall in Hfinal.
   change (R_hart retired final) in Hfinal.
   assert (Hretired_empty : hart_sbuf retired = []).
@@ -473,7 +581,7 @@ Proof.
     ST.register_beq r r_mip = false ->
     ST.register_lookup r changed = ST.register_lookup r s).
   { intros r Htlb Hms Hnextpc Hinc Hreg.
-    rewrite Hstate_frame by exact Hms. unfold initial, put_sail_nextpc.
+    rewrite Hstate_frame by assumption. unfold initial, put_sail_nextpc.
     rewrite register_lookup_set_other, Hframe by assumption.
     unfold sampled. rewrite sample_retirement_lookup_other by exact Hinc.
     now apply ScalarAccessUpdateMip.scalar_mip_update_lookup. }
@@ -485,7 +593,7 @@ Proof.
     - constructor; rewrite Hchanged_lookup by (scalar_round_csr_cases target; reflexivity || discriminate); assumption.
     - unfold R_sail_sig in *. now rewrite !Hchanged_lookup by (scalar_round_csr_cases target; reflexivity || discriminate). }
   assert (Htlb_final : hart_tlb h_final = tlb').
-  { unfold h_final, retired, h_write, h_read, retire_to, set_sbuf, set_pc, set_csr, write_xreg.
+  { unfold h_final, retired, h_write, h_read, scalar_round_csr_retire, set_sbuf, set_pc, set_csr, write_xreg.
     destruct (bool_decide (bv_unsigned rd = 0)); reflexivity. }
   assert (Hfinal_cache : R_scalar_direct_translation_cache (hart_tlb h_final) final).
   { rewrite Htlb_final. apply scalar_ram_load_clock_preserves_direct_cache.
@@ -505,7 +613,7 @@ Proof.
     repeat destruct Hin as [<-|Hin]; try contradiction;
       apply Hchanged_lookup; exact Hregister || reflexivity || discriminate. }
   assert (Hfinal_controls : scalar_round_csr_controls target s final).
-  { destruct target as [target | | | supervisor].
+  { destruct target as [target | | | supervisor | | status_supervisor | | instret].
     - intros r Hin. apply Hframed_control; [exact Hin|].
       unfold scalar_board_control_registers in Hin.
       repeat destruct Hin as [<-|Hin]; try contradiction;
@@ -519,7 +627,20 @@ Proof.
     - intros r Hin. apply Hframed_control; [exact Hin|].
       unfold scalar_board_control_registers in Hin.
       repeat destruct Hin as [<-|Hin]; try contradiction;
-        destruct supervisor; reflexivity. }
+        destruct supervisor; reflexivity.
+    - intros r Hin Hneq. apply Hframed_control; [exact Hin|].
+      unfold scalar_board_control_registers in Hin.
+      repeat destruct Hin as [<-|Hin]; try contradiction; reflexivity.
+    - intros r Hin. apply Hframed_control; [exact Hin|].
+      unfold scalar_board_control_registers in Hin.
+      repeat destruct Hin as [<-|Hin]; try contradiction; reflexivity.
+    - intros r Hin. apply Hframed_control; [exact Hin|].
+      unfold scalar_board_control_registers in Hin.
+      repeat destruct Hin as [<-|Hin]; try contradiction; reflexivity.
+    - intros r Hin. apply Hframed_control; [exact Hin|].
+      unfold scalar_board_control_registers in Hin.
+      repeat destruct Hin as [<-|Hin]; try contradiction;
+        destruct instret; reflexivity. }
   assert (Hmhartid : ST.register_lookup (ST.R_bitvector_64 ST.mhartid) final =
     ST.register_lookup (ST.R_bitvector_64 ST.mhartid) s).
   { unfold final.
@@ -530,12 +651,12 @@ Proof.
     now rewrite Hchanged_lookup by (scalar_round_csr_cases target; reflexivity || discriminate). }
   assert (Hwaiting : WfiBoundary.R_wfi_boundary h_final final).
   { apply WfiBoundary.R_wfi_boundary_active.
-    unfold h_final, retired, h_write, retire_to, write_xreg.
+    unfold h_final, retired, h_write, scalar_round_csr_retire, write_xreg.
     destruct (bool_decide (bv_unsigned rd = 0)); exact Hwait. }
   assert (Hreserve : LrScEquiv.R_sail_reservation (hart_reservation h) s -> LrScEquiv.R_sail_reservation (hart_reservation h_final) final).
   { unfold LrScEquiv.R_sail_reservation. intro Hreservation.
     assert (Hsource_reservation : hart_reservation h_final = hart_reservation h).
-    { unfold h_final, retired, h_write, retire_to, write_xreg.
+    { unfold h_final, retired, h_write, scalar_round_csr_retire, write_xreg.
       destruct (bool_decide (bv_unsigned rd = 0)); reflexivity. }
     rewrite Hsource_reservation. unfold final.
     rewrite tick_clock_lookup_other, successful_try_step_state_lookup_other by reflexivity.
@@ -544,12 +665,8 @@ Proof.
     rewrite sail_xwrite_lookup_other_bucket by (intros; discriminate).
     rewrite Hchanged_lookup by (scalar_round_csr_cases target; reflexivity || discriminate).
     exact Hreservation. }
-  assert (Hfinal_mip : scalar_mip_software_frame (hart_csr h_final) final).
-  { unfold h_final, retired, h_write, retire_to. cbn [set_sbuf set_pc set_csr hart_csr].
-    rewrite MisaPreservation.write_xreg_preserves_csr.
-    eapply scalar_software_mip_frame_congr with (cs := cs) (s := s_irq);
-      [exact Hsw | exact Hiom | |].
-    - change (sail_mip_raw
+  assert (Hraw : sail_mip_raw final = sail_mip_raw s_irq).
+  { change (sail_mip_raw
         (tick_clock_state (successful_try_step_state (sail_xwrite changed rd old))) = sail_mip_raw s_irq).
       unfold sail_mip_raw, r_mip.
       rewrite tick_clock_lookup_other, successful_try_step_state_lookup_other by reflexivity.
@@ -557,33 +674,45 @@ Proof.
       rewrite Hstate_frame by (scalar_round_csr_cases target; reflexivity). unfold initial, put_sail_nextpc.
       rewrite register_lookup_set_other, Hframe by (reflexivity || discriminate).
       unfold sampled. now rewrite sample_retirement_lookup_other by reflexivity.
-    - eapply scalar_software_mip_frame_of_boundary; eassumption. }
-  assert (Hvalue : scalar_round_csr_lookup final target = scalar_round_csr_get cs' target).
+  }
+  assert (Hfinal_mip : scalar_mip_software_frame (hart_csr h_final) final).
+  { unfold h_final, retired, scalar_round_csr_retire. cbn [set_sbuf set_pc set_csr hart_csr].
+    rewrite Hcsr.
+    destruct target as [target | | | supervisor | | status_supervisor | | instret].
+    all: try solve [destruct (Hsoftware_frame ltac:(discriminate)) as [Hsw Hiom];
+      eapply scalar_software_mip_frame_congr with (cs := cs) (s := s_irq);
+      [exact Hsw | exact Hiom | exact Hraw | eapply scalar_software_mip_frame_of_boundary; eassumption]].
+    destruct do_write.
+    - eapply scalar_menvcfg_write_sampled_stip_frame_after_clock; eassumption.
+    - rewrite Hwrite. eapply scalar_software_mip_frame_congr with (cs := cs) (s := s_irq);
+        try reflexivity; [exact Hraw | eapply scalar_software_mip_frame_of_boundary; eassumption]. }
+  assert (Hvalue : scalar_round_csr_lookup final target = scalar_round_csr_final_value target cs' h_final).
   { rewrite (scalar_round_csr_hart_lookup h_final final target Hrelated_final).
-    unfold h_final, retired, retire_to.
+    unfold h_final, retired, scalar_round_csr_retire.
     cbn [set_sbuf set_pc set_csr hart_csr bump_counters bump_counters_with set_counters].
-    rewrite Hcsr. scalar_round_csr_cases target; reflexivity. }
+    rewrite Hcsr. scalar_round_csr_cases target; try reflexivity.
+    destruct do_write; [apply scalar_menvcfg_latch_value|reflexivity]. }
   assert (Hexecution : scalar_board_macro_execution board step_no sys h s sys_final h_final final).
-  { destruct target as [target | | | supervisor];
+  { destruct target as [target | | | supervisor | | status_supervisor | | instret];
       try solve [exact (scalar_board_macro_execution_from_ram_postlude board step_no sys h s
         h_final final ram trace Hschedule Hmacro eq_refl Hrelated_final Hdevices_final Hfinal_cache
         Hfinal_controls Hfinal_mip)].
-    constructor; [exact Hschedule | exists false, trace; exact Hmacro |].
-      intro Hin. constructor; try assumption.
-      + intros hid Hhid.
-        change (<[0%nat := h_final]> (sys_harts sys) !! hid = None).
-        rewrite lookup_insert_ne by congruence.
-        now apply (scalar_boundary_single_hart _ _ _ Hin).
-      + change (<[0%nat := h_final]> (sys_harts sys) !! 0%nat = Some h_final).
-        apply lookup_insert_eq.
-      + reflexivity.
-      + destruct (scalar_boundary_controls _ _ _ Hin) as [Hpma Hhtif Hukte Hsse Hpbmt].
+    all: constructor; [exact Hschedule | exists false, trace; exact Hmacro |].
+    all: intro Hin; constructor; try assumption.
+    all: try solve [intros hid Hhid;
+        change (<[0%nat := h_final]> (sys_harts sys) !! hid = None);
+        rewrite lookup_insert_ne by congruence;
+        now apply (scalar_boundary_single_hart _ _ _ Hin)].
+    all: try solve [change (<[0%nat := h_final]> (sys_harts sys) !! 0%nat = Some h_final);
+        apply lookup_insert_eq].
+    all: try reflexivity.
+    - destruct (scalar_boundary_controls _ _ _ Hin) as [Hpma Hhtif Hukte Hsse Hpbmt].
         constructor.
         * rewrite Hfinal_controls; [exact Hpma | simpl; tauto | discriminate].
         * rewrite Hfinal_controls; [exact Hhtif | simpl; tauto | discriminate].
         * change (Sail._get_SEnvcfg_UKTE (scalar_round_csr_lookup final RoundSEnvcfg) =
             MachineWord.N_to_word 1 0).
-          rewrite Hvalue. cbn [scalar_round_csr_get]. destruct do_write.
+          rewrite Hvalue. cbn [scalar_round_csr_final_value scalar_round_csr_get]. destruct do_write.
           -- change (csr_write cs PrivM sup_senvcfg_addr source_value = Some cs') in Hwrite.
              rewrite (scalar_source_senvcfg_write_value _ _ _ Hwrite), senvcfg_source_mask_fiom.
              destruct (bv_bit source_value 0); reflexivity.
@@ -591,7 +720,32 @@ Proof.
              change (Sail._get_SEnvcfg_UKTE (csr_senvcfg (hart_csr h)) = MachineWord.N_to_word 1 0).
              rewrite <- (R_hart_senvcfg h s Hrel). exact Hukte.
         * rewrite Hfinal_controls; [exact Hsse | simpl; tauto | discriminate].
-        * rewrite Hfinal_controls; [exact Hpbmt | simpl; tauto | discriminate]. }
+        * rewrite Hfinal_controls; [exact Hpbmt | simpl; tauto | discriminate].
+    - assert (Hmen : ST.register_lookup scalar_menvcfg_reg final =
+          csr_menvcfg cs') by exact Hvalue.
+      assert (Hold_men : ST.register_lookup scalar_menvcfg_reg s = csr_menvcfg cs)
+        by exact (R_hart_menvcfg h s Hrel).
+      destruct (scalar_boundary_controls _ _ _ Hin) as [Hpma Hhtif Hukte Hsse Hpbmt].
+      constructor.
+      + rewrite Hfinal_controls; [exact Hpma|simpl; tauto|discriminate].
+      + rewrite Hfinal_controls; [exact Hhtif|simpl; tauto|discriminate].
+      + rewrite Hfinal_controls; [exact Hukte|simpl; tauto|discriminate].
+      + change (Sail._get_MEnvcfg_SSE (ST.register_lookup scalar_menvcfg_reg final) =
+          MachineWord.N_to_word 1 0).
+        rewrite Hmen. destruct do_write.
+        * assert (Hmasked : csr_menvcfg cs' = bv_and source_value menvcfg_writable_mask)
+            by (inversion Hwrite; reflexivity).
+          rewrite Hmasked, scalar_menvcfg_source_mask_fields.
+          destruct (bv_bit source_value 0), (bv_bit source_value 63); apply bv_eq; vm_compute; reflexivity.
+        * rewrite Hwrite, <- Hold_men. exact Hsse.
+      + change (Sail._get_MEnvcfg_PBMTE (ST.register_lookup scalar_menvcfg_reg final) =
+          MachineWord.N_to_word 1 0).
+        rewrite Hmen. destruct do_write.
+        * assert (Hmasked : csr_menvcfg cs' = bv_and source_value menvcfg_writable_mask)
+            by (inversion Hwrite; reflexivity).
+          rewrite Hmasked, scalar_menvcfg_source_mask_fields.
+          destruct (bv_bit source_value 0), (bv_bit source_value 63); apply bv_eq; vm_compute; reflexivity.
+        * rewrite Hwrite, <- Hold_men. exact Hpbmt. }
   exists final, trace. split; [exact Hmain|]. split; [exact Hmacro|]. split; [exact Houtcome|].
   split; [exact Hexecution|]. split; [exact Hrelated_final|].
   split; [exact Hdevices_final|]. split; [exact Hfinal_cache|]. split; [exact Hfinal_mip|].
@@ -599,11 +753,11 @@ Proof.
     + symmetry. exact (R_hart_pc _ _ Hrelated_final).
     + split.
       * rewrite <- (R_hart_xregs _ _ Hrelated_final rd).
-        destruct target as [target | | | supervisor];
-          unfold read_xreg, old, scalar_round_csr_old, scalar_trap_csr_old, scalar_csrrw_senvcfg_old, scalar_csrrw_counteren_old;
+        destruct target as [target | | | supervisor | | status_supervisor | | instret];
+          unfold read_xreg, old, scalar_round_csr_old, scalar_trap_csr_old, scalar_csrrw_senvcfg_old, scalar_csrrw_counteren_old, scalar_csrrw_menvcfg_old, scalar_mcountinhibit_csrrw_old;
           destruct (bool_decide (bv_unsigned rd = 0)) eqn:Hrd_zero; try reflexivity;
-          unfold h_final, retired, h_write, retire_to, set_sbuf, set_pc, set_csr, write_xreg;
-          cbv [old scalar_round_csr_old scalar_trap_csr_old scalar_csrrw_senvcfg_old scalar_csrrw_counteren_old];
+          unfold h_final, retired, h_write, scalar_round_csr_retire, set_sbuf, set_pc, set_csr, write_xreg;
+          cbv [old scalar_round_csr_old scalar_trap_csr_old scalar_csrrw_senvcfg_old scalar_csrrw_counteren_old scalar_csrrw_menvcfg_old scalar_mcountinhibit_csrrw_old];
           rewrite !Hrd_zero; cbn; first [reflexivity | now rewrite bool_decide_true].
       * exact (conj Hvalue (conj Hfinal_controls (conj Hwaiting (conj Hreserve Hmhartid)))).
 Qed.

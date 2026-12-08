@@ -1,0 +1,58 @@
+(** * Ordered empty-MMIO evidence for compressed CLINT doubleword PMP denial *)
+From Stdlib Require Import List ZArith.
+From stdpp Require Import gmap.
+From RocqVM.Base Require Import Types BitOps Platform.
+From RocqVM.Bus Require Import Interface RAM.
+From RocqVM.ISA Require Import Hart FloatOps.
+From RocqVM.Machine Require Import Virt.
+From RocqVMProofs.SailEquiv Require Import SeqMacroOutcome BoardMmioTrace
+  ScalarAccessBoardExactPmaMmioTraceReplay ScalarAccessBoardExactPmaClintNarrowWindowSource
+  ScalarAccessBoardExactPmaObservedCompressedClintW8FirstPmp.
+
+Import ListNotations.
+Open Scope Z_scope.
+
+Section ExactCompressedClintW8FirstPmpMmio.
+Context `{FloatOps}.
+Context (initial_ram : RamState) (disk : gmap Z byte) (sectors : Z).
+
+Theorem scalar_exact_board_observed_compressed_clint_w8_load_first_pmp_fault_mmio_matcher addr :
+  scalar_exact_board_mmio_trace_matcher initial_ram disk sectors
+    (scalar_exact_board_observed_compressed_clint_w8_load_first_pmp_fault_input initial_ram disk sectors addr).
+Proof.
+  intros i sys h s waiting final final_mem trace Hboundary Hadmit Hrun.
+  destruct (scalar_exact_board_observed_compressed_clint_w8_load_first_pmp_fault_round
+    initial_ram disk sectors addr i sys h s waiting final final_mem trace Hboundary Hadmit Hrun)
+    as (fetch_txns & sys1 & h1 & Hmmio & Hsource & Hobserved & Hmemory & Hclock & Hnext).
+  set (observation := mkHartMacroObservation (HTrap false (exception_code ExcLoadAccessFault) addr)
+    (fetch_txns ++ [])).
+  exists sys1, h1, observation. split; [exact Hmemory|]. split; [exact Hnext|].
+  eapply ScalarMmioTraceReadPrefixFault with (prefix := []) (fault := addr).
+  - exact Hsource.
+  - constructor.
+  - exact Hmmio.
+  - reflexivity.
+  - exact Hobserved.
+  - exact Hclock.
+Qed.
+
+Theorem scalar_exact_board_observed_compressed_clint_w8_store_first_pmp_fault_mmio_matcher addr :
+  scalar_exact_board_mmio_trace_matcher initial_ram disk sectors
+    (scalar_exact_board_observed_compressed_clint_w8_store_first_pmp_fault_input initial_ram disk sectors addr).
+Proof.
+  intros i sys h s waiting final final_mem trace Hboundary Hadmit Hrun.
+  destruct (scalar_exact_board_observed_compressed_clint_w8_store_first_pmp_fault_round
+    initial_ram disk sectors addr i sys h s waiting final final_mem trace Hboundary Hadmit Hrun)
+    as (fetch_txns & sys1 & h1 & Hmmio & Hsource & Hobserved & Hmemory & Hclock & Hnext).
+  set (observation := mkHartMacroObservation (HTrap false (exception_code ExcStoreAccessFault) addr)
+    (fetch_txns ++ [])).
+  exists sys1, h1, observation. split; [exact Hmemory|]. split; [exact Hnext|].
+  eapply ScalarMmioTraceNoDeviceStoreFault with (fault := addr).
+  - exact Hsource.
+  - exact Hmmio.
+  - reflexivity.
+  - exact Hobserved.
+  - exact Hclock.
+Qed.
+
+End ExactCompressedClintW8FirstPmpMmio.

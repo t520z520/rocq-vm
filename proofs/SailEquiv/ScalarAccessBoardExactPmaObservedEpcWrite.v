@@ -33,7 +33,7 @@ Local Definition handle := sail_scalar_physical_effects board.
 Local Definition bus := ram_bus_step (vb_ram_base board) (vb_ram_size board).
 Local Definition board_memory sys := mkSailPhysicalMemory (sys_rom sys) (sys_ram sys).
 
-Theorem scalar_exact_board_reachable_observed_epc_write_retires `{FloatOps}
+Theorem scalar_exact_board_reachable_observed_epc_write_retires_with_fetch `{FloatOps}
     initial_ram disk sectors sys h s step_no waiting final final_mem trace info operand rd (supervisor immediate : bool) :
   let initial := ST.register_lookup SailPostlude.sail_hart_state_reg s in
   let addr := scalar_epc_addr supervisor in
@@ -55,6 +55,8 @@ Theorem scalar_exact_board_reachable_observed_epc_write_retires `{FloatOps}
     let writeback := write_xreg (set_csr h_read cs') rd (scalar_csrrw_epc_old h supervisor rd) in
     let retired := set_sbuf (retire_to writeback (bv_add_Z (hart_pc h) 4)) [] in
     let sys' := scalar_source_board_tick (scalar_source_board retired sys (sys_ram sys)) in
+    ((exists result, fetch_instr_direct cfg h fetch_txns result) /\
+      bus_txns_step bus fetch_txns (sys_ram sys) (sys_ram sys)) /\
     csr_write (hart_csr h) PrivM addr value = Some cs' /\
     hart_labeled_macro_step translate_addr_direct cfg (derive_irqs board sys 0)
       (clint_mtime (sys_clint sys)) bus h (sys_ram sys)
@@ -133,6 +135,8 @@ Proof.
   assert (Hvalue : scalar_epc_lookup final supervisor = legalize_epc value).
   { rewrite Hcsr. exact (scalar_source_epc_write_value _ _ _ _ Hwrite). }
   exists txns, tlb, ic, cs'.
+  split.
+  { split; [eexists; exact Hsource|exact Hbus]. }
   refine (conj Hwrite (conj Hlabel (conj Hpc (conj Hlink (conj Hcsr (conj Hclock
     (conj _ (conj Hwait_actual (conj Hmemory (conj Hframe_final Hvalue)))))))))).
   split.
@@ -155,6 +159,49 @@ Proof.
       * exact (scalar_board_clock_filters_preserved s final Hframe_final Hzero).
       * exact (scalar_board_silent_schedule_preserves_misa board sys sys' Hsource_steps Hmisa).
       * exact (eq_trans Hmhartid_final Hmhartid).
+Qed.
+
+Theorem scalar_exact_board_reachable_observed_epc_write_retires `{FloatOps}
+    initial_ram disk sectors sys h s step_no waiting final final_mem trace info operand rd (supervisor immediate : bool) :
+  let initial := ST.register_lookup SailPostlude.sail_hart_state_reg s in
+  let addr := scalar_epc_addr supervisor in
+  let raw := encode_csr_raw addr operand rd immediate ST.CSRRW in
+  let sail_insn := CsrEquiv_DecodeMscratch.sail_csr_decoded addr operand rd immediate ST.CSRRW in
+  let source_insn := scalar_epc_source_insn supervisor operand rd immediate in
+  let value := scalar_epc_operand h immediate operand in
+  scalar_exact_board_fetch_fault_invariant initial_ram disk sectors sys h s ->
+  sail_macro_step handle step_no false (fun _ => true) s (board_memory sys)
+    waiting final final_mem trace ->
+  sail_macro_observes_hart_outcome handle step_no false s (board_memory sys) waiting trace HRetired ->
+  sail_macro_observation handle step_no false initial s (board_memory sys) waiting trace
+    (observe_sail_macro_outcome initial false waiting (ST.Step_Execute (ST.Retire_Success tt, info))) ->
+  ST.instr_info_compressed info = false ->
+  ST.instr_info_instbits info = raw ->
+  hart_priv h = PrivM ->
+  exists fetch_txns tlb ic cs',
+    let h_read := set_icache (set_tlb h tlb) ic in
+    let writeback := write_xreg (set_csr h_read cs') rd (scalar_csrrw_epc_old h supervisor rd) in
+    let retired := set_sbuf (retire_to writeback (bv_add_Z (hart_pc h) 4)) [] in
+    let sys' := scalar_source_board_tick (scalar_source_board retired sys (sys_ram sys)) in
+    csr_write (hart_csr h) PrivM addr value = Some cs' /\
+    hart_labeled_macro_step translate_addr_direct cfg (derive_irqs board sys 0)
+      (clint_mtime (sys_clint sys)) bus h (sys_ram sys)
+      (mkHartMacroObservation HRetired fetch_txns) retired (sys_ram sys) /\
+    sail_pc final = bv_add_Z (hart_pc h) 4 /\
+    sail_xread final rd = scalar_csrrw_epc_old h supervisor rd /\
+    scalar_epc_lookup final supervisor = scalar_epc_get cs' supervisor /\
+    scalar_board_clocked_macro_execution board step_no sys h s sys' retired final /\
+    scalar_exact_board_fetch_fault_invariant initial_ram disk sectors sys' retired final /\
+    waiting = false /\ final_mem = board_memory sys' /\ scalar_board_controls_preserved s final /\
+    scalar_epc_lookup final supervisor = legalize_epc value.
+Proof.
+  intros initial addr raw sail_insn source_insn value
+    Hinvariant Hactual Hretired Htyped Hcompressed Hbits Hmachine.
+  destruct (scalar_exact_board_reachable_observed_epc_write_retires_with_fetch
+    initial_ram disk sectors sys h s step_no waiting final final_mem trace info operand rd supervisor immediate
+    Hinvariant Hactual Hretired Htyped Hcompressed Hbits Hmachine)
+    as (txns & tlb & ic & cs' & _ & Hround).
+  exists txns, tlb, ic, cs'. exact Hround.
 Qed.
 
 Definition scalar_exact_board_observed_epc_write_input i s (mem : SailPhysicalMemory) : Prop :=

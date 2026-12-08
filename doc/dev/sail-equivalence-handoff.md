@@ -16,6 +16,10 @@ Read [`sail-equivalence-plan.md`](sail-equivalence-plan.md) for invariants and t
 - **Hardware limits**: ~27 GiB RAM + 8 GiB swap, 12 cores.
    - During this handoff only the coordinator starts builds. Keep at most **2 concurrent `rocq c` processes** (each capped at `3.5 GB`); pause single-file checks during the serial project build.
   - **NEVER** run `make -f Makefile.proofs` concurrently or with `-j > 1`.
+  - For the current roster, concatenate `_CoqProject`, `_CoqProject.proofs`,
+    and any targeted extra sources into one temporary project file at
+    the repo root. Pass that file with `rocq makefile -f` to keep the
+    generated dependency command within the shell argument limit.
 
 ### Source change authorization
 
@@ -60,6 +64,34 @@ imports. The zero-admit and coordinator-only build rules still apply.
 ---
 
 ## 3. Current Progress Snapshot
+
+
+- Exact labelled reset replay covers CSRRW/I for all sixteen PMP
+  addresses and all six write/set/clear forms for pmpcfg0 and pmpcfg2.
+  The last address carries the backing slot 16 guard, which the
+  safe-trace schedule theorem derives from exact reset. Both exact
+  reset replays include odd-address LH/LHU/SH within the CLINT window.
+  The 2821-source roster passed. Both reset replays include base and
+  compressed W4/W8 CLINT accesses that split into W1/W2 and fault on
+  the first fragment. The ordered replay also covers W8 accesses with
+  a rejected W4 device request, a denied first W4 PMP check anywhere in
+  the CLINT window, or a denied second W4 PMP check. The second check
+  can deny a store anywhere in that window. The ordered replay derives
+  the backing slot 16 guard from safe traces or per-round certificates.
+
+- Mixed reset replay accepts typed successful PMP CSR rounds,
+  Machine unimplemented PMP CSR traps, and labelled MMIO rounds with
+  slot 16 certificates. The checked aligned translated CLINT source
+  proofs preserve the exact translation prefix, virtual fault address,
+  and post-walk TLB. Supervisor and User Bare fetch have exact W4 and
+  split-W2 slot 16 certificates. Actual Machine and Supervisor
+  pending-interrupt handlers have exact clocked slot 16 certificates
+  and a labelled MMIO matcher. Mixed replay now also admits typed
+  Supervisor/User PMP denial and checked WFI entry, idle and wake
+  rounds. The exact TOR schedule also proves slot 16 safety for every
+  generated event and has an empty MMIO projection for all six rounds.
+  The machine-timer waiting schedule gives the first wake after any
+  finite number of quiet samples. See Q1070–Q1129.
 
 - Exact labelled reset replay covers machine medeleg writes and guarded
   mideleg writes, including set/clear and immediate forms. The ordinary
@@ -636,6 +668,52 @@ of 213 proof files passed on 2026-12-05.
 
 Before starting a task, the coordinator sets its status from `READY` to `CLAIMED (<agent-id>, <ISO-time>)`. After a successful single-file check with no admits or new axioms, mark it `COMPILED`; mark it `INTEGRATED` after registering it in `_CoqProject.proofs`.
 
+### Current verification batches
+
+| Batch | Proof work | Owner | Status |
+|---|---|---|---|
+| Q1109–Q1110 | Exact reset TOR event safety, mixed CLINT/RAM split loads, two-walk CLINT and RAM stores | Coordinator and proof agents | INTEGRATED, 2,503-file serial build passed |
+| Q1111 | First pending WFI wake, reverse RAM/CLINT load, translated split-store rounds and TOR empty MMIO replay | Coordinator, `pmpcfg`, `clint`, `pmpaddr` | INTEGRATED for 14 checked files, remaining checks moved to Q1112 |
+| Q1112 | WFI deadline, endpoint and budget, TOR composition, translated high-fragment classifications | Coordinator, `pmpaddr`, `clint`, `pmpcfg` | INTEGRATED for 11 checked files, remaining checks moved to Q1113 |
+| Q1113 | WFI compare and endpoints, combined TOR replay, exact high-fragment access faults and mixed stores | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 14 checked files, remaining checks moved to Q1114 |
+| Q1114 | WFI architectural endpoint, TOR mixed schedule and translated load/store source observations | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 8 checked files, remaining checks moved to Q1115 |
+| Q1115 | WFI budget endpoints and next timer sample, TOR composition, translated load/store source observations | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 11 checked files, remaining checks moved to Q1116 |
+| Q1116 | WFI budget and post-wake interrupt replay, TOR prefix composition and translated load/store cases | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 12 checked files, remaining checks moved to Q1117 |
+| Q1117 | Post-wake interrupt selection and replay, abstract TOR composition, translated load/store observations | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 17 checked files, remaining checks moved to Q1118 |
+| Q1118 | Actual post-wake trap, concrete TOR replay, typed SIG and ROM observations, translated CLINT stores | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 14 checked files, remaining checks moved to Q1119 |
+| Q1119 | Comparator-driven machine and supervisor traps, concrete TOR certification, translated load and store branches | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 24 checked files, remaining checks moved to Q1120–Q1121 |
+| Q1120 | Dual-timer priority, entry-to-trap composition, labelled safety, TOR suffix composition, translated ROM and store branches | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 20 checked files, remaining checks moved to Q1121 |
+| Q1121 | Dual-timer and entry-to-trap composition, concrete TOR certificates, translated ROM and store branches | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 31 checked files, remaining checks moved to Q1122 |
+| Q1122 | Forced Supervisor WFI trap replay, ordinary trap target, translated RAM range and split-store rounds | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 19 checked files |
+| Q1123 | Selected interrupt certificates, per-prefix safety, and translated split-access replay | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 10 checked files |
+| Q1124 | Dual-timer sampling, exact schedule splitting and determinism, and translated split-access replay | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 15 checked files |
+| Q1125 | Prefix and MMIO schedule cuts, exact quiet dispatch, TOR trap observations, and translated ROM and CLINT paths | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 14 checked files |
+| Q1126 | WFI rollover and forced trap endpoints, certified MMIO cuts, and translated RAM access faults | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 10 checked files |
+| Q1127 | Matched MMIO cuts, sampled dispatch, TOR source endpoint, and translated RAM/ROM/SIG cases | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 13 checked files |
+| Q1128 | Clock-aligned schedules, dual timer rollover interrupts, TOR trap CSRs, and actual split memory/device walks | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 10 checked files |
+| Q1129 | Fixed-run replay, source safety transfer, translated read faults, and high SIG store geometry | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | INTEGRATED for 14 checked files |
+| Q1130 | Clocked dispatch cases, reachable WFI trap inputs, TOR trap CSRs, and translated access replay | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 22 targeted proofs integrated and checked in the Q1131 full build. |
+| Q1131 | Clocked observations and relaxed replay, combined TOR CSR projection, translated SIG and first-fragment protection | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 15 targeted proofs integrated. Serial build and audit passed. |
+| Q1132 | Clocked cut, full-mask FENCE and fixed-run dispatch, and translated SIG faults | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 19 targeted proofs integrated. Serial build and audit passed. |
+| Q1133 | Ordinary FENCE masks, relaxed safety, source trap CSRs, and translated load faults | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 13 targeted proofs integrated. Serial build and audit passed. |
+| Q1134 | Actual FENCE masks, paired PMP trap CSRs, and translated memory/MMIO walks | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 14 targeted proofs integrated. Serial build and audit passed. |
+| Q1135 | FENCE modes, register-sampled replay over extended labelled board cases, and translated access observations | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 20 targeted proofs integrated. Serial build and audit passed. |
+| Q1136 | Register-sampled cuts, invariants and reset, paired TOR labels, translated load faults and SIG stores | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 19 targeted proofs integrated. Serial build and audit passed. |
+| Q1137 | Register replay data, reset TOR, translated CLINT load faults and SIG store foundations | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 10 proofs integrated. Serial checkpoint passed on 2,916 files and audited 930 touched sources. |
+| Q1138 | Synchronized register replay, FENCE.I decoding, illegal base instructions and SIG store observations | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 15 proofs integrated. Serial checkpoint passed on 2,931 files and audited 945 touched sources. |
+| Q1139 | Cold-reset replay, FENCE.I field variants, split-load protection and SIG device observations | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 25 proofs integrated. Serial checkpoint passed on 2,956 files and audited 970 touched sources. |
+| Q1140 | Reserved-instruction replay, width-parametric split-load faults and translated SIG stores | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 22 proofs integrated. Serial checkpoint passed on 2,978 files and audited 992 touched sources. |
+| Q1141 | Active exit-wait replay, concrete illegal-instruction runs and additional translated accesses | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 15 proofs integrated. Serial checkpoint passed on 2,993 files and audited 1,007 touched sources. |
+| Q1142 | Active-exit register schedules, complete FENCE.I decoding and translated access cases | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 22 proofs integrated. Serial checkpoint passed on 3,015 files and audited 1,029 touched sources. |
+| Q1143 | Result-dependent clock policy, synchronized safety, concrete custom CSR reset and translated SIG reads | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 18 proofs integrated. Serial checkpoint passed on 3,033 files and audited 1,047 touched sources. |
+| Q1144 | Clock checks on actual rounds, forced WFI devices, reserved reset and translated accesses | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 19 proofs integrated. Serial checkpoint passed on 3,052 files and audited 1,066 touched sources. |
+| Q1145 | Certified cold-reset replay, translated SIG platform transactions, and store PMA source | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 14 proofs integrated. Serial checkpoint passed on 3,066 files and audited 1,080 touched sources. |
+| Q1146 | Cold-reset safety, actual CSR trap endpoints and translated SIG cases | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 8 proofs integrated. Serial checkpoint passed on 3,074 files and audited 1,088 touched sources. |
+| Q1147 | Symbolic FENCE.I, full WFI trap boundary and translated protection cases | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 14 proofs integrated. Serial checkpoint passed on 3,088 files and audited 1,102 touched sources. |
+| Q1148 | FENCE.I replay, actual slot 16 schedules and translated SIG protection | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | In targeted checking |
+
+### Earlier work queue
+
 | ID | Target File(s) | Scope & Goal | Key References | Status |
 |---|---|---|---|---|
 | `Q1` | `proofs/SailEquiv/MulEquiv_DivComposition.v` | Compose full Bare quiescent macros for `DIV`/`DIVU`/`REM`/`REMU`/`DIVW`/`DIVUW`/`REMW`/`REMUW` (`div_bare_step`, `divw_bare_step`) from `R_bare_boundary` | `MulEquiv_DivMacro.v`, `MulEquiv_DecodeFull.v`, `MulEquiv_FullComposition.v`, `StepEquiv.v` | `INTEGRATED` |
@@ -1138,6 +1216,66 @@ Before starting a task, the coordinator sets its status from `READY` to `CLAIMED
 | Q961 | ScalarAccessMenvcfgWriteMask.v, BoardMenvcfgFiomStcePreservation.v, ScalarAccessMenvcfgWriteBoundary.v | Check configured menvcfg writes and STCE latch compatibility | Q945, Q955 | INTEGRATED (arbitrary-value exact writing, reachable profile, Sv39/clock projections and sampled STIP frame checked) |
 | Q962 | ScalarAccessMachineMenvcfgWriteBody.v, ScalarAccessMenvcfgWriteBoundary.v | Compose machine menvcfg access, exact read and CSRRW/CSRRWI writeback | Q961 | INTEGRATED (source retirement, generated execution and latched post-state relation checked) |
 | Q963 | ScalarAccessSstatusWriteLift.v | Reduce arbitrary sstatus writes to the configured mstatus legalizer | Q960 | INTEGRATED (arbitrary-input mask, source legalization and generated lift checked; symbolic generated mstatus core remains) |
+| Q964 | ScalarAccessMenvcfgWriteBoundary.v, ScalarAccessBoardTrapCsrRound.v, ScalarAccessBoardMenvcfgWrite.v, ScalarAccessBoardExactPmaObservedMenvcfgWrite.v | Clock and replay machine menvcfg writes with the effective latched source state and projected control frame | Q962 | INTEGRATED (clocked and typed observed adapters passed; labelled reset replay checked) |
+| Q965 | ScalarAccessMstatusWriteFields.v, ScalarAccessMstatusWriteSd.v, ScalarAccessMstatusWriteLegalize.v | Prove generated symbolic mstatus and sstatus legalization under the reachable fixed profile | Q960, Q963 | INTEGRATED (arbitrary-word fields, SD, and actual configured legalizer runs checked) |
+| Q966 | ScalarAccessBoardExactPmaClintWordOddOffset*Fault.v, ScalarAccessBoardExactPmaClintWordMisaligned*Data.v | Replay first-byte CLINT LW/LWU/SW faults at the five word aliases plus one and plus three | Q950, Q953 | INTEGRATED (source, physical, clocked, observed and device adapters checked; labelled reset replay checked) |
+| Q967 | ScalarAccessMenvcfgModify.v, ScalarAccessMenvcfgModifyBody.v | Pair latched menvcfg set/clear instruction bodies | Q962 | INTEGRATED (all forms checked and used by Q964) |
+| Q968 | ScalarAccessMachineMenvcfgRead.v, ScalarAccessBoardExactPmaObservedMachineMenvcfgRead.v | Replay the four machine menvcfg zero-source reads with the full control frame | Q962 | INTEGRATED (actual observed matcher checked; labelled reset replay checked) |
+| Q969 | ScalarAccessMachineStatusWriteBody.v, ScalarAccessMachineStatusWriteHart.v | Pair arbitrary machine mstatus/sstatus CSRRW/I with related hart and source retirement | Q965 | INTEGRATED (source retirement, generated execution and full hart relation checked) |
+| Q970 | ScalarAccessBoardTrapCsrRound.v | Add checked status CSR clock target without changing legacy trap APIs | Q969 | INTEGRATED (CSRRW/I from actual observed retirement and labelled reset replay checked) |
+| Q971 | Compressed CLINT word LOAD | Extend offset-derived CLINT LW trap replay to C.LW/C.LWSP | Q966 | INTEGRATED (C.LW/C.LWSP clocked, observed and labelled replay checked) |
+| Q972 | ScalarAccessMachineStatusModifyBody.v, ScalarAccessBoardExactPmaObservedStatusModify.v | Exact mstatus/sstatus set and clear round from actual typed retirement | Q969, Q970 | INTEGRATED (register and immediate forms, zero-source rule and labelled reset replay checked) |
+| Q973 | ScalarAccessBoardExactPmaCompressedClintMisalignedWordStoreRound.v, ScalarAccessBoardExactPmaObservedCompressedClintMisalignedWordStore.v | Exact C.SW/C.SWSP misaligned CLINT word faults | Q966 | INTEGRATED (physical route, clocked round, exact device label and labelled reset replay checked) |
+| Q974 | ScalarAccessMcountinhibitRetiredState.v, ScalarAccessMachineMcountinhibitWriteBody.v, ScalarAccessBoardExactPmaObservedMcountinhibitWrite.v | Clock mcountinhibit writes with pre-write IR and post-write CY | Q973 | INTEGRATED (CSRRW/I from typed actual retirement checked; labelled reset replay checked) |
+| Q975 | ScalarAccessMachineMcountinhibitRead.v, ScalarAccessBoardExactPmaObservedMachineMcountinhibitRead.v | Replay mcountinhibit zero-source reads | Q973 | INTEGRATED (all four forms checked; labelled reset replay checked) |
+| Q976 | ScalarAccessBoardExactPmaClintW8SubwordLoadSource.v, ScalarAccessBoardExactPmaObservedClintW8SubwordLoad.v | First-fragment W8 CLINT faults at six subword offsets | Q966 | INTEGRATED (source, physical, clocked, observed and device outcome checked; labelled reset replay checked) |
+| Q977 | ScalarAccessBoardExactPmaClintW8PlusFourLoadSource.v, ScalarAccessBoardExactPmaClintW8PlusFourLoadFault.v, ScalarAccessBoardExactPmaObservedClintW8PlusFourLoad.v | Replay LD plus four with exact MMIO success-before-fault trace | Q976 | INTEGRATED (source, generated physical, clocked and typed replay checked) |
+| Q978 | ScalarAccessMachineCounterRead.v, ScalarAccessBoardExactPmaObservedMachineCounterRead.v | Exact pre-retirement mcycle/minstret zero-source read replay | Q974 | INTEGRATED (all four forms and labelled reset dispatch checked) |
+| Q979 | ScalarAccessMachineMcountinhibitModifyBody.v, ScalarAccessBoardExactPmaObservedMcountinhibitModify.v | Exact mcountinhibit set/clear from actual retirement | Q974 | INTEGRATED (all four forms and labelled reset dispatch checked) |
+| Q980 | ScalarAccessBoardExactPmaMmioTraceReplay.v, ScalarAccessBoardExactPmaLabelledMmioTraceReplay.v | Keep the ordered MMIO list in the labelled reset replay | Q977 | INTEGRATED (exact trace schedule and extended reset dispatch checked) |
+| Q981 | Machine counter write bodies | Match mcycle/minstret CSR writes and retirement accounting | Q978 | CLAIMED (senvcfg; explicit minstret suppression under study) |
+| Q982 | CLINT SD subword store faults | Pair announce checks and the first rejected byte/halfword | Q976 | CLAIMED (clint; data stage in progress) |
+| Q1021 | Packed pmpcfg0 and pmpcfg2 board replay | Extend paired CSR writes to exact observed replay | Q1020 | INTEGRATED (matched, typed, observed and labelled CSRRW/I checked) |
+| Q1022 | Indexed pmpaddr board replay | Extend pmpaddr0 to all sixteen entries with the slot 16 guard | Q1020 | INTEGRATED (indexed body, matched and typed rounds, labelled replay checked) |
+| Q1023 | Odd halfword CLINT window | Extend the source fragment proof to the CLINT aperture | Q1020 | INTEGRATED (source through typed observation and labelled reset dispatch checked) |
+| Q1024 | Slot 16 trace preservation | Carry the backing guard through framed or safe configuration writes | Q1020 | INTEGRATED (exact reset and finite safe-trace schedules checked) |
+| Q1025 | Packed pmpcfg set/clear | Check both banks and four register/immediate forms | Q1021 | INTEGRATED (all four forms in both banks through labelled reset dispatch checked) |
+| Q1026 | Indexed pmpaddr set/clear | Check all sixteen addresses and zero-source read behavior | Q1022 | INTEGRATED (typed clocked observation and both reset replay targets checked) |
+| Q1027 | CLINT W4/W8 split window | Generalize first W1/W2 fault handling across the aperture | Q1023 | INTEGRATED (source, generated physical, clocked observation and both reset replays checked) |
+| Q1028 | PMP CSR privilege faults | Match S/U rejection of implemented machine PMP CSRs | Q1021, Q1022 | INTEGRATED (typed clocked observation and both reset replay targets checked) |
+| Q1029 | Shared PMP clocked round | Reuse the same proved fetch/retire wrapper across PMP writes and modifications | Q1021, Q1022, Q1025 | INTEGRATED (shared round and all four specializations checked) |
+| Q1030 | Unimplemented PMP CSRs | Check RV64 parity and configured PMP entry bounds on invalid addresses | Q1028 | INTEGRATED (typed clocked observation and both reset replay targets checked) |
+| Q1031 | Compressed CLINT split window | Lift the W1/W2 first-fragment fault result through typed C.LW/C.LD/C.SW/C.SD and SP forms | Q1027 | INTEGRATED (matched-fetch, typed observation, and both reset replays checked) |
+| Q1032 | Safe packed PMP traces | Certify safe slot 16 events in actual pmpcfg0 and pmpcfg2 write traces | Q1024 | INTEGRATED (register and scalar-board handlers checked) |
+| Q1033 | CLINT W4 routing | Classify accepted and rejected first W4 fragments across the CLINT window | Q1027 | INTEGRATED (W4 width classification and rejected transactions checked) |
+| Q1034 | Typed packed PMP traces | Lift packed configuration event safety to actual typed CSR instruction bodies | Q1032 | INTEGRATED (all six typed forms checked) |
+| Q1035 | CLINT split W8 first word fault | Prove source and generated Sail stop on a rejected first W4 fragment | Q1033 | INTEGRATED (base and compressed ordered reset replay checked) |
+| Q1036 | CLINT split W8 ordered prefix | Classify accepted first W4 and rejected second W4 routing | Q1033 | INTEGRATED (accepted-first bus traces and base/compressed matched-fetch rounds checked) |
+| Q1037 | Active Sail trace safety | Compose certified fetch, dispatch, decode and execution traces across the base active shell | Q1034 | INTEGRATED (active shell and canonical tick suffix checked) |
+| Q1038 | Interrupt phase trace safety | Certify register effects in breakpoint reentrancy and interrupt dispatch | Q1037 | INTEGRATED (canonical reentrancy and zero-mie dispatch checked) |
+| Q1039 | CLINT split W8 second PMP denial | Check the successful read prefix and the empty store trace when the second W4 permission denies | Q1036 | INTEGRATED (base and compressed ordered reset replay checked) |
+| Q1041 | Sail retirement trace safety | Extend certified active and interrupt-update fragments through successful try_step retirement | Q1038 | INTEGRATED (successful try_step and actual scalar-handler trace checked) |
+| Q1043 | Pending interrupt trace safety | Certify the board read_mip and update_mip phases | Q1041 | INTEGRATED (read_mip, update_mip and Machine pending-set dispatch checked) |
+| Q1049 | CLINT W8 first PMP and general store denial | Cover first PMP denial anywhere inside the aperture and second PMP store denial independent of register decode | Q1039 | COMPILED (source and Bare virtual paths checked for first denial and generalized second store denial; ordered replay in check) |
+| Q1050 | Clocked packed PMP event safety | Compose actual CSR, fetch, interrupt and retirement trace certificates | Q1043 | COMPILED (exact aligned and split RAM fetch and packed clock composition checked) |
+| Q1051 | Certified slot 16 schedule | Discharge each round's input and trace obligations from the invariant established by earlier rounds | Q1050 | COMPILED (generic schedule and exact ordered reset replay checked) |
+| Q1052 | Narrow CLINT split PMP denial | Extend first-load and any-fragment store PMP-denial coverage to W1/W2 native chunks | Q1049 | COMPILED (store source and generated physical checked; downstream in check) |
+| Q1053 | Indexed PMP address event safety | Certify actual CSR read/modify/write events and clocked instruction rounds for every implemented address | Q1050 | COMPILED (all six forms checked with certified fetch) |
+| Q1054 | Retired CSR schedule certificate | Construct the actual successful retirement and clocked traces from checked active-phase certificates | Q1051, Q1053 | COMPILED (generic retirement and exact board CSR certificates checked) |
+| Q1055 | Exact narrow CLINT split classification | Derive the PMP/device-fault branch from the split geometry and permissions | Q1052 | INTEGRATED (ordinary and compressed load/store classification checked in ordered replay) |
+| Q1056 | Exact W8 CLINT branch classification | Resolve PMP checks and W4 device routing for ordinary and compressed load/store | Q1049, Q1055 | INTEGRATED (ordinary and compressed load/store classification checked in ordered replay) |
+| Q1057 | Typed exact-board PMP CSR certificates | Derive the schedule certificate for all packed and indexed CSR forms | Q1054 | COMPILED (typed certificates checked) |
+| Q1058 | Canonical PMP CSR replay certificates | Construct the active phase and certified reset schedule from actual Sail phase runs | Q1057 | INTEGRATED (canonical typed phases derive labelled input and guard-threaded reset replay) |
+| Q1059 | CLINT aligned PMP denial | Match aligned ordinary and compressed operations whose PMP check denies the access | Q1056 | INTEGRATED (ordered empty-device trace and exact trap address) |
+| Q1060 | CLINT split geometry | Classify ordinary and compressed misaligned widths from the aperture and alignment | Q1055, Q1056 | INTEGRATED (ordinary and compressed geometry-only classifiers and ordered dispatcher) |
+| Q1061 | CLINT aligned device rejection | Match allowed PMP checks followed by native device rejection for unsupported widths or offsets | Q1059 | INTEGRATED (ordinary and compressed native load/store rejection classification in ordered replay) |
+| Q1062 | PMP denied-trap event certificates | Derive slot 16 event safety for typed illegal CSR execution and nonretiring rounds | Q1058 | COMPILED (Machine and Supervisor trap wrappers and the exact Machine unimplemented round checked) |
+| Q1063 | CLINT aperture edge PMA faults | Derive denial before any device transaction when a scalar access crosses an aperture edge | Q1060 | INTEGRATED (ordinary and compressed load/store in ordered reset replay) |
+| Q1068 | CLINT native register success | Derive the register and ordered transaction from the decoder for ordinary and compressed load and store | Q1061 | INTEGRATED (all four observed matchers) |
+
+
+
+
 
 
 
@@ -6783,3 +6921,2106 @@ agreement for the generated mstatus core serves both CSR addresses.
 
 The 1878-source serial build exited successfully. Build log:
 `/tmp/opencode/q963-full.log`.
+
+
+### Q964–Q973. Verified 1906-source serial roster
+
+All six machine menvcfg CSR forms now have exact labelled reset replay,
+including effective writes which disable STCE and retain the sampled
+STIP in the source software-pending state. The four zero-source read
+forms also have a full-control round. Machine mstatus and sstatus each
+have actual labelled replay for all six write/set/clear forms. The
+configured generated legalization uses the arbitrary-word field equality,
+the proven old status profile, and exact SD synchronization.
+
+CLINT word fault replay covers all five word aliases at offsets one, two,
+and three for base LW/LWU/SW and compressed C.LW/C.LWSP/C.SW/C.SWSP.
+It preserves the real fetch width and records just the first rejected
+data transaction. Loads require PMP permission for the executed
+fragment, and stores check every fragment at announce time.
+
+The 1906-source serial build exited successfully. Build log:
+`/tmp/opencode/q973-full.log`.
+
+
+### Q974–Q976. Verified 1919-source serial roster
+
+Machine mcountinhibit CSRRW/I from actual retirement uses the old
+inhibit register for the IR latch and the written register for CY.
+The four zero-source read forms also replay exactly with full control
+preservation. The common CSR round uses the appropriate retire snapshot
+for this target and retains the earlier trap and status round interfaces.
+
+Base LD at MSIP[0], mtimecmp[0] and mtime plus one, two, three, five,
+six, or seven now has exact labelled reset replay of the first rejected
+subword, without a permission premise for the later unexecuted chunks.
+At offset four the source and generated physical proofs preserve the
+distinct W4 routes: MSIP rejects the first fragment; either timer
+returns its high half before the next address faults.
+
+The 1919-source serial build exited successfully. Build log:
+`/tmp/opencode/q978-full.log`.
+
+
+### Q977–Q980. Verified 1929-source serial roster
+
+All six machine mcountinhibit CSR forms are in labelled reset replay.
+Its writes still use pre-write IR for retirement and post-write CY
+for the cycle tick. Machine mcycle and minstret zero-source reads
+return the execution-stage counter, before the completing macro's
+retirement and cycle updates.
+
+The list-valued MMIO replay embeds earlier labelled rounds and adds
+the actual LD plus four routes. MSIP has a singleton W4 fault. Each
+timer route records the successful high-half W4 read followed by the
+next-address W4 BusFault. The combined reset theorem retains the ordered
+MMIO list, exact source observation and architectural outcome, and lifts
+the replay into the relaxed board. The prior singleton-compatible replay
+remains available.
+
+The 1929-source serial build exited successfully. Build log:
+`/tmp/opencode/q980-full.log`.
+
+
+### Q981–Q998. Verified 1959-source serial roster
+
+Machine mcycle/minstret CSRRW/I is checked through the typed observed
+outcome matcher. The shared counter round uses the written value in the
+body, retains CY behavior, and suppresses this instruction’s retirement
+increment when it writes minstret. The four set/clear forms also passed
+through the typed observed matcher in q988. Zero-source set/clear preserves
+the sampled IR latch. The combined reset dispatch passed in q995.
+
+Base SD at CLINT offsets one, two, three, five, six and seven is checked
+at source and physical stages. The generated address announcements
+check all PMP fragments before the first data write. That write rejects
+with a single W1 or W2 BusFault carrying the matching low source bits.
+Virtual, clocked and typed observation adapters passed in q985. The
+single-transaction CLINT outcome dispatch and generic ordered store-fault
+evidence passed in q987.
+
+The SD plus four source semantics passed in q986. Both W4 fragments
+are permission-checked before data effects. MSIP rejects its first
+fragment, while either timer keeps the first high-half device update
+through the terminal W4 fault. The typed clocked proof preserves that
+updated CLINT state through trap handling and tick. The labelled reset
+matcher retains the ordered successful write followed by the fault, with
+the terminal address as the exact trap value.
+
+The generated permission checks and instruction bodies for cycle, time
+and instret aliases now pass for both allowed and denied zero-source
+read forms. The denied S/U observed outcome passes in q991 and preserves
+the instruction word as the illegal-instruction trap value. Exact successful
+M/S/U reads and attempted writes to the read-only aliases passed through
+the complete typed labelled reset dispatch in q995. The legal time alias
+returns the pre-tick device value. Rejected alias writes preserve the raw
+instruction as the trap value for all six write-capable forms.
+
+The 1959-source serial build exited successfully. Build log:
+`/tmp/opencode/q998-full.log`.
+
+### Q999–Q1020. Verified 1999-source serial roster
+
+The C.SD/C.SDSP six-offset and plus-four typed rounds passed in q999
+and q1002. The singleton outcome matcher for the six subword offsets
+passed in q1000. The ordered plus-four reset dispatch passed in q1002.
+
+The privilege-only denied read matchers for the machine counters and
+counter enables, including U-mode access to scounteren, passed in q1002.
+The common labelled reset dispatch passed in q1002. The corresponding
+C.LD/C.LDSP six-offset and plus-four paths passed typed checking in q1003
+and labelled reset checking in q1004. Odd-address LH/LHU and SH source,
+actual instruction and typed clocked proofs passed through q1006. Loads
+check the first W1 fragment before its BusFault. Stores precheck both W1
+fragments before recording the same first-width fault. Their common
+device outcome dispatch passed in q1008 and labelled reset dispatch
+passed in q1009.
+
+PMP symbolic address writes now match the generated 54-bit mask and
+lock handling. The actual pmpaddr0 CSR dispatch and the arbitrary
+entry 0 through 14 selected projection passed in q1008. The address
+proof for entry 15 requires backing Sail slot 16 to be unlocked or
+non-TOR. This invariant is absent from the current boundary relation.
+The full R_pmp address-write preservation theorem passed in q1013.
+The actual packed configuration CSR matches byte legalization and frames
+all 64 backing slots. Its source R_pmp relation passed in q1015. The
+local backing-slot guard holds at exact reset and is preserved by the
+actual configuration writes checked in q1016. The pmpaddr0 CSRRW/I
+typed clocked and observed matchers passed through q1016, with the
+labelled reset dispatch checked in q1018.
+
+The full-aperture aligned W1/W2 load/store fault proofs passed through
+typed observation in q1018. Their device outcome dispatch passed in q1019.
+These rules cover LB/LBU/SB and aligned LH/LHU/SH throughout the CLINT
+window. The earlier exact split rules cover odd halfwords at the modeled
+slots. The broader odd-halfword source draft is saved at
+`/tmp/opencode/ScalarAccessBoardExactPmaClintOddHalfwordWindowSource-draft.v` and is outside the proof roster.
+The pmpcfg0 and pmpcfg2 CSRRW/I machine execution, source retirement and
+old packed readback passed in q1018. The packed configuration board
+adapters were scoped out at this checkpoint.
+
+The bounded pmpaddr CSR theorem covers all sixteen generated addresses.
+It checks exact read and writeback and preserves the full source PMP
+relation. The last address carries the explicit backing-slot guard.
+The complete 1999-source serial build exited successfully in q1020.
+Build log: `/tmp/opencode/q1020-full.log`.
+
+### Q1021–Q1024. PMP write replay and CLINT odd halfwords
+
+Exact labelled reset replay accepts machine CSRRW and CSRRWI for
+pmpcfg0, pmpcfg2, and all sixteen pmpaddr addresses. The typed retirement
+bridges recover the actual fetch and preserve the exact board boundary.
+The pmpaddr15 case requires backing slot 16 to be unlocked or non-TOR.
+A separate finite-schedule theorem derives this guard from reset whenever
+each actual write to the backing configuration register installs a safe
+slot 16 byte.
+
+The odd halfword CLINT source and generated physical proofs cover accesses
+whose two bytes fit inside the window. A load needs permission for its
+first byte, which faults. A store checks both byte permissions before its
+first data write faults, and its device observation uses the normalized
+low byte.
+
+Targeted serial build logs are in `/tmp/opencode/q1024-serial.log` and
+`/tmp/opencode/q1024-serial2.log`.
+
+### Q1023–Q1025. Extended reset dispatch
+
+Odd-address LH, LHU and SH within the CLINT window now replay from typed
+Sail observations in both exact reset schedules. The source observation
+keeps the first rejected byte, and the device trace carries the normalized
+store byte. The ordered MMIO schedule retains the same architectural trap.
+
+Machine CSRRS, CSRRC, CSRRSI and CSRRCI now replay exactly for pmpcfg0 and
+pmpcfg2. A zero source reads the old packed value and leaves the packed
+configuration unchanged. A nonzero source combines its bits with the old
+value before legalization. The trace-aware reset theorem can discharge the
+pmpaddr15 guard directly from safe configuration writes in the schedule.
+
+The shared reset and MMIO replay targets passed in
+`/tmp/opencode/q1024-serial5.log`.
+
+### Q1026, Q1028–Q1030. Indexed PMP set/clear and rejected accesses
+
+The exact labelled and ordered MMIO reset replays include all sixteen
+pmpaddr addresses for CSRRS, CSRRC, CSRRSI and CSRRCI. A zero source reads
+back the old value without writing. The slot 16 guard applies to actual
+writes to pmpaddr15. The packed configuration and indexed address
+rounds now share fetch, execution, retirement and clock composition.
+
+The same replays include S/U attempts to access the implemented PMP CSRs
+and M/S/U attempts to access unimplemented pmpcfg and pmpaddr slots.
+Typed rejection preserves the encoded instruction as the illegal trap
+value for all six CSR instruction forms.
+
+The updated reset and MMIO replay targets passed in
+`/tmp/opencode/q1024-serial8.log`.
+
+The full 2026-source serial proof roster passed. Build log:
+`/tmp/opencode/q1030-full.log`.
+
+### Q1027. CLINT split faults across the window and ordered PMP guard discharge
+
+Both exact reset replays now cover typed base W4/W8 loads and stores whose
+access range fits inside the CLINT window and whose native split width is
+W1 or W2. The source and generated Sail fault on the first fragment.
+Loads require the first read permission, and stores check every fragment
+permission before the first data write. The architectural trace retains
+the original fault address and the device trace carries the fragment width
+and normalized store payload.
+
+The ordered MMIO reset theorem now derives the pmpaddr15 backing slot
+16 guard from reset when the schedule's events satisfy
+`scalar_pmp_slot16_event_safe`. The 2033-source serial proof roster
+passed in `/tmp/opencode/q1031-full.log`.
+
+### Q1032. Packed PMP CSR write event safety
+
+For actual Sail pmpcfg0 and pmpcfg2 writes starting with a safe backing
+slot 16, every event in the packed configuration update and subsequent
+readback satisfies `scalar_pmp_slot16_event_safe`. The theorem applies
+to a run of `Sail.write_CSR` under the exact scalar-board physical handler.
+The targeted serial build passed in `/tmp/opencode/q1032-pmpcfg-trace.log`.
+
+### Q1033. W4 CLINT routing
+
+An in-window W4 fragment is accepted by the Sail CLINT width decoder
+at offsets 0, 0x4000, 0x4004, 0xBFF8, and 0xBFFC. At the other
+in-window offsets the device returns `BusFault` and keeps its state
+for either a read or a write. The width classification and rejection
+theorems passed in `/tmp/opencode/q1033-targets.log`.
+
+### Q1031. Compressed CLINT split faults
+
+Both exact reset replays now include the ordinary and SP forms of C.LW,
+C.LD, C.SW, and C.SD when the complete access fits in the CLINT window
+and the native W1/W2 first fragment faults. The proof uses the actual
+compressed fetch and typed Sail execution and reuses the base physical
+fragment proofs. The typed observation and outcome targets passed in
+`/tmp/opencode/q1033-compressed-observed.log`. Both replay targets
+compiled in `/tmp/opencode/q1034-targets.log`.
+
+### Q1034. Typed packed PMP instruction-body event safety
+
+Actual Sail execution of CSRRW, CSRRWI, CSRRS, CSRRSI, CSRRC, and CSRRCI
+against pmpcfg0 and pmpcfg2 preserves the slot 16 event condition from
+a safe starting state, including the zero-source read-only cases.
+The checked statements cover the instruction bodies under the exact
+scalar-board physical handler. The targeted checks are in
+`/tmp/opencode/q1034-targets.log` and `/tmp/opencode/q1034-modify-target.log`.
+
+### Q1036. Split W8 with a successful first word
+
+For a misaligned in-window W8 with native W4 fragments, an accepted
+first fragment starts at the high word of MTIMECMP or MTIME. The second
+fragment is rejected. The checked bus traces give a successful W4
+operation followed by the fault, and the store trace retains the
+completed high-word update.
+
+The full 2042-source serial proof roster passed in
+`/tmp/opencode/q1036-full.log`.
+
+### Q1037. Base active-shell event safety
+
+The generated active base-instruction shell produces a slot 16 safe
+trace when the supplied dispatch, reentrancy, fetch, decode, and
+instruction-body traces are safe. The checked composition includes
+the shell's register reads and next-PC write. The full clocked round
+still requires the individual certificates for its other phases.
+The shell target passed in `/tmp/opencode/q1037-active-target.log`.
+
+The canonical Sail tick has a checked safe event trace under the
+scalar-board physical handler. The resulting macro theorem transfers a
+safe actual `try_step` trace to the corresponding always-ticking macro
+trace. The same target batch checked the base matched-fetch CLINT W8
+load/store rounds that derive their accepted first-word timer from the
+generic split address. See `/tmp/opencode/q1037-next-targets.log` for
+those successful targets.
+
+The compressed C.LD/C.LDSP and C.SD/C.SDSP matched-fetch rounds also
+derive their timer target from the generic accepted split address.
+Their dedicated target passed in `/tmp/opencode/q1036-compressed-prefix.log`.
+
+### Q1035 and Q1039. Split W8 first-fragment and second-PMP faults
+
+For a split W8 wholly inside the CLINT window whose first W4 is rejected
+by the device, the source and generated Sail stop on that fragment.
+The Bare virtual access, active execution and matched-fetch rounds
+checked with the same fault address. Stores require both fragment
+permissions before reaching the first device write.
+
+When the first word is a valid timer high word and the second PMP
+check denies access, the source load's trace contains the successful
+first read and no second device transaction. The source store faults
+before either store goes to the device. Both source results and the
+first-fragment rounds passed in `/tmp/opencode/q1039-clint-targets.log`.
+
+### Q1038. Interrupt phase event safety
+
+The breakpoint reentrancy phase produces a safe event trace for every
+starting state. Interrupt dispatch has a checked certificate when
+`mie = 0`, and the generic dispatch theorem derives safety from a
+safe `getPendingSet` trace. The check is in the interrupt target of
+`/tmp/opencode/q1040-targets.log`.
+
+The typed base observations for first-W4 device faults and the generated
+physical load proof for second-PMP denial passed. The full 2055-source
+serial roster passed in `/tmp/opencode/q1040-full.log`.
+
+### Q1041. Successful Sail try_step trace composition
+
+The actual successful `try_step` trace is safe if the interrupt-update
+and active execution fragments are safe. The checked composition
+covers counter sampling, PC and instret updates, and the retirement
+event and trigger bookkeeping. The scalar-handler corollary identifies
+the observed trace by determinism. The check is in the TryStep target
+of `/tmp/opencode/q1041-targets.log`.
+
+The base first-W4 device fault is included in ordered MMIO reset replay
+as a fault transaction with an empty successful prefix. The load
+and store retain the original fault address, and the store exposes
+the normalized first word. The replay target compiled in
+`/tmp/opencode/q1042-targets.log`.
+
+### Q1039. Generated W8 second-PMP fault
+
+The generated Sail physical load stops on the denied second PMP check
+after its first timer read. The store's physical announce stops on
+the denied check before issuing either store. The Bare virtual lifts
+preserve the second fragment address for the architectural trap.
+The store and virtual targets compiled in `/tmp/opencode/q1043-targets.log`.
+
+### Q1044–Q1045. Compressed first-W4 replay and checked clock phases
+
+The first rejected W4 device access is now included in ordered reset
+replay for C.LD/C.LDSP and C.SD/C.SDSP. The split classification derives
+the native W4 residue and identifies either a timer high-word decode or
+a first-fragment decoder rejection. These targets compiled in
+`/tmp/opencode/q1044-targets.log`.
+
+The base W8 second-PMP-denial load and store matched-fetch rounds passed
+with their different MMIO traces and the same second-fragment trap
+address. The exact board `read_mip` and `update_mip` event certificates
+passed under the board's MISA.S condition. The update certificate
+covers STCE and the platform callback and can discharge that phase of
+the successful `try_step` proof. These four targets passed in
+`/tmp/opencode/q1045-targets.log`.
+
+### Q1046–Q1048. Ordered reset replay for second PMP denial
+
+Base LD/SD and compressed C.LD/C.LDSP/C.SD/C.SDSP with a timer high-word
+first fragment now replay from reset when the second W4 PMP check denies.
+A load retains its successful first W4 read. A store has an empty MMIO
+trace because the announce phase denies before the write. Both report
+the second fragment as the architectural trap value. The schedule still
+projects the typed outcomes and executes in the relaxed board relation.
+
+Machine interrupt dispatch event safety now covers nonzero as well as
+zero `mie` under the exact board's MISA.S condition. The aligned fetch
+shell composes certified check and access fragments. The full 2082-source
+serial roster passed in `/tmp/opencode/q1048-full.log`.
+
+### Q1049–Q1050. Full-window PMP denial and packed PMP clock traces
+
+For Bare W8 accesses confined to CLINT and split into native W4 fragments,
+the source and generated Sail paths now agree when PMP denies the first
+fragment anywhere in the aperture. The load and store both retain the
+original trap value and have no MMIO transactions. The ordinary and
+compressed clocked store proofs also cover second-fragment PMP denial
+anywhere in the aperture. The announce phase checks both fragments before
+the device write and returns the second address with no MMIO transactions.
+Those typed and ordered matcher targets passed in
+`/tmp/opencode/q1052-targets.log`.
+
+The packed PMP CSR clock composition covers all six write/set/clear forms.
+It derives the slot 16 precondition for execute from the initial state,
+the checked interrupt update, and the certified fetch. It compares the
+actual retirement and clocked traces. The composition passed in
+`/tmp/opencode/q1051-targets.log`. The update/sample register frame, PMP
+lookup trace, and split fetch shell also passed their targeted builds.
+
+### Q1051–Q1053. Certified ordered replay and narrow split stores
+
+The certified schedule theorem derives the accepted input, event safety,
+and the next slot 16 guard at each boundary. Its reset corollary supplies
+the initial guard. The exact ordered MMIO replay checks a schedule whose
+round certificates can depend on that guard and returns the projected
+outcomes, ordered MMIO traces, final relation, and final slot 16 guard.
+
+The full-aperture second-PMP-denied W8 store matcher is part of the checked
+labelled dispatcher for ordinary and compressed stores. Source and
+generated physical leaves also check stores split into W1/W2 when PMP
+denies any fragment after allowing all preceding fragments. The
+announcement stops at that address and produces no device transactions.
+These targets passed in `/tmp/opencode/q1053-targets.log`; that targeted
+batch also reported a separate board-fetch proof error.
+
+The full 2111-source serial roster passed in `/tmp/opencode/q1054-full.log`.
+Ordered reset replay now includes first-PMP-denied W8 loads and stores
+for LD/SD and C.LD/C.LDSP/C.SD/C.SDSP across the CLINT window. No MMIO
+operation takes place, and the trap value is the original access address.
+
+### Q1054–Q1055. Exact fetch and all indexed PMP CSR event certificates
+
+The exact machine-mode Bare fetch proof now builds its aligned W4 or
+two-W2 physical reads from the RAM, PMP, PMA and HTIF premises. It
+certifies the actual fetch trace used by the packed PMP CSR clock proof.
+
+All sixteen indexed PMP address CSR instructions now have checked
+read/write and successful typed execution event certificates for the six
+write/set/clear forms. Their clock composition uses the regular
+interrupt, decode, retirement and clock phases with a certified fetch.
+The indexed CSR certificate itself needs only the implemented index
+bound for PMP slot contents. Source/Sail equality of a pmpaddr15 write
+still needs the backing slot 16 guard, which is tracked by schedule
+replay. The exact fetch and indexed clock targets passed in
+`/tmp/opencode/q1055-targets.log`.
+
+The full 2137-source serial roster passed in `/tmp/opencode/q1056-full.log`.
+The roster covers ordinary and compressed ordered MMIO matchers for
+in-window narrow splits. Store cases use the earliest denied W1/W2 PMP
+fragment and perform no MMIO writes. The load cases use a denial of the
+first W1/W2 PMP fragment and perform no MMIO reads. The exact trap value
+is the denied fragment's address. The classification and dispatcher
+that derive these cases from permissions remain in check.
+
+The strengthened exact-board fetch setup carries the fetch domain,
+machine privilege, and ELP from the incoming state through interrupt
+update, retirement sampling, and actual fetch. The packed and indexed
+PMP clock proofs use this setup. The general exact-board CSR certificate
+now constructs a safe scheduled round from the certified execute and
+active phases. Its retirement and clock traces come from the checked Sail
+programs and the one-tick input condition. The corresponding Q1056
+targets passed before the narrow store classification target.
+
+### Q1057. Typed PMP CSR round certificates
+
+The exact-board certificate now handles each typed packed PMP configuration
+and indexed PMP address CSR write, set and clear form. It derives the round's
+slot 16 event safety from the initial RAM-fetch domain, machine privilege,
+ELP and the actual Sail phase runs. The packed configuration certificate
+uses the incoming slot 16 guard. The indexed-address certificate uses the
+implemented CSR index bound and certifies the trace without that guard.
+The source/Sail relation still tracks the backing slot guard for pmpaddr15
+writes. The typed certificate compiled in
+`/tmp/opencode/q1057-targets.log`.
+
+The full 2146-source serial roster passed in
+`/tmp/opencode/q1058-full.log`. It includes the typed PMP CSR round
+certificates, classified narrow loads and classified W8 stores. Each
+of those CLINT classifiers covers the ordinary and compressed forms.
+The classified dispatcher still depends on the complementary store
+and load classifiers.
+
+### Q1058. Canonical PMP CSR active phase
+
+The checked canonical constructor assembles the actual Sail active run
+from interrupt dispatch, reentrancy, fetch and typed execute results.
+The packed and indexed CSR corollaries now derive the one-round
+certificate from these phase runs without a supplied active-phase run
+or outcome. Both canonical targets passed in
+`/tmp/opencode/q1058-targets.log`. The schedule replay corollary
+depends on this construction and is being checked separately.
+
+### Q1059. Classified CLINT split branches in ordered replay
+
+The full 2155-source serial roster passed in
+`/tmp/opencode/q1059-full.log`. The exact labelled MMIO dispatcher
+now accepts the classified narrow and W8 word-split inputs for ordinary
+and compressed loads and stores. The classifiers select the branch
+from PMP permissions and CLINT register decoding. They preserve any
+successful first read or write before a later rejection and distinguish
+PMP denials that produce no device request. The compiled geometry
+theorem derives the narrow or two-W4 shape from an in-window misaligned
+address and width. Its observed round adapters are in check.
+
+### Q1058–Q1059. PMP CSR certificates threaded through reset replay
+
+The checked exact reset replay for a schedule of packed or indexed PMP
+CSR instructions now obtains each round's event safety from the actual
+Sail phase witnesses and the guard established at the previous
+boundary. It returns matching source observations, ordered MMIO,
+final memory and the final slot 16 guard. This corollary still takes
+the existing labelled replay input for each round. The subsequent
+corollary that derives that input from the typed phases is in check.
+The certified reset replay compiled in
+`/tmp/opencode/q1059-targets.log`.
+
+### Q1060. CLINT geometry and aligned PMP faults in reset replay
+
+The full 2177-source serial roster passed in
+`/tmp/opencode/q1060-full-retry.log`. For an in-window misaligned
+load or store, the ordinary and compressed matchers now derive the
+split shape from the permitted width and the address alignment, then
+replay the ordered MMIO trace for the resulting PMP and device path.
+Aligned ordinary and compressed operations whose PMP check denies
+access also enter the ordered reset replay. Their trap value is the
+original address, and the device trace is empty.
+
+### Q1061. PMP CSR reset replay derived from observed phases
+
+The typed PMP CSR reset replay now derives both the observed labelled
+input and the guarded event certificate from the actual Sail phase
+witnesses. The schedule specifies a fixed tick and disables forced
+wait exit; the proof uses the actual fetch, CSR execution and interrupt
+phase runs. The result retains exact outcomes, ordered observations,
+the source lift and slot 16 safety at every boundary. This corollary
+passed in `/tmp/opencode/q1060-targets.log`. Separate checked lemmas
+cover the Illegal Instruction execute trace of denied and unimplemented
+PMP CSR operations and lift safety through the outer exception control
+given a safe handler trace.
+
+The full 2180-source serial roster passed in
+`/tmp/opencode/q1061-full.log` with the phase-derived reset replay,
+the denied PMP CSR execute safety lemma and the outer exception control
+safety lemma.
+
+### Q1062. Native CLINT rejection and nonretiring PMP phases
+
+The full 2190-source serial roster passed in
+`/tmp/opencode/q1062-full.log`. The native CLINT decoder classifies
+aligned widths and register offsets. Checked source and generated
+store paths retain the singleton rejected write through ordinary and
+compressed matched-fetch rounds. The native load path has checked
+source and generated physical proofs. The PMP certificate also covers
+the actual denied active phase and the generic nonretiring
+instruction shell given certified trap-handler phases.
+
+### Q1063. Aligned CLINT fault classification in ordered replay
+
+The full 2202-source serial roster passed in
+`/tmp/opencode/q1063-full.log`. The aligned ordinary and compressed
+load and store classifiers derive the exact fault case from the
+native PMP check and CLINT decoder. PMP denial has an empty device
+trace. When PMP allows an unsupported width or register offset, the
+trace contains the singleton rejected read or write. The Machine
+synchronous trap core now has a checked slot 16 certificate. The
+delegation and complete Machine PMP trap round remain in check.
+
+### Q1064. Checked CLINT aperture load faults and exception delegation
+
+The full 2208-source serial roster passed in
+`/tmp/opencode/q1064-full.log`. The geometry proof covers positive
+scalar accesses up to eight bytes at either CLINT aperture edge.
+A crossing fails the Sail PMA check before any CLINT transaction.
+The Bare load proof and its ordinary and compressed observed-round
+matchers preserve the empty ordered device trace. Aligned accepted
+load and store addresses also have checked CLINT register classifiers.
+The PMP exception delegation trace now preserves slot 16 safety.
+
+### Q1065. Checked Machine exception trace and native CLINT route cases
+
+The full 2211-source serial roster passed in
+`/tmp/opencode/q1065-full.log`. The Machine exception wrapper preserves
+slot 16 safety through actual delegation, synchronous trap handling
+and the generated next-PC write. The observed unimplemented PMP phase
+also determines the architectural outcome. The native CLINT route
+classifier distinguishes PMP denial, permitted decoder rejection and
+permitted access to a supported register.
+
+### Q1066. Unified CLINT aperture routing and successful native loads
+
+The full 2215-source serial roster passed in
+`/tmp/opencode/q1066-full.log`. One classifier covers all scalar
+load and store ranges that touch the CLINT aperture. It identifies
+PMA denial across either edge and splits interior ranges by
+alignment, PMP and decoder result for native accesses, and by
+fragment width for misaligned accesses. Ordinary and compressed
+native load replay now derive the accepted register from the decoder
+and record the exact singleton ordered read. The ordinary store
+proof also derives its register and exact singleton ordered write.
+
+### Q1067. CLINT aperture edge branches in ordered reset replay
+
+The full 2217-source serial roster passed in
+`/tmp/opencode/q1067-full.log`. Ordinary and compressed loads and
+stores that cross either CLINT edge now dispatch directly in the
+ordered reset replay. The observed rounds retain the architectural
+fault address and an empty device trace. A source theorem also
+covers every misaligned Bare load intersecting CLINT, using the
+crossing PMA denial or the applicable interior split proof.
+
+### Q1068. Native CLINT success in ordered reset replay
+
+The full 2219-source serial roster passed in
+`/tmp/opencode/q1068-full.log`. Ordinary and compressed aligned
+load and store rounds now use the native decoder to select the
+register in the labelled ordered replay. The successful cases retain
+their single ordered device transaction and, for stores, the exact
+device state update. The unified Bare source store proof covers
+misaligned requests intersecting either aperture edge and all
+interior split cases, including a committed prefix before faulting.
+
+### Q1069. Whole-aperture Bare source and exact Machine PMP round
+
+The full 2226-source serial roster passed in
+`/tmp/opencode/q1069-full.log`. Every scalar Bare load or store
+intersecting CLINT now has a source execution and ordered bus
+route witness. In the aligned case the PMP and decoder results
+compute the access outcome. In the misaligned case the source
+execution traps, preserving the ordered effects of any accepted
+device prefix. The exact Machine unimplemented PMP CSR certificate
+uses the actual interrupt, fetch and execute phases and the
+nonretiring handler and tick to prove slot 16 event safety for the
+round. The Supervisor synchronous trap core and exception wrapper
+also passed their event-safety proofs.
+
+### Q1070. Mixed PMP and certified MMIO replay
+
+The full 2229-source serial roster passed in
+`/tmp/opencode/q1070-full.log`. Exact replay from reset now accepts
+typed successful PMP CSR phases, Machine unimplemented PMP CSR
+phases, and any labelled MMIO round with a slot 16 certificate.
+The replay produces ordered source observations and proves final
+memory and boundary correspondence and the final slot 16 guard.
+The lower-privilege denied PMP active-phase observation and ordinary
+pending interrupt dispatch safety also passed. The Bare misaligned
+load theorem now exposes the exact ordered device prefix for crossing,
+narrow-fragment and two-word cases.
+
+### Q1071. Translated aligned CLINT faults and Bare lower-privilege fetch
+
+The full 2235-source serial roster passed in
+`/tmp/opencode/q1071-full.log`. The translated aligned source load
+and store proofs preserve the original virtual fault address and the
+post-walk TLB. They give the exact ordered translation prefix followed
+by either no device transaction on PMP denial or a rejected device
+transaction after PMP permission. The aligned generated store rejection
+proof applies to the physical continuation without requiring Bare mode.
+The Supervisor and User Bare fetch certificates derive exact slot 16
+event safety for W4 and split-W2 instruction fetches.
+
+### Q1072. Shared generated CLINT physical access
+
+The full 2237-source serial roster passed in
+`/tmp/opencode/q1072-full.log`. The Bare aligned CLINT load and store
+faults reuse the physical continuations for their translated
+counterparts. The translated store continuation composes the actual
+address-translation run, with distinct pre- and post-translation
+states, with the physical store fault. Ordinary Machine and Supervisor
+illegal-instruction rounds now have a fixed-clock slot 16 certificate
+through the actual trap handler.
+
+### Q1073–Q1075. Physical MMIO addresses and virtual trap values
+
+The ordered MMIO load fault rule accepts a physical fault transaction
+and an independent architectural trap value. Existing same-address
+proofs keep their original lemma interface. The translated CLINT load
+checks cover a rejected device read and a successful native W4/W8
+read, with an exact source and generated read-only page walk. The
+shared projection removes the served RAM walk from MMIO and retains
+the ordered device suffix. The generated store success leaves check
+the selected native write, post-write device state, and composition
+after translation.
+
+The async interrupt shell and actual Machine and Supervisor trap
+handlers passed the slot 16 event-safety checks. The PMP CSR round
+certificate now also derives the guard for actual denied Bare
+Supervisor and User rounds with either a privilege-denied or an
+unimplemented PMP CSR. The serial rebuild of the ordered replay
+dependents is in progress.
+
+### Q1076. Verified translated CLINT and pending-interrupt checkpoint
+
+The full 2252-source serial roster passed in
+`/tmp/opencode/q1076-full.log`. The proof audit checked 263 touched
+sources. The roster includes the generated accepted CLINT store for
+native W4/W8 after translation, the rejected aligned load after a
+read-only walk, and the actual exact pending-interrupt certificate
+and its labelled replay phase. The next targeted batch extends the
+translated access proofs toward observed replay and checks the WFI
+and MRET phase certificates.
+
+### Q1077. Checked WFI replay and translated split-store source
+
+The targeted checks in `/tmp/opencode/q1076-targets.log` and
+`/tmp/opencode/q1077-targets.log` establish the actual WFI idle, wake,
+entry and clock phases. The mixed replay now matches these rounds
+alongside PMP CSR accesses and pending interrupts, and threads the
+slot 16 guard across the schedule. The ordered replay accepts a union
+of checked matchers and can append schedules at an identical Sail
+state and memory boundary. The MRET and SRET round work is tracked
+separately from these WFI checks.
+
+The translated ordinary aligned store fault now checks through the
+actual fetched macro. The source narrow-split and two-W4 store
+proofs keep the served walk and the original virtual fault value.
+A first or second PMP denial issues no store to CLINT, a first decode
+rejection issues one faulting write, and a second decode rejection
+keeps the first accepted write and changed CLINT state. The updated
+aligned translated load bridge pairs both PMP denial and CLINT
+decoder rejection with an actual read-only walk. The native success
+and observed matchers are under targeted verification.
+
+### Q1078. Verified mixed WFI and translated CLINT checkpoint
+
+The full 2277-source serial roster passed in
+`/tmp/opencode/q1078-full.log`. The proof audit checked 288 touched
+sources. The roster includes the mixed replay of actual WFI entry,
+waiting and wake, the ordinary aligned translated CLINT store fault
+through a complete fetched macro, and the narrow and W8 translated
+split-store source classifications. The actual generated Sv39 walk
+bridges for aligned CLINT load and store preserve the source device
+result. MRET and SRET instruction bodies now have checked slot 16
+trace safety. Their exact round endpoint and mixed replay adapters
+are under targeted verification.
+
+
+### Q1079. Checked translated load fault and first-fragment witnesses
+
+The serial roster build passed all 2279 proof sources
+(`/tmp/opencode/q1079-checkpoint.log`). The proof audit checked 290 touched
+sources, and `git diff --check` passed. This checkpoint registers the
+complete aligned translated CLINT load fault round and the source witness
+for a fault on the first translated load fragment. The labelled aligned
+load adapter, translated load success round, and xRET certificate
+extensions remain targeted work.
+
+
+### Q1080. Checked xRET, configured WFI entry and User PMP denial
+
+The serial roster build passed all 2294 proof sources
+(`/tmp/opencode/q1080-checkpoint.log`). The proof audit checked 305 touched
+sources, and `git diff --check` passed. The checked mixed reset replay
+includes MRET and SRET, preserves the PMP slot 16 guard, and reflects
+ordered system and MMIO observations. The aligned-phase witness constructs
+interrupt sampling, dispatch, and fetch from configured register and RAM
+facts. Its configured-prefix corollary appends an actual MRET to User and
+a PMP CSR denial, with the User fetch domain supplied at the MRET endpoint.
+The checked translated CLINT additions cover narrow first-fragment load
+faults, failed physical and virtual narrow split stores, and the page
+geometry that bounds the first translated fragment.
+
+
+### Q1081. Checked ordinary translated CLINT store observation
+
+The serial roster build passed all 2301 proof sources
+(`/tmp/opencode/q1081-checkpoint.log`). The proof audit checked 312 touched
+sources, and `git diff --check` passed. A translated aligned ordinary
+CLINT store now has checked labelled MMIO matchers for success and fault,
+including the exact timer update and the ordered bus observation. The
+translated aligned load success setup and complete source round passed.
+The narrow split-store PMP bridge and width-normalized misaligned store
+suffix projection passed. The xRET replay exposes the per-round
+certificate mapper for reuse in mixed schedules.
+
+### Q1082. Translated load fault and first-fragment store proofs
+
+The serial roster build passed all 2305 proof sources. The audit checked
+316 touched proof sources. The ordinary aligned translated CLINT load
+fault adapter preserves the virtual trap address and observes the physical
+request when the device rejects it. For narrow split stores the generated
+Sail walk now reaches the first physical PMP check, and denial leaves the
+CLINT transaction suffix empty. The physical device-address failure and
+the virtual first-fragment result with an arbitrary trailing range list
+also passed.
+
+### Q1083. Checked WFI wake and forced trap, MRET endpoint, and translated faults
+
+The serial roster build passed all 2316 proof sources. The audit checked
+327 touched proof sources. The WFI wake witness derives the generated
+interrupt sampling and wake test. On a forced Supervisor exit with TW set
+and no enabled pending interrupt, the generated Sail program takes the
+illegal instruction path, clocks once and emits a slot 16-safe trace.
+This forced path has a Sail certificate. The labelled board replay still
+uses the ordinary board interrupt input for its waiting steps.
+
+The MRET endpoint proof transports PC and the registers needed for a
+concrete two-round MRET-to-User PMP denial. The compressed aligned
+translated CLINT store fault source and observation adapter both passed.
+An ordinary translated W8 split load now checks denied and rejected
+fragments, including faults after the accepted low word of mtime.
+The narrow translated store device bridge also passed.
+
+### Q1084. Derived User fetch domain, WFI decision, and translated first fragments
+
+The serial roster build passed all 2325 proof sources. The audit covered
+336 touched proof sources. The configured MRET-to-User PMP CSR denial
+now derives the endpoint Bare fetch domain, SXL and retained PMP state
+from the actual incoming state. The preceding setup remains a premise.
+The WFI decision classifies incoming waiting states from the sampled
+pending mask. The source forced Supervisor exit selects a labelled
+illegal-instruction trap. The default, unforced board input leaves the
+same quiescent hart waiting.
+
+The compressed aligned translated CLINT store success source round
+passed. The narrow translated store device rejection now runs the
+generated page walk before the rejected write. The ordinary translated
+first load classifier distinguishes nonstandard width, native PMP or
+device rejection, and the admitted timer-word continuation.
+
+### Q1085. Compressed translated observations and W8 first-store faults
+
+The serial roster build passed all 2336 proof sources and the audit
+covered 347 touched proof sources. The compressed
+aligned translated CLINT load fault and successful store now have checked
+source observation adapters. The ordinary narrow split store has a
+matched-fetch source round through the first failing fragment. The W8
+split store proofs cover physical and virtual first-fragment PMP denial
+and device rejection. The accepted first timer-word store threads the
+updated device state forward. The generated Sail forced Supervisor WFI
+step has an illegal-instruction macro observation and a slot 16 certificate.
+
+### Q1086. Ordinary translated replay and the scheduled WFI trap label
+
+The serial roster build passed all 2346 proof sources and the audit
+covered 357 touched proof sources. The ordinary aligned translated CLINT
+replay composes the checked read and write success and fault matchers.
+The generic reset replay composes typed xRET rounds with any labelled
+MMIO matcher whose rounds supply slot 16 certificates. The scheduled
+Supervisor WFI trap now has the same illegal-instruction label on both
+sides with the fixed board input. The verified translated first-fragment
+proofs include the accepted timer-word read, the generated accepted
+first write, and a native-width physical read fault.
+
+### Q1087. Compressed translated replay and the concrete reset WFI prefix
+
+The serial roster build passed all 2358 proof sources and the audit
+covered 369 touched proof sources. The ordinary and compressed aligned translated CLINT load and store success and fault
+matchers now compose with typed xRET in the exact reset schedule. The
+concrete reset WFI instruction supplies actual entry and idle rounds to
+the certified schedule. The ordinary narrow translated split store has a
+checked labelled replay matcher. The W8 store case in which the first
+timer write succeeds and the later fragment faults carries the generated
+walk trace, updated timer, and post-walk register frame. Aligned CSR
+phases, EPC observation, and the concrete zero-destination CSR execute
+adapters also passed.
+
+### Q1088. Reset TOR configuration and exact WFI schedule labels
+
+The serial roster build passed all 2361 proof sources and the audit
+covered 372 touched proof sources. The reset TOR setup computes the
+three source CSR updates for `pmpaddr0`, `pmpcfg0`, and `mepc`, and
+proves that the resulting execute-only TOR entry admits the selected
+User word fetch. The handwritten forced-WFI macro produces the
+illegal-instruction trap under the explicit forced-exit input. The
+certified reset WFI prefix now fixes its generated schedule labels to
+`HWfiEntered` and `HWfiIdle`. The translated CLINT first-store
+classifier separates first-fragment failure from the admitted timer
+write.
+
+### Q1089. Reset WFI replay and translated split memory observations
+
+The serial roster build passed all 2375 proof sources and the audit
+covered 386 touched proof sources. The WFI reset witness now replays
+the entry and idle labels against the source system, and establishes the
+final boundary, retained memory, and slot 16 trace safety. The generated
+scheduled Supervisor WFI trap establishes a related architectural
+endpoint under the explicit force-exit input and trap premises. The
+combined forced-trap macro is in the next build.
+
+Typed xRET replay now also admits both ordinary and compressed narrow
+translated split-store faults. The verified translated first-load
+proofs cover the admitted timer read and native-width early fault over
+a trailing range list. The accepted first-store physical proof shows
+payload identity, the exact source transaction, and the generated timer
+update. The W4 high-load fault adapters cover source and Sail rejection
+after the first successful fragment. The checked TOR prelude phases
+derive actual generated rounds from their configured register state.
+The AUIPC and `mepc` body proofs establish slot 16 trace safety.
+
+### Q1090. Scheduled WFI endpoint and generated translated range adapters
+
+The serial roster build passed all 2380 proof sources and the audit
+covered 391 touched proof sources. The paired forced Supervisor WFI
+macro establishes the source and Sail illegal-instruction label,
+architectural endpoint correspondence, and slot 16 certificate under
+the scheduled force-exit input. The exact `mepc` CSRRW certificate
+combines fetch, CSR body, and postlude.
+
+The generated translated first-load adapters now derive the page-walk
+run, native first-range fault, and accepted first CLINT timer read,
+with the frame outside the translated cache. The physical low store
+chunk adapter expresses the exact accepted or rejected device result
+for a native-width request. The accepted first-load source theorem
+also exposes its exact CLINT response for the high-fragment
+composition.
+
+### Q1091. Closed WFI image and two-range CLINT store rejection
+
+The serial roster build passed all 2386 proof sources and the audit
+covered 397 touched proof sources. The concrete WFI reset image replays
+the entry and idle rounds with the same labels, related final states
+and memory, and safe slot 16 traces. The translated CLINT first-store
+device rejection now has physical, virtual, and paired proofs over a
+genuine two-range plan. It retains the page-walk prefix, preserves
+memory and devices at rejection, and uses the original virtual address
+as the trap value. The generic nonstandard first-load physical fault
+and the second-load boundary alignment after translation also passed.
+
+### Q1092. Concrete TOR image and generated cross-page frame
+
+The serial roster build passed all 2391 proof sources and the audit
+covered 402 touched proof sources. The generalized actual reset AUIPC
+round loads x5 with either the RAM base or the next page, preserves the
+configuration registers, and carries a slot 16 certificate. The
+concrete TOR reset image checks each of its six instruction words at
+the intended fetch address, including the User-mode PMP CSR probe.
+The actual CSR and xRET rounds are tracked in the following build.
+
+The finite waiting theorem composes any number of actual idle rounds
+from an exact waiting boundary with interrupts disabled. The split
+load proof pairs an accepted first CLINT read with a fault on the
+second translated range. The W8 store classifier now also exports
+the register frame after the actual translation and timer write.
+
+### Q1093. Finite reset WFI and TOR setup certificates
+
+The serial roster build passed all 2398 proof sources and the audit
+covered 409 touched proof sources. The concrete WFI reset image now
+runs through entry and any finite number of disabled-interrupt idle
+rounds, with consecutive step indices, the source silent-step
+closure and a related final boundary. The three TOR setup CSR
+admissions carry slot 16 certificates and frame unmodified registers
+at their clocked endpoints. The four Machine instructions in the
+image have PMP flash fetch admission, and the source setup preserves
+SATP. The ordinary translated CLINT load now matches the first native
+range fault at the real instruction boundary. The nonstandard-width
+virtual first-fragment path and the accepted first timer write with
+a compatible continuation also passed. The full TOR replay and the
+two-walk high-fragment fault remain in progress.
+
+### Q1094. Matched translated CLINT instructions and replay certificates
+
+The serial roster build passed all 2403 proof sources and the audit
+covered 414 touched proof sources. The ordinary translated CLINT load
+first-range fault now supplies a labelled observation. The ordinary
+translated W8 split store now matches the real instruction boundary
+for a committed timer write followed by a high-fragment fault.
+The access-generic second-range geometry connects the source split
+address and translated physical word width. The TOR matcher combines
+existing PMP and MRET admissions with the pure RAM upper instruction.
+The exact waiting boundary gives a slot 16 certificate for one
+disabled-interrupt idle step. The concrete six-round TOR composition
+and the translated W8 split-store observed adapter remain in progress.
+
+### Q1095. Two real CLINT page walks and finite WFI trace safety
+
+The serial roster build passed all 2411 proof sources and the audit
+covered 422 touched proof sources. The compressed translated CLINT
+load matches the native first-fragment range fault with a labelled
+observation. Its source counterpart classifies native and nonstandard
+widths and gives the corresponding device suffix. The successful
+first load followed by a high-fragment fault now has two independently
+reflected RAM page walks, the post-walk TLB relation and a register
+frame. The accepted high-fragment word geometry limits native reads to
+MSIP0 or the low word of MTIMECMP0. The first-store source classifier
+covers PMP and decoder rejection after a real walk, and the accepted
+timer write followed by a high-page translation fault has a checked
+Sail composition. Any finite exact WFI idle suffix with zero mie has
+slot 16 safe traces and preserves the guard. The reset-entry safety
+composition and the concrete TOR schedule remain in progress.
+
+### Q1096. Actual three-round TOR CSR setup
+
+The serial roster build passed all 2414 proof sources and the audit
+covered 425 touched proof sources. The TOR machine-ready boundary
+gives the exact aligned Bare RAM fetch domain and preserves the
+unmodified controls through each CSR round. The three actual PMPADDR0,
+PMPCFG0 and MEPC rounds now compose from the post-AUIPC boundary,
+including consecutive PCs, the final MEPC target and the pre-MRET
+register frame. The concrete reset-to-AUIPC connection and the
+MRET/User-denial tail are still under targeted checking.
+
+### Q1097. Actual MRET and User PMP CSR denial tail
+
+The serial roster build passed all 2415 proof sources and the audit
+covered 426 touched proof sources. The TOR tail now constructs an
+actual MRET into User mode and the actual aligned Bare fetch of the
+denied PMP CSR, with both generated macro runs and the typed privilege
+trap phases. Connecting this tail and the three certified CSR rounds
+to the concrete cold-start AUIPC is still under targeted checking.
+
+### Q1098. Exact WFI wake trace certificate
+
+The serial roster build passed all 2416 proof sources and the audit
+covered 427 touched proof sources. A waiting exact board boundary
+with pending enabled interrupts now implies slot 16 safety for every
+matching unforced macro run. The proof derives the actual sampled wake
+decision from the source pending interrupts and uses the existing
+generated wake trace certificate. The combined idle/wake classification
+and the finite reset-entry trace safety composition remain in progress.
+
+### Q1099. Six cold-reset TOR rounds and translated split access
+
+The serial roster build passed all 2430 proof sources and the audit
+covered 441 touched proof sources. The cold-reset TOR image executes
+AUIPC, the PMPADDR0, PMPCFG0 and MEPC writes, MRET, and the User PMP CSR
+denial in six actual generated physical macro runs. The shared label
+list for the source and Sail schedules remains under targeted checking.
+The WFI trace certificate now handles both idle and wake at any exact
+waiting boundary. From reset, WFI entry followed by any finite number of
+idle rounds has safe slot 16 traces and preserves the slot guard.
+Ordinary and compressed W8 loads pair the first CLINT read with a
+second translated access fault, and the compressed proof also projects
+the complete labelled MMIO observation. Both instruction formats have
+a matched first-fragment decoder-range case. A separate generated
+composition handles an accepted first read followed by a high-page
+translation fault. The ordinary W8 store now has the labelled MMIO
+observation for a committed first timer write followed by a fault.
+
+### Q1100. Ordinary split-load projection and translated store phases
+
+The serial roster build passed all 2435 proof sources and the audit
+covered 446 touched proof sources. The ordinary W8 CLINT load now
+matches the labelled MMIO observation for the accepted first read
+followed by a translated high access fault. The ordinary and compressed
+native first-fragment decoder faults share a certified replay adapter.
+A separate round fragment realizes the accepted first read and failed
+high-page translation from actual page walks, including the last TLB
+state. On the store side, an actual low-page walk and CLINT write now
+compose with the post-write device and cache relations. The source
+high-word fault lemma distinguishes PMP denial and CLINT decoder
+rejection after successful translation. The high-page store
+compositions and the complete split-load schedules are still in
+targeted checking.
+
+### Q1101. Bidirectional WFI rounds and exact translated fault observations
+
+The serial roster build passed all 2442 proof sources and the audit
+covered 453 touched proof sources. The WFI waiting round works in both
+directions at an exact boundary, with the outcome determined by the
+sampled pending interrupts. Both directions preserve the slot 16 guard
+and memory, and match the actual source clock tick and trace. The TOR
+round outcomes record five retirements and the exact User illegal
+instruction trap. The common reset replay is still under targeted
+checking. Ordinary and compressed translated CLINT first-fragment load
+faults now have complete labelled MMIO observations. The compressed
+W8 store matches the actual split round, including its committed first
+write. Separate store proofs classify first-fragment PMP and decoder
+rejection and compose the generated word-store fault fragment.
+
+### Q1102. Actual translated split-load walks and WFI schedule replay
+
+The serial roster build passed all 2451 proof sources and the audit
+covered 462 touched proof sources. A supplied admissible WFI waiting
+schedule now replays through related exact source board states and
+preserves the slot 16 guard. A source schedule projection retains the
+Hart and MMIO labels of a supplied ordered replay. The ordinary and
+compressed translated split-load rounds now handle a successful first
+CLINT read followed by a high-page translation fault. A separate
+composition pairs two successful CLINT reads through both actual page
+walks and preserves both device requests. The first- and second-range
+split-load access faults share an ordinary and compressed replay
+adapter. The compressed W8 split store now matches the complete
+labelled MMIO observation, including the committed first write.
+
+### Q1103. Common cold-reset TOR replay and translated CLINT observations
+
+The serial roster build passed all 2460 proof sources and the audit
+covered 471 touched proof sources. The six actual TOR runs from cold
+reset now form a certified schedule and a common replay with a shared
+label list, a silent relaxed-board schedule and slot 16 safety. The
+concrete values of the shared labels are still under targeted checking.
+Any supplied labelled exact source WFI waiting step now matches an
+actual Sail round, with the same outcome, memory and final wait flag.
+Ordinary and compressed split loads have complete labelled observations
+for first-word success followed by high-page translation failure. The
+compressed split store handles first-fragment PMP or decoder rejection.
+The ordinary store composes the committed low CLINT write and the
+high-page translation failure through actual walks. The split-load
+success setup and the high-side CLINT read composition are also checked.
+
+### Q1104. Typed six-round TOR schedule and bidirectional WFI schedules
+
+The serial roster build passed all 2474 proof sources and the audit
+covered 485 touched proof sources. The actual cold-reset TOR schedule
+has five retirements and a final User illegal-instruction trap. The
+trap value is the zero-extended CSR encoding 0x3a002073. A separate
+projection retains the common source Hart and MMIO labels and the
+final RAM equality. Any admissible finite Sail WFI waiting schedule
+now has a source replay with the same Hart outcomes, step numbers and
+sampled times. Conversely, a supplied exact source waiting schedule
+has a generated replay with slot 16-safe traces. The fuel-bounded
+construction stops on the first wake and preserves the exact board
+relation and physical memory. The ordinary and compressed CLINT
+split loads now have complete matched success rounds. Both store
+formats have first-fragment decoder or PMP fault observations, and
+the ordinary store also has a complete observation for a committed
+first write followed by a high-page translation fault. A source
+lemma composes two successful CLINT writes across virtual pages.
+
+### Q1105. Shared WFI source labels and next-sample timer wake
+
+The serial roster build passed all 2476 proof sources and the audit
+covered 487 touched proof sources. The WFI schedule projects to the
+shared exact source relation with empty bus and device observations
+on every waiting round. At an exact waiting boundary with only the
+machine timer interrupt enabled, a CLINT comparison that becomes true
+after one tick now gives actual generated idle and wake rounds.
+The proof gives consecutive step numbers, both sampled clock values,
+the source endpoint after two CLINT ticks, unchanged ROM and RAM,
+and slot 16-safe traces with the guard preserved. The closed reset
+labelled waiting schedule, compressed high-page store fault, and
+two successful translated device writes are in targeted checking.
+
+### Q1106. Exact TOR source labels and successful translated load observations
+
+The serial roster build passed all 2484 proof sources and the audit
+covered 495 touched proof sources. The cold-reset TOR source replay
+has the five retirement labels and the exact User illegal-instruction
+label with trap value 0x3a002073, and preserves the reset RAM image.
+Ordinary and compressed translated W8 loads now record both successful
+CLINT reads in order. The compressed W8 store has the actual round
+and complete observation for a committed low CLINT write followed by
+a high-page translation fault. A separate generated composition pairs
+the low CLINT read with a successful translated high RAM read. The
+second successful CLINT store fragment is checked, with its full
+two-walk composition still in targeted checking. For WFI with all
+interrupt enables clear, the exact source and Sail waiting schedules
+exhaust the supplied budget with precisely that many idle labels,
+with consecutive step numbers and all sampled clock values.
+
+### Q1107. Common reset WFI labels and mixed CLINT/RAM split load
+
+The serial roster build passed all 2489 proof sources and the audit
+covered 500 touched proof sources. From reset, WFI entry and any finite
+idle suffix now share exact source and generated Hart labels and retain
+the source device projection. The proof gives the sampled times and
+step numbers and preserves slot 16 safety. The source-to-Sail WFI
+theorem now constructs a schedule with the proved input clock and
+waiting-state conditions. The next-sample timer wake also has a
+matching exact source schedule. The generic certified matcher now
+projects entire reset schedules to exact source labels. The ordinary
+translated W8 load has a complete matched round for a low CLINT read
+and a high RAM read. The store composition pairs an actual low CLINT
+write with a high word access fault after successful translation.
+
+### Q1108. First timer wake and mixed split-load completion
+
+The serial roster build passed all 2494 proof sources and the audit
+covered 505 touched proof sources. When only MTIE is enabled, the
+first sampled CLINT comparison that asserts the timer interrupt now
+determines the exact finite shared schedule with one idle per earlier
+sample and a final wake. The proof gives the step numbers, clock
+samples and slot 16 safety. The compressed translated W8 load has the full round
+for a low CLINT read followed by a high RAM read, and the ordinary
+form records the single device transaction in its complete
+observation. Both ordinary and compressed successful two-CLINT loads
+and high translation faults now project to the common source-labelled
+relation. The generated high RAM store fragment is also checked after
+a committed low CLINT write.
+
+### Q1109–Q1110. Safe typed TOR replay and translated store composition
+
+The serial roster build passed all 2503 proof sources and the audit
+covered 517 touched proof sources. The cold-reset TOR schedule gives
+the six exact typed outcomes, slot 16-safe events on each round and the
+final slot 16 guard. Its six observed instruction forms supply fetch-only
+source rounds with empty MMIO projections, using the original observed
+interfaces as wrappers. The full reset composition with the empty
+device projection is in targeted checking.
+
+Ordinary and compressed CLINT-to-RAM split loads now match exact source
+observations and compose with reset replay. A shared generated word-pair
+load composition admits a RAM first read followed by a device read after
+the second translation. Both successful translated CLINT writes now
+compose through the two actual walks with their exact ordered device
+transactions. The translated mixed store also composes a committed
+CLINT write with a later RAM write. The ordinary and compressed
+instruction round wrappers for these store results are queued.
+
+### Q1111. General WFI wake and two successful translated device stores
+
+The serial roster build passed all 2517 proof sources and the audit
+covered 531 touched proof sources. The first nonzero pending
+interrupt sample now determines the exact WFI idle prefix and final wake
+for the full enabled interrupt mask. Each round preserves the slot 16
+guard, and the proof gives the sampled clocks and step numbers.
+
+Ordinary and compressed W8 stores that complete both CLINT fragments
+have exact generated rounds and source observations. The observations
+preserve both writes in order through the two page-table walks. The
+reverse mixed load establishes the ordered physical effects of a low RAM
+read followed by a high CLINT read from two actual page-table walks.
+The ordinary and compressed mixed-load rounds are checked, and the
+ordinary observation records the high CLINT read. The compressed
+observation and joint reset replay are in follow-up checking. When
+translation succeeds but the high word access faults after the low
+CLINT write, both generated instruction rounds are checked and the
+compressed form has a complete source-matched observation.
+
+### Q1112. Cold-reset TOR replay with empty device observations
+
+The serial roster build passed all 2528 proof sources and the audit
+covered 542 touched proof sources. The six cold-reset TOR rounds
+have five exact retirements and the exact User illegal-instruction trap.
+All six rounds have an empty source MMIO projection, and the final RAM
+is the original reset image. The generic fetch-only schedule carries
+these conclusions from each exact instruction phase. Labelled source and
+generated schedules can now be appended at a checked common boundary.
+
+The reverse mixed split load records the single CLINT read after the
+low RAM read in both ordinary and compressed instruction rounds. Its
+shared matcher supports source-labelled replay from reset.
+A shared two-walk load proof preserves the completed low CLINT read
+when the high word access faults. The high RAM protection and missing
+PMA branches instantiate that proof in the next batch.
+
+A shared two-word store round abstracts the successful ordinary split
+store after fetch. A mixed-store drain lemma maps committed device
+transactions and the remaining RAM update through the source silent
+system steps.
+Both ordinary and compressed high word fault observations now preserve
+the completed low CLINT write and the exact virtual trap address.
+
+### Q1113. WFI compare deadline, finite execution budget and boot prefix
+
+The serial roster build passed all 2542 proof sources and the audit
+covered 556 touched proof sources. The first possible CLINT timer
+wake is derived from the unsigned counter and compare registers. An
+already-expired comparison wakes on the first sample. A future comparison
+wakes after precisely the counter difference, with no overflow before
+that sample. The matched schedule accounts for every clock advance and
+preserves ROM and RAM.
+
+For any quiet pending-mask interval the exact schedule exhausts its
+execution budget with idle labels and the corresponding waiting Hart
+state. With a first pending sample, the exact schedule uses the smaller
+of the budget and the first wake length. A certified boot prefix can now
+be followed by the timer wake while retaining every source and generated
+outcome, the sampled clocks and slot 16 safety.
+
+The six checked TOR phases can be combined with any existing exact
+board matcher while giving an empty MMIO observation for the added
+rounds. For split loads, two actual page-table walks now connect a
+completed low CLINT read to a high RAM PMP rejection or to a missing
+high PMA mapping. Both branches retain the low device observation and
+the high virtual fault address.
+
+The ordinary and compressed split-load and split-store trap rounds now
+share checked high-fragment access fault proofs. The reverse RAM-to-CLINT
+store has a checked source execution theorem that records both effects in
+order.
+
+### Q1114. WFI timer entry and translated split-access replay
+
+The serial roster build passed all 2550 proof sources and the audit
+covered 564 touched proof sources. An actual WFI fetch and entry
+can now run through to the first machine-timer wake with exact round
+labels, clocks, and final memory. With only supervisor timer interrupts
+enabled, the wait ends at the first qualifying STIMECMP sample. With
+both timers enabled, the first pending sample is the earlier of the
+unsigned CLINT and supervisor comparisons.
+
+Ordinary and compressed doubleword loads now have exact observed traps
+after a successful low CLINT request and a high page whose physical
+access is rejected by PMP or has no PMA mapping. The new reset replay
+preserves the successful low device request, the high virtual fault
+address, and the slot 16 certificate. A separate reset matcher combines
+twelve ordinary and compressed split-store observations with the
+existing labelled memory and CSR rounds.
+
+### Q1115. Exact architectural endpoints for WFI
+
+The serial roster build passed all 2561 proof sources and the audit
+covered 575 touched proof sources. A waiting schedule that ends
+with a wake now determines the complete Hart endpoint. The wake advances
+the PC by four bytes, increments minstret once subject to its inhibit
+bit, and advances mcycle once per waiting or waking round subject to its
+inhibit bit. An idle-only schedule gives the corresponding iterated Hart
+state. The machine compare theorem includes these facts and the exact
+CLINT, RAM, and ROM endpoints. A certified boot prefix also composes with
+a budgeted WFI suffix, retaining the ordered observations and each
+sampled clock.
+
+The reverse split load now has actual paired page-table walks, a
+checked instruction body, ordinary and compressed trap observations,
+and source-labelled replay from reset. It retains the completed low
+RAM read when the high CLINT request is rejected by PMP or by the
+device. The SIG version register also has a checked source bus read
+with exact ordered traffic after translation.
+
+The high store fragment now has a checked PMA classification for its
+page-aligned physical address, including the fixed SIG version address
+and the permitted CLINT word.
+
+### Q1116. Budgeted WFI endpoints and CLINT rollover
+
+The serial roster build passed all 2573 proof sources and the audit
+covered 587 touched proof sources. The finite-budget waiting
+schedule determines its complete Hart endpoint in both cases. If the
+budget runs out, the endpoint is the Hart after the idle rounds. If the
+first pending sample is reached, the endpoint additionally retires WFI.
+In both cases the theorem gives the exact final CLINT state and
+preserves the original RAM and ROM. With both machine and supervisor
+timers enabled, the shorter compare deadline sets the waiting budget
+threshold.
+
+The timer sample that wakes a Hart is the unsigned maximum of the
+starting counter and the compare register. The next sample increments
+that value modulo 2^64. MTIP stays asserted when that increment does
+not wrap. At rollover the next sample asserts MTIP exactly when the
+compare register is zero.
+
+The supervisor-only budget also has the same exact architectural and
+physical endpoints. A certified boot prefix can be followed by the
+actual WFI instruction, the finite idle interval and the machine timer
+wake in a single labelled execution with a shared set of sampled clock
+inputs and slot 16 certificates.
+
+The checked MMIO replay witness also yields a fetch-only prefix with
+one empty MMIO observation per prefix round. The same witness gives the
+entire suffix observation list. On the translated-load side, a checked
+source read at the Boot ROM aperture returns the exact little-endian
+word and preserves RAM. The exact high-page geometry classifies the
+fixed SIG version address after a second translation.
+
+The reverse translated store follows both actual page-table walks,
+commits the first RAM fragment, and preserves the exact traffic and
+state of the high CLINT write. A separate source result accounts for
+the committed RAM fragment when the high CLINT request is rejected.
+The low store fragment also has an exact page-end PMA classification.
+
+### Q1117. Post-wake interrupt selection and TOR schedule composition
+
+The serial roster build passed all 2590 proof sources and the audit
+covered 604 touched proof sources. The machine-timer selection
+after WFI now follows the exact CLINT reading on the first active
+round. With MTIE and global MIE enabled and machine timer delegation
+clear, the next round selects MTI precisely when the incremented
+counter still meets the compare. The no-wrap and rollover corollaries
+give the concrete selection in each case, including a zero compare at
+rollover. Appending a round to any exact waiting schedule also yields
+its exact sampled time from the initial CLINT state.
+
+The generated TOR MMIO replay now composes from separate certified
+prefix and trap witnesses. The abstract composition retains the
+retired instruction and fetch-fault outcomes, the ordered source
+observations, and the final board boundary. A separate theorem appends
+a certified continuation and preserves the empty MMIO prefix.
+
+The translated device checks now relate the fixed SIG version register
+and the Boot ROM aperture to their actual generated word reads. A
+separate high-page result covers a physically aligned word whose PMA
+mapping allows the request and whose PMP check rejects it.
+
+Ordinary and compressed translated CLINT paths share a source-labelled
+reset matcher with the legacy memory and CSR rounds, including the
+reverse load success and fault paths. A first CLINT store fragment of
+3, 5, 6, or 7 bytes now has the exact generated address and protection
+checks, including an actual first translation. The high SIG word of a
+split store has exact source and generated routes, with a separate
+physical PMP rejection result and a checked paired translation for
+the successful device route.
+
+### Q1118. Exact WFI wake and subsequent interrupt
+
+The serial roster build passed all 2604 proof sources and the audit
+covered 618 touched proof sources. A machine-timer wait and
+wake can now be followed by the actual generated interrupt handler.
+This proof gives a single Sail schedule with matching source labels,
+contiguous step numbers, and the final exact board boundary.
+The general source-labelled schedule now projects directly to a silent
+schedule in the relaxed board.
+
+In supervisor mode with Sstc enabled, STIE as the only local interrupt
+enable, SIE enabled, and STI delegated, the first active round after
+WFI selects STI exactly when its next CLINT time still meets STIMECMP.
+The comparison accounts for the 64-bit timer wrap.
+
+If the translated high fragment is accepted by the CLINT native
+decoder, the original scalar operation has width eight and the page
+plan consists of two four-byte fragments. The accepted address is
+the machine software-interrupt register or a permitted machine timer
+compare register.
+
+Ordinary and compressed translated stores with a first CLINT fragment
+of 3, 5, 6, or 7 bytes now have exact observed traps after the first
+actual translation. Their observations retain the first-fragment
+fault and have an empty device projection. The high store fragment
+also has an exact PMA classification for its actual translated
+address and arbitrary page-fragment length.
+
+The ordinary and compressed CLINT-to-SIG split store rounds now have
+exact observations. They keep the successful low CLINT request, the
+high SIG version-register write and its response, and the final board
+relation with both translated pieces accounted for.
+
+The generated TOR MMIO prefix now has exact outcomes and source
+observations for the retired setup instructions and last-instruction
+fetch fault.
+
+### Q1119. Comparator-driven replay and translated device rounds
+
+The serial roster build passed all 2628 proof sources and the audit
+covered 642 touched proof sources.
+
+Starting from a waiting Hart at the exact board boundary, a compare
+deadline now yields matching Sail and source schedules through the first
+wake and the actual machine or delegated supervisor timer trap. The
+clock samples include the trap round. In the machine case the schedule
+also gives the exact step numbers, and the trap endpoint updates
+MEPC, MCAUSE, MTVAL and PC. Finite wait budgets give exact inhibit-aware
+counter deltas. The machine trap adds a cycle when CY is clear and
+leaves the retired-instruction count at the value established by WFI.
+
+The ordinary and compressed CLINT-to-SIG split load observations now
+compose through the actual pair of Sv39 translations, preserving the
+ordered low and high device observations. Their typed input replay
+can share an exact source-labelled schedule. A PMA-admitted four-byte
+high fragment at any supported physical region may fail its actual
+PMP check after the successful low CLINT fragment. The checked Boot ROM adapter covers native and
+nonstandard fragment reads. A Boot ROM low word followed by a native
+CLINT high word now has a composed source and Sail execution through
+the two actual translations.
+
+The reverse RAM-to-CLINT split store has ordinary and compressed
+whole-round execution proofs, and the ordinary instruction has an
+exact observation. The actual paired translation also composes through
+the reverse device fault and through a high RAM PMP rejection after a
+low CLINT store. Ordinary and compressed nonstandard first-fragment
+store faults, and successful CLINT-to-SIG split stores, now have exact
+source-labelled replay adapters.
+
+### Q1120. Exact labelled safety and reverse ROM-to-CLINT replay
+
+The serial roster build passed all 2,648 proof sources and the audit
+covered 662 touched proof sources.
+
+For any covered exact-board Sail schedule from reset, the matcher
+now transfers a relaxed-board safety property that can refer to
+the final physical memory and the full source observation sequence.
+Each architectural label is the one forced by the supplied Sail
+schedule, and the paired device observations remain available to the
+property.
+
+The delegated supervisor timer trap after WFI has the exact SEPC,
+SCAUSE, STVAL and vector PC. An interrupt trap in either privilege
+path preserves the inhibit register and adds an enabled cycle
+without incrementing the retired-instruction counter. This gives
+the total counter deltas for a checked wait, wake and interrupt.
+
+An outcome certificate for a real mixed suffix can be appended at
+the matching Sail prefix endpoint. Outcome uniqueness identifies
+the architectural labels of that suffix in the source-labelled
+replay.
+
+The ROM-to-CLINT split load now has ordinary and compressed
+observed rounds and the typed exact source-labelled replay.
+The reverse CLINT-to-ROM case has an exact source and generated
+execution through both actual translations. The checked physical
+read adapter now composes native and nonstandard ROM chunks, and
+its source device projection is empty.
+
+The ordinary and compressed RAM-to-CLINT stores now expose
+the paired source outcome and device observation. The successful
+RAM-to-SIG split store has both its source execution and its
+generated execution through the actual pair of Sv39 translations.
+For CLINT-to-SIG, ordinary and compressed stores preserve the
+accepted CLINT write when the high SIG fragment is PMP-denied
+and report the high virtual fault address. The generated
+high-fragment PMA fault also carries the two actual translations.
+
+### Q1121. Concrete TOR suffix certificates and WFI entry-to-trap replay
+
+The serial roster build passed all 2,679 proof sources and the audit
+covered 693 touched proof sources.
+
+A checked boot prefix can be followed by actual WFI entry,
+the first machine-timer wake, and the actual interrupt handler.
+The composed Sail schedule retains all prefix labels and adds
+the entry, wait, wake and trap labels. The paired source observations
+retain the WFI fetch trace and the endpoint remains in the exact
+board relation. The proof records both step numbers and clock
+samples across the join and supplies relaxed-board reachability.
+
+The concrete six-round reset TOR prefix has a checked standalone
+certificate. It composes with the fetch-only and typed mixed suffix
+replays. The resulting proofs carry the exact architectural labels,
+the empty prefix MMIO projection, final RAM agreement, a final
+slot 16 guard, and slot 16 safety for every event in the same execution.
+
+Ordinary and compressed CLINT-to-ROM split loads have checked
+source observations and typed source-labelled replay through
+the actual Sv39 walk pair. For arbitrary split lengths, the high
+load fragment has a checked PMA classification and an access-fault
+composition after a successful low fragment.
+For a successful low ROM fragment followed by a rejected high
+CLINT fragment, the ordinary and compressed load rounds keep the
+low data read, expose the high virtual fault address and record
+the rejected device request when one was issued. Their combined
+typed replay uses the same source-labelled schedule.
+
+Ordinary and compressed CLINT stores preserve the committed
+low write when the high fragment fails its PMA check or its RAM
+PMP check. Both branch pairs now have exact round and source
+observation proofs. The high SIG store cases classify the
+requested width and accepted shape. A generic ordinary split
+store round accepts an exact high-device callback after an
+already-committed low RAM write.
+The reverse RAM-to-SIG high-PMP case now has the checked source
+and generated executions through both actual walks. The ordinary
+RAM-to-CLINT high device-fault round preserves the low RAM
+write, the ordered source trace and the high virtual fault address.
+
+### Q1122. Certified forced WFI exit and checked trap target
+
+The serial roster build passed all 2,698 proof sources and the audit
+covered 712 touched proof sources.
+
+A checked unforced waiting prefix can be followed by the explicit
+Supervisor WFI exit input. With TW set and no pending enabled interrupt
+at that sample, the paired architectural result is the illegal-instruction
+trap for the WFI encoding. The schedule carries exact clock samples,
+the same labelled architectural result on both sides, the final
+register relation, the full safe Sail trace and the final slot 16 guard.
+
+For ordinary Machine and Supervisor illegal-instruction handlers,
+the selected trap-vector address is the actual next-PC. A checked
+nonretiring macro step commits that PC, retains the handler's
+retired-instruction counter, and identifies the physical memory
+endpoint.
+
+Ordinary and compressed CLINT-to-RAM split stores keep the accepted
+low device write and record the high RAM update in the exact generated
+round and source observation. The successful reverse-direction
+RAM-to-SIG cases expose both the committed RAM prefix and the exact
+accepted device request. A generic ordinary split store proves the
+round with a high data fault after a committed low RAM write. The
+narrow high SIG device rejection has an exact source proof through the
+low PMP-permitted RAM store and the high walk.
+
+Successful read ranges can be composed at an arbitrary split point.
+The translated RAM adapter covers native and nonnative read widths
+with the same exact source data and transaction trace.
+
+### Q1123. Selected interrupt certificates and exact prefix safety
+
+The serial roster build passed all 2,708 proof sources and the audit
+covered 722 touched proof sources.
+
+For a waiting schedule that reaches an active boundary, the actual
+selected interrupt can follow the checked wake. The Sail schedule
+records the selected trap outcome, all generated events satisfy the
+slot 16 predicate, and the final boundary retains the guard.
+
+A single exact source-labelled replay realizes every prefix of the same
+Sail schedule. At each prefix it supplies the exact intermediate
+registers and physical memory, the corresponding prefix of the source
+observations, and reachability in the relaxed board. The certified
+form also supplies full-run slot 16 event safety and the final guard.
+The invariant transfer applies to schedules covered by the supplied
+source-labelled matcher.
+
+Both real Sv39 translations can be composed generically when they
+succeed. For a routed boot ROM read, the generated physical guard
+checks the permitted access without emitting a device transaction.
+The ordinary illegal-instruction handler preserves `minstret` on both
+the Machine and Supervisor trap paths.
+
+The checked store cases include the compressed RAM-to-CLINT device
+fault and the compressed generic high-fragment fault after a committed
+RAM prefix. The ordinary and compressed CLINT-to-RAM success cases
+now have a common exact source replay. The narrow high SIG rejection
+also has checked generated write-enable, value and active fault proofs.
+
+### Q1124. Clocked timer selection and translated store replay
+
+The serial roster build passed all 2723 proof sources and the audit
+covered 737 touched proof sources.
+
+For a waiting Supervisor hart with both timer sources enabled, the
+post-wake sample selects an eligible nondelegated machine timer before
+the delegated supervisor timer. The active sample has a closed form in
+the initial clock and the earlier compare value, with 64-bit wrap. A
+selected interrupt can follow the same waiting trace as a checked
+Sail trap round and source-labelled execution. The combined run retains
+the exact clock samples, final board relation, slot 16 guard and trace
+safety for every Sail event.
+
+A generated schedule can be split at any number of rounds, preserving
+its labels on both sides at a shared register and memory boundary.
+Fixed macro inputs determine the entire generated sequence of
+boundaries, physical memory endpoints, event traces and architectural
+labels.
+
+The boot ROM PMP fault source reads the real allowed prefix and produces
+no device traffic. Ordinary and compressed RAM-to-SIG cases now have
+a common exact source replay for both accepted stores and high-fragment
+PMP faults. The unified partial store-fault replay covers all six
+ordinary and compressed protection branches after a committed low
+fragment. The narrow-width SIG rejection is derived directly from the
+high-fragment geometry and PMP permissions. The high-fragment
+classifier identifies the accepted word shape or the exact rejection
+branch.
+
+### Q1125. Exact schedule cuts and the reset TOR trap boundary
+
+The serial roster build passed all 2737 proof sources and the audit
+covered 751 touched proof sources.
+
+A cut of an exact generated schedule identifies the same register and
+physical memory boundary in both segments. The source-labelled matcher
+replays both segments through a shared source boundary and preserves the
+labels and relaxed-board reachability. An already matched MMIO schedule
+can be cut at any round count with its observations in the original order
+on both sides. At a quiet active boundary, the actual Sail MIP update and
+interrupt dispatch leave the hart active with its selected translation
+cache and Sv39 controls intact. The dual-timer selection theorem chooses
+the eligible machine timer or the delegated supervisor timer at the
+first active sample when the clock does not wrap.
+
+The concrete six-round TOR reset trace now exposes the final User CSR
+denial observations and the generated trap endpoint. The exact fetch-only
+replay keeps the final source and Sail boundary relation. The updated TOR
+lemmas retain the previous replay entry points.
+
+The real Sv39 ROM load covers arbitrary successful read ranges and PMP
+faults after an allowed ROM prefix. Both sides preserve the exact virtual
+fault address and exclude device requests along that physical range. ROM
+read permissions also establish PMA containment and address legitimacy.
+The ordinary and compressed RAM-to-CLINT store faults now share an exact
+source replay that preserves the committed low RAM fragment. The unified
+translated CLINT replay combines the checked read and write directions and
+can start at the exact reset boundary.
+
+### Q1126. Timer rollover and safety at an exact MMIO cut
+
+The serial roster build passed all 2747 proof sources and the audit
+covered 761 touched proof sources.
+
+A waiting hart can wake at the final clock tick and reach an active Sail
+dispatch with no selected interrupt. This case has positive compare
+values, an exact singleton wake schedule, a post-wake clock value of
+zero, and the same selected translation cache and Sv39 controls at the
+active sample. When the clock does not wrap, the selected timer now
+determines a checked generated trap round directly, with matching
+source labels, all clock samples, the final board boundary and the PMP
+trace certificate.
+
+For an explicitly forced WFI exit after a finite quiet prefix, the
+synchronous illegal-instruction trap preserves `minstret`. The count of
+`mcycle` increments includes the trap round when its inhibit bit is clear.
+The source endpoint records the selected trap vector and the corresponding
+Supervisor or Machine EPC, cause and tval. The matching Sail boundary
+projects the same PC and counters.
+
+A certified exact MMIO schedule can replay from any related boundary.
+Its cut preserves source observations in order, relaxed reachability for
+both segments, event safety on both sides and the PMP slot 16 guard at
+the shared generated boundary.
+
+The translated RAM PMP fault proof covers an arbitrary supported read
+range and matches the allowed prefix before denial. Ordinary and
+compressed split stores now preserve an arbitrary supported committed
+low RAM fragment when the high fragment traps. The high address reported
+by the trap remains explicit.
+
+### Q1127. Matched source segments and generated trap endpoints
+
+The serial roster build passed all 2760 proof sources and the audit
+covered 774 touched proof sources.
+
+An exact certified MMIO schedule now yields two source executions at a
+chosen generated cut, with the same intermediate related state, ordered
+MMIO projections and exact physical memory. Each segment carries the
+slot 16 event certificate. A single indexed matcher admits traces
+combining ordinary memory, CSR and MMIO, the TOR boot phases, translated
+CLINT, ROM-to-CLINT load faults, nonstandard CLINT stores and stores
+from CLINT to SIG.
+
+The forced WFI replay exposes the generated PC, `minstret` and
+`mcycle` at the final trap alongside the per-round source inputs and
+trace certificate. After a rollover wake followed by a quiet active
+sample, a supplied fetch-failure callback propagates its typed context
+through the generated active macro.
+
+The TOR cold-boot endpoint now exposes the final source state and the
+fetch-only cut preserves its exact relation. The Machine illegal trap
+proof projects EPC, cause and tval. The translated SIG load fault has
+checked MMIO and physical components for short high fragments, and the
+RAM/ROM selector classifies arbitrary supported physical read ranges.
+The native high SIG PMP denial passes through the actual virtual store
+path.
+
+### Q1128. Sampled dispatch, TOR trap counts and split RAM/ROM reads
+
+The serial roster build passed all 2770 proof sources and the audit
+covered 784 touched proof sources.
+
+For every selectable source interrupt, actual Sail `update_mip` and
+dispatch agree on the interrupt and target privilege at the sampled
+boundary. The same boundary retains the related hart, the selected
+translation cache and the Sv39 controls. At clock rollover, a zero
+Machine compare selects the Machine timer. When only the Supervisor
+compare is zero, the Supervisor timer is selected. Both selected cases
+have a checked wake and generated trap with the exact source schedule.
+
+The concrete TOR reset certificate now compares the source retirement
+counter immediately before and after the sixth round. The final trap
+preserves the count and agrees with the Sail counter. The same source
+partition has an empty MMIO projection.
+
+Two actual Sv39 walks support a split doubleword read whose physical
+fragments may independently lie in RAM or boot ROM. The generated body,
+base and compressed observed rounds, and their shared reset replay
+are checked. For high SIG stores, the actual split PMP plan identifies
+the permitted prefix and first denied check. The nonstandard physical
+write also identifies the first rejected byte request.
+
+### Q1129. Fixed-run replay and translated read faults
+
+The serial roster build passed all 2784 proof sources. The audit covered
+798 touched proof sources.
+
+Generic local forward and backward simulation rules lift to ordered
+replay over a fixed list of round inputs. Exact clocked source schedules
+carry the board inputs and architectural labels for each round. Given an
+actual Sail execution on those inputs, replay relates its actual
+endpoint to the source endpoint. A fixed WFI schedule carries the PMP
+trace and memory equality. Safety predicates on the relaxed machine
+transfer at any related boundary along a matching schedule.
+
+For split reads, three fault cases now derive from the actual two-walk
+path. The high fragment can fail physical memory attributes, the second
+translation can fault, or the high RAM/ROM fragment can fail PMP.
+Generated read bodies are checked for the high physical attribute and
+PMP faults. The short high SIG read is checked at the source and virtual
+access boundaries. High SIG stores have checked dispatch geometry and
+the typed payload of a rejected native write.
+
+### Q1130. Reachable timer traps and the combined split-read replay
+
+The 22 targeted successes extend the roster to 2806 proof sources.
+The Q1131 serial build checked the combined roster.
+
+Sampled Sail time and the corresponding board IRQ lines determine the
+canonical per-round input. The actual generated active round either
+takes the selected interrupt or reports a typed fetch failure or
+execution. Exact clocked replay covers the modular source cases and the
+mixed RAM/ROM split reads. A reset-reachable dual-timer WFI path now
+derives the trap-vector, EPC and status premises for the first selected
+timer from reachability. Full-mask ordinary FENCE decodes on both sides
+and its generated execute path emits the read/write barrier.
+
+The concrete six-round TOR reset execution now exposes the Machine
+trap CSRs in Sail. The generic Machine PMP denial and delegated
+Supervisor illegal-instruction cases project EPC, cause and tval.
+Ordinary and compressed split reads have typed observers and reset
+replay for high protection and second-translation faults. One replay
+domain combines these with successful RAM/ROM fragments. For high SIG
+stores, the nonstandard virtual path and the exact virtual fault
+address of the first denied byte are checked.
+
+### Q1131. Fixed-run outcomes, relaxed transactions, and the TOR cut
+
+Fifteen further targeted successes were integrated. The serial full
+roster and source audit passed with 2821 proof sources and 835 touched
+sources. The build reused 287 timestamp-stale objects after checking the
+Rocq library digests, local dependency graph, and source freshness.
+
+Two matched source schedules with the same boundary and inputs agree
+on the labels and share an exact Sail endpoint. A generic forward rule
+uses backward matching, source determinacy, and existence of a typed
+Sail run on admissible inputs. The fixed generated active interrupt
+round now identifies its interrupt and target privilege directly.
+Supervisor and User Bare fetch of a four-byte word covers both an
+aligned read and a split halfword pair.
+
+Clocked replay from an actual covered Sail schedule derives architectural
+labels and source observations. The relaxed replay preserves the
+structured source macro, its ordered bus transactions, and the
+post-eviction hart and bus states. A cut at a concrete Sail boundary
+relates the source prefix and suffix with the same clock inputs.
+From a reachable WFI boundary, consecutive samples at maximum time
+and zero now produce a checked wake and selected timer trap.
+
+The concrete six-round TOR reset run ends at the same labelled Machine
+illegal-instruction boundary, with cause 2, EPC 0x80001000, tval
+0x3a002073, unchanged retirement count and RAM, and empty projected
+MMIO. The translated SIG proofs check a word-load PMP denial, a
+rejected split store, a physical split-store PMP denial, and the
+actual two-walk native-high store PMP-denial body.
+
+### Q1132. Exact full-mask FENCE and fixed-run cuts
+
+The serial Q1132 build checked 2,840 proof files after integrating 19 targeted
+modules. The source audit covered 854 touched proof files.
+
+- A fetched ordinary `fence iorw, iorw` retires through both exact board models.
+  The proof includes cache effects, the board clock, and the next related boundary.
+- The clocked covered domain includes this fence and the covered split RAM, ROM,
+  protection, and second-translation cases. A fixed Sail run can be cut at an
+  arbitrary round boundary and replayed as two relaxed traces with a shared
+  related boundary and the original typed outcome sequence.
+- Reachable active dispatch has typed outcomes. Covered normal and split
+  PMP-denied Sail fetches give the final machine or supervisor trap CSRs.
+- Translated low-RAM/high-SIG stores with split virtual PMP denial,
+  nonstandard PMA rejection, and native PMP denial have checked walk and
+  normal/compressed source-labelled replay results.
+
+### Q1133. Ordinary FENCE masks, observation safety, and translated SIG loads
+
+The serial Q1133 build checked 2,853 proof files after integrating 13 targeted
+modules. The source audit covered 867 touched proof files.
+
+- Both decoders agree on all 256 pairs of predecessor and successor masks
+  for ordinary FENCE with zero register fields.
+- A per-round relaxed trace invariant lifts to every source observation and
+  the corresponding typed outcomes of the actual Sail run.
+- Source-side PMP-denied normal and split fetches give the trap PC, machine
+  or supervisor CSRs, counter update, and original RAM.
+- The translated RAM/ROM-low and SIG-high load fault proof starts from
+  actual page-table walks and reaches ordinary and compressed observers and
+  a source-labelled reset replay.
+- The range protection classifier and the SIG native store decode lemmas
+  were checked. The unfinished register-sampled, generic FENCE retirement,
+  and additional translated access targets were queued for Q1134.
+
+### Q1134. Actual ordinary FENCE rounds and paired PMP-denial trap state
+
+The serial Q1134 checkpoint checked 2,867 proof files after integrating 14
+targeted modules. The source audit covered 881 touched proof files.
+
+- The exact FENCE retirement proof accepts a shared fetch and generated
+  execution certificate. All 256 pairs of ordinary masks now have a matched
+  actual Sail macro and source-labelled round.
+- A fixed PMP-denied normal or split fetch constructs the matching source
+  round and relates both models' machine or supervisor trap CSRs, final PC,
+  RAM, and counters. The round has no MMIO and preserves slot 16 safety.
+- Both translated RAM/ROM-low and SIG-high version reads reach the successful
+  device effect through actual walks. The separate translated RAM/ROM-low
+  and CLINT-high load fault walks and their classifier are checked.
+- The generic two-range memory-load bodies and ordinary/compressed rounds
+  are checked. The translated RAM-low and SIG-high device-rejected stores
+  reach their actual Sail and source faults for native and split high widths.
+
+### Q1135. Register sampling, exact FENCE modes, and extended actual runs
+
+The serial Q1135 checkpoint checked 2,887 proof files after integrating 20
+targeted modules. The source audit covered 901 touched proof files.
+
+- The canonical macro input is read from the Sail registers at every actual
+  boundary. Machine software pending combines CLINT and SIG, machine timer
+  pending uses the sampled `mtimecmp` and `mtime`, and the other interrupt
+  lines come from SIG. The input agrees with the related source board.
+  Register sampling preserves the generated run and its typed outcomes.
+- The register-sampled schedule returns the clocked source schedule, the
+  transaction-preserving relaxed schedule, and the related final state.
+  The extended board matcher includes selected IRQ, wait and fetch-fault
+  cases, the existing labelled instruction and memory/CSR matrix, and the
+  checked translated MMIO faults.
+- Actual FENCE decoding and retirement agree for all 4,096 combinations of
+  mode, predecessor and successor with both register fields zero. The
+  `0x8330000f` encoding uses the separately proved FENCE.TSO body.
+- The actual ordinary and compressed RAM/ROM-low to SIG-high load successes
+  and their reset replay are checked. The width-generic ordinary and
+  compressed RAM/ROM split-load successes reach the common reset replay.
+  The high CLINT fault body, generic checked MMIO store at a translated
+  physical address, and SIG aligned walk/store leaves also passed.
+- The exact TOR label, first-range PMA/PMP source wrappers, high CLINT
+  cache-frame adaptation, and remaining aligned SIG store integrations
+  continue in Q1136.
+
+### Q1136. Cuts, safety, and exact TOR and translated-fault round witnesses
+
+The serial Q1136 checkpoint checked 2,906 proof files after integrating 19
+targeted modules. The source audit covered 920 touched proof files.
+
+- Register-sampled exact and relaxed replay reaches the same Sail boundary
+  at an arbitrary schedule cut and reproduces both segments. The sampler
+  commutes with the prefix and suffix. The relaxed invariant transfers to
+  the observed architectural labels.
+- The extended board replay starts from the exact cold reset. It accepts a
+  supplied list of actual Sail observations, with the source labels proved
+  equal to that list. Original inputs with the same Sail run controls give
+  identical generated rounds and endpoints. Pointwise always-ticking
+  policies also preserve the actual runs and labels.
+- Normal and split privilege-denied PMP fetches now have a single theorem
+  relating the actual Sail label to the source trap CSR values and the
+  instruction word at the original RAM PC. The before-instruction register
+  matcher accepts the checked TOR fetch classes.
+- The first-range PMA and PMP fault paths construct their source transition
+  and pair it with the actual translation and physical effects. The
+  width-generic translated range access-fault bodies and ordinary and
+  compressed rounds passed. The checked split geometry excludes native
+  device requests for the specified subword cuts.
+- The SIG platform write's actual generated effect and translated virtual
+  step passed, as did the separate version-register fault source and walk.
+  The SIG store board round and the high CLINT fault observations continue
+  in Q1137.
+
+### Q1137. Register replay data, reset TOR and translated device rounds
+
+The serial Q1137 checkpoint checked 2,916 proof files after integrating 10
+targets. The audit covered 930 touched sources across that roster.
+
+- `ScalarAccessExactBoardRegisterReplayData` ties the read-back schedule to the
+  actual Sail rounds and their typed source observations, including the timer
+  transactions and the relaxed board endpoint.
+- `ScalarAccessExactBoardRegisterReplayTor` proves that a six-round cold-reset
+  TOR program samples the register inputs and reaches the related endpoint.
+  Five rounds retire and the last reports the original illegal instruction.
+- The ordinary and compressed high-CLINT translated load-fault observations
+  now feed source schedule replay. The accepted first-CLINT range theorem also
+  exposes the supported request geometry from the translated walk.
+- The translated SIG platform-store walk and source step, the hart frame and
+  the generated execution across all 32 masks passed. Further SIG round and
+  device-fault adapters continue in Q1138. The synchronized source schedule
+  and FENCE.I decoder fields also continue in Q1138.
+
+### Q1138. Synchronized witnesses and generated instruction observations
+
+The serial Q1138 checkpoint checked 2,931 proof files after integrating 15
+targets. The audit covered 945 touched sources across that roster.
+
+- The synchronized register schedule records each original Sail macro, the
+  corresponding sampled source macro, the typed and MMIO observations, and
+  the related successor boundary. It projects to source and Sail outcome
+  schedules and relaxed source execution. Its cut preserves the same
+  source witnesses, and its safety theorem transfers round observations
+  and boundary invariants.
+- The register-sampled translated-load replay admits the existing board
+  cases, TOR, arbitrary-width covered two-range RAM/ROM loads, and checked
+  high-fragment SIG success and CLINT fault observations.
+- A sampled prefix can end in an actual forced Supervisor WFI illegal
+  instruction trap under the stated readiness premises. The final Sail
+  label and hart agree with a source trap reproduced by paired relaxed
+  steps under the same explicit WFI exit input.
+- The FENCE.I decoder checks all 1,024 rs1/rd pairs with immediate zero,
+  plus 64 immediate values with both register fields zero. The execution
+  adapter remains in Q1139. Observed 32-bit illegal instructions have a
+  typed matcher with the original word, and the fixed reserved word
+  0x6b has checked source and Sail decoder results.
+- The ordinary and compressed SIG version stores now have actual typed
+  observations and a source matcher. The SIG platform store ordinary and
+  compressed rounds and actual translated post-state passed. The platform
+  observation adapters and additional translated faults continue in Q1139.
+
+### Q1139. Observed cold-reset replay, split-load protection and SIG stores
+
+The serial Q1139 checkpoint checked 2,956 proof files after integrating 25
+targeted proofs. The audit covered 970 touched proof sources.
+
+- Cold-reset synchronized register replay covers the TOR path, the covered
+  translated split loads, and the checked FENCE.I field families. The FENCE.I
+  observation proves the generated execution round and instruction-cache clear
+  for 1,024 register-field pairs with immediate zero and the 64 immediate values
+  from 0 to 63 with both register fields zero.
+- The concrete reset image containing the reserved base instruction `0x6b`
+  reaches an actual Sail illegal-instruction round. The observed unknown custom CSR
+  read at `0x7ff` yields illegal instruction. Reset endpoint and synchronized
+  replay proofs for the reserved instruction continue in Q1140.
+- Width-parametric source matchers cover first-fragment PMA and PMP protection
+  faults and high-fragment RAM/ROM protection faults for ordinary and compressed
+  translated loads. The first-CLINT range classification also checked. Its
+  observed execution and the combined split-load matcher continue in Q1140.
+- Ordinary and compressed aligned SIG version store faults have an observed
+  round and a common source replay matcher. The ordinary and compressed SIG+4
+  platform store success observations feed the synchronized board overlay.
+  Subsequent MIP and MSIP reads were checked. Arbitrary platform masks and active
+  exit-wait control continue in Q1140.
+
+### Q1140. Illegal-instruction replay and width-parametric split faults
+
+The serial Q1140 checkpoint checked 2,978 proof files after integrating 22
+targeted proofs. The audit covered 992 touched proof sources.
+
+- The reserved base instruction `0x6b` has a source replay matcher, a
+  slot 16 certificate, and a cold-reset trap endpoint that agrees on PC,
+  `mepc`, `mcause`, `mtval`, and privilege. A register-sampled matcher
+  unifies the admitted before-instruction illegal cases. The concrete
+  reset schedule certificate continues in Q1141.
+- The ordinary and compressed split-load proofs cover second-fragment
+  translation faults at arbitrary widths and high-fragment CLINT and SIG
+  faults at arbitrary widths. All three groups have observed execution
+  proofs and source replay. The first- and second-fragment case
+  classifications and the total, deterministic real-bus page-walk
+  routing also checked.
+- The real walk yields the high-SIG split-store device fault. Its
+  observed execution adapters continue in Q1141. The aligned SIG replay
+  matcher combines the checked version-store success, version-store
+  fault, and platform-store success.
+- First-fragment CLINT observation, arbitrary SIG+4 masks, active
+  exit-wait replay, and the forced WFI device frame continue in Q1141.
+
+### Q1141. Active exit-wait and translated trap replay
+
+The serial Q1141 checkpoint checked 2,993 proof files after integrating 15
+targeted proofs. The audit covered 1,007 touched proof sources.
+
+- On the Sail side, active dispatch preserves the macro result, event trace
+  and typed observation when the exit-wait flag changes. The handwritten
+  source active labeled macro also admits either value of this flag.
+- The handwritten decoder accepts the symbolic FENCE.I fields. Ordinary
+  illegal traps have a generic actual-round replay and a singleton schedule
+  adapter. The undefined custom CSR at `0x7ff` has an observed illegal trap
+  with slot 16 and board memory preserved.
+- Translated RAM outcomes and page-walk traps have source replay matchers.
+  The aligned translated store PMP denial agrees in the source and Sail
+  virtual access. The high-SIG fault of a RAM-to-SIG split store has ordinary
+  and compressed observations, source replay and a marked MMIO adapter.
+
+### Q1142. Active-exit schedules and split-read coverage
+
+The serial Q1142 checkpoint checked 3,015 proof files after integrating 22
+targeted proofs. The audit covered 1,029 touched proof sources.
+
+- The synchronized register schedule accepts either exit-wait flag at an
+  active boundary using the actual Sail interrupt update and status
+  prefix. Its cold-reset theorem combines checked translated setup,
+  illegal instructions, FENCE.I fields and translated SIG store cases.
+  The source board also has a labeled active-exit equivalence. A separate
+  Sail lemma preserves a macro execution when two clock policies agree at
+  the actual waiting result.
+- Handwritten FENCE.I decoding is characterized for all 32-bit words. Its
+  generated-decoder correspondence uses the checked field families.
+  The quiescent canonical reset fetch and sample construction also checked.
+- The translated first-fragment CLINT fault now has an actual walk,
+  ordinary and compressed trap observations and source replay. The
+  split-read matcher combines the checked first- and second-fragment
+  cases at all supported widths. The aligned SIG version load has
+  successful and PMP-denied actual translation paths.
+- The aligned store PMP denial has an actual translation proof. The
+  translated SIG/CLINT matcher combines the checked aligned SIG cases
+  and classified split stores with the translated CLINT replay.
+
+### Q1143. Result-dependent clocking and actual reset traps
+
+The serial Q1143 checkpoint checked 3,033 proof files after integrating 18
+targeted proofs. The audit covered 1,047 touched proof sources.
+
+- Synchronized register replay accepts varying clock policies with one
+  tick at each actual waiting result. The combined cold-reset theorem
+  includes the checked all-width split-read and translated CLINT/SIG
+  matchers. A separate theorem transfers relaxed invariants to the
+  architectural labels and corresponding source MMIO projections.
+- Actual aligned cold-reset fetch and dispatch are certified. The
+  concrete instruction `CSRRS x0, 0x7ff, x0` reaches the same trap
+  boundary on both sides. Its trap value is `0x7ff02073`, and all Sail
+  events preserve backing slot 16.
+- Translated SIG version reads have complete ordinary and compressed
+  success and PMP-denial observations and reset replay. A generic
+  MMIO store fault at a translated address also checked.
+
+### Q1144. Actual tick checks and forced WFI device state
+
+The serial Q1144 checkpoint checked 3,052 proof files after integrating 19
+targeted proofs. The audit covered 1,066 touched proof sources.
+
+- The cold-reset replay uses a tick check for each actual Sail waiting result
+  and allows either exit flag at active boundaries. A forced Supervisor TW WFI
+  suffix has a paired source step, a Sail illegal-instruction label, related
+  hart state and devices after the tick, preserved board controls and TLB,
+  and slot-16 safety.
+- The concrete reset word `0x0000006b` has an actual macro execution and
+  register replay. The generic cold-reset illegal-instruction endpoint gives
+  the resulting trap CSRs, Machine privilege and counter values.
+- The generated SIG platform store accepts arbitrary payloads satisfying its
+  checked masks. Virtual and actual page-walk theorems retain the internal
+  SIG update. The aligned store PMP denial has both ordinary and compressed
+  trap observations and source replay at arbitrary checked physical addresses.
+
+### Q1145. Certified cold-reset replay and translated SIG platform access
+
+The serial Q1145 checkpoint checked 3,066 proof files after integrating 14
+targeted proofs. The audit covered 1,080 touched proof sources.
+
+- A common cold-reset adapter replays a certified before-instruction phase
+  and an actual labeled Sail round. Its checked two-encoding theorem takes
+  arbitrary RAM whose reset fetch returns `0x0000006b` or `0x7ff02073`.
+  It retains the original trap value, related source and Sail endpoints,
+  and backing slot-16 safety.
+- A translated SIG platform read goes from the actual page-table walk to
+  ordinary and compressed observations and source replay. A SIG platform
+  write with accepted masks has the same two observation forms and source
+  replay, with its generated device update in the macro.
+- The aligned store PMA denial source theorem preserves the walk prefix
+  and can express denial at an arbitrary physical address.
+
+### Q1146. Cold-reset safety and SIG split-load geometry
+
+The serial Q1146 checkpoint checked 3,074 proof files after integrating eight
+targeted proofs. The audit covered 1,088 touched proof sources.
+
+- Cold-reset safety transfers a relaxed invariant to the actual Sail
+  architectural labels and paired source MMIO projections with a clock
+  check at each actual waiting result. A per-round slot-16 certificate
+  gives event safety and preserves the guard at the actual endpoint.
+- The concrete reset CSR trap has Machine privilege, PC zero,
+  `mepc = 0x80000000`, `mcause = 2` and `mtval = 0x7ff02073`.
+  Source and Sail preserve RAM and the retirement count.
+- An aligned SIG device-denied load has a source replay. The checked
+  split-load source and physical geometry preserve the successful word
+  at SIG platform offset 4 and its following fault. The accepted SIG
+  platform-write update has a generated MIP characterization and joins
+  the certified translated device-store replay.
+
+
+### Q1147. Symbolic decoding, WFI trap boundary and reset traces
+
+The serial Q1147 checkpoint checked 3,088 proof files after integrating 14
+new modules. The touched-source audit covered 1,102 files.
+
+- `ScalarAccessBoardFenceIGeneratedPrefix` through
+  `ScalarAccessBoardFenceIGeneratedPrefix352` skip the preceding generated
+  candidates for every raw word with FENCE.I opcode and function bits.
+- `ScalarAccessExactBoardWfiForcedTrapBoundary` reconstructs the full exact-board
+  endpoint relation from the trap frames and sampled device state.
+- `ScalarAccessExactBoardResetCertifiedActualTickSafety` derives actual-round
+  trace safety, per-round slot 16 certificates and the endpoint guard for a
+  certified reset schedule. `ScalarAccessExactBoardResetKnownIllegalTrace`
+  instantiates the result for known illegal reset words.
+- The translated SIG additions cover aligned aperture-load source cases, split
+  first-register geometry and the aligned store device-denial source step.
