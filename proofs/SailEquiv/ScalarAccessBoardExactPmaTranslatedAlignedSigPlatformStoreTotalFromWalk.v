@@ -7,7 +7,7 @@ From RocqVM.Bus Require Import Interface RAM SailInterruptGenerator.
 From RocqVM.ISA Require Import CSR Hart Sv39 PMP.
 From RocqVM.Machine Require Import Virt.
 From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailPhysicalBus
-  SailScalarPhysicalBus HartStateEquiv PmpEquiv Sv39EquivPmpScan Sv39EquivWalkRun
+  SailScalarPhysicalBus ClockBridge PCBridge HartStateEquiv PmpEquiv Sv39EquivPmpScan Sv39EquivWalkRun
   ScalarAccessPaging ScalarPagingProfilePreservation SatpModePreservation FenceEquiv
   ScalarAccessBoardExactPma ScalarAccessExecuteStore ScalarAccessDirectTranslationCache
   ScalarAccessStoreMacro ScalarAccessBoardDeviceWordPayload
@@ -20,7 +20,8 @@ From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailPhysicalBus
   ScalarAccessBoardExactPmaTranslatedAlignedSigPlatformStoreReservedFromWalk
   ScalarAccessBoardExactPmaTranslatedAlignedStorePmpDeniedFromWalk
   ScalarAccessBoardExactPmaTranslatedAlignedSigPlatformStoreTotalSource
-  ScalarAccessBoardSigHartFrame SailBoardInputs ClintEquiv_Profile SigEquiv IrqEquivTimerProfile.
+  ScalarAccessBoardSigHartFrame SailBoardInputs ClintEquiv_Profile SigEquiv IrqEquivTimerProfile
+  ScalarAccessOrdinaryTrapHandler.
 
 Import ListNotations.
 Open Scope Z_scope.

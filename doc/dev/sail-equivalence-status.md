@@ -4535,3 +4535,15 @@ new modules. The touched-source audit covered 1,102 files.
   instantiates the result for known illegal reset words.
 - The translated SIG additions cover aligned aperture-load source cases, split
   first-register geometry and the aligned store device-denial source step.
+
+### Resumed slot 16 and translated SIG edge checks
+
+Ten proof modules passed individual Rocq checks. The new slot 16 proofs
+cover aligned Bare compressed fetch, active illegal compressed execution,
+and the compressed-zero round assembled from phase witnesses. The SIG
+proofs cover both aperture edges, preserve alignment across direct
+translation, and pair the lower-edge first-translation PMA denial with the
+source access fault. The upper-edge fault body also checks. The cold-reset
+compressed-zero replay remains open. The serial build reached the raw
+FENCE.I replay wrapper and ran out of memory there. See the
+[handoff](sail-equivalence-handoff.md#q1148-resumed-checks-for-slot-16-and-translated-sig-edges).

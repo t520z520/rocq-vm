@@ -711,6 +711,13 @@ Before starting a task, the coordinator sets its status from `READY` to `CLAIMED
 | Q1146 | Cold-reset safety, actual CSR trap endpoints and translated SIG cases | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 8 proofs integrated. Serial checkpoint passed on 3,074 files and audited 1,088 touched sources. |
 | Q1147 | Symbolic FENCE.I, full WFI trap boundary and translated protection cases | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | 14 proofs integrated. Serial checkpoint passed on 3,088 files and audited 1,102 touched sources. |
 | Q1148 | FENCE.I replay, actual slot 16 schedules and translated SIG protection | Coordinator, `pmpaddr`, `pmpcfg`, `clint` | In targeted checking |
+| Q1150 | Reset compressed-zero illegal trap and exact slot-16 safety composition | Coordinator | In progress; current slot-16 composition and reset replay files hit OOM while loading imports at the documented 3.5 GB single-file cap; decomposition still under investigation |
+| Q1149 | Exact translated SIG split-store first-denial address and passing prefix | translated_sig (2026-12-08T21:57:25Z) | INTEGRATED (single-file check passed) |
+| Q1149 | Continue symbolic FENCE.I generated-decoder prefix through candidate 368 | `/root/fence_replay` | INTEGRATED (single-file check passed); candidate 369 is a vector decoder arm and needs a dedicated skip lemma |
+| Q1151 | Prove reusable vector decoder opcode mismatch for FENCE.I words | `/root/fence_replay` | INTEGRATED (single-file check passed); standalone predicate exclusion is false without candidate guard constraints |
+| Q1152 | Apply vector opcode rejection to generated FENCE.I decoder and extend prefix | `/root/fence_replay` | Prefix384, 400, 408, 416, and 432 single-file checks passed; 384/400 skip vector arms, 416 skips the Svinval gate, and 432 stops at next guard |
+| Q1153 | Carry exact second-word SIG PMP denial address into translated source-store fault | translated_sig (2026-12-08T22:05:00Z) | INTEGRATED (single-file check passed; explicit access-range and misalignment premises) |
+| Q1154 | Derive SIG range and virtual W8 misalignment facts from focused physical translation | translated_sig (2026-12-08T22:13:55Z) | INTEGRATED: `ScalarAccessBoardExactPmaTranslatedSigMisalignedStoreGeometry.v` passes the 3.5 GB single-file check and is registered in `_CoqProject.proofs`; it proves a successful SIG aperture store stays within one virtual page. Translation alignment preservation is reused from `ScalarAccessTranslatedAlignment.v`. The attempted serial roster build stopped at `ScalarAccessBoardPagedBaseAlu.v` with OOM under the same memory cap, so no full-build pass is claimed. |
 
 ### Earlier work queue
 
@@ -9024,3 +9031,38 @@ new modules. The touched-source audit covered 1,102 files.
   instantiates the result for known illegal reset words.
 - The translated SIG additions cover aligned aperture-load source cases, split
   first-register geometry and the aligned store device-denial source step.
+
+### Q1148. Resumed checks for slot 16 and translated SIG edges
+
+Ten modules passed individual `rocq c` checks under the 3,500,000 KiB
+virtual-memory limit. The project list registers these modules together with
+the two existing dependencies of
+`ScalarAccessBoardExactPmaTranslatedSigPlatformSplitLoadPmpBody`
+(`...PmpVirtual` and `...PmpFromWalk`). The roster contains 3,130 proof
+files, including entries inherited from the interrupted work.
+
+- `ScalarAccessExactBoardAlignedRvcSlot16Trace` certifies aligned Bare RVC
+  fetches. `ScalarAccessCompressedIllegalActiveSlot16Trace` certifies active
+  illegal compressed execution, including the zero halfword.
+  `ScalarAccessExactBoardCompressedZeroSlot16Trace` composes the zero
+  halfword round certificate from phase witnesses. The concrete cold-reset
+  trap and its replay composition still need an end-to-end check.
+- `ScalarAccessDirectTranslationAlignmentEquality` factors out the alignment
+  equality shared by the two translated SIG edge geometries.
+  `ScalarAccessBoardExactPmaTranslatedSigLowerEdgeLoadPmaFaultFromWalk`
+  pairs the lower-edge PMA denial after the first actual translation with
+  the source load access fault and an empty MMIO projection. The upper-edge
+  PMA fault body also checks.
+- The existing `ScalarAccessBoardFenceIGeneratedDecode` checked again and
+  gives symbolic decoding for the FENCE.I opcode and function bits with
+  arbitrary reserved fields. The raw observed replay wrapper and concrete
+  reset-compressed-zero trap hit the memory limit.
+
+The serial roster check (`make -f Makefile.proofs -j1`, with verified
+reuse of timestamp-stale objects) passed the previously blocked
+`ScalarAccessBoardPagedBaseAlu` and stopped with out of memory while
+compiling `ScalarAccessBoardExactPmaObservedFenceIRaw`. The roster audit
+found no missing source files, duplicate entries or local dependencies
+outside the roster. The audit of 55 modified or untracked proof sources found
+no admitted proofs, new axiom or parameter declarations, or default tactic
+timeout settings.

@@ -128,7 +128,7 @@ Proof.
     h_read sys va walk tlb_data Hactive_page Hsrc Hallow Hafter Hsingle Hwalk
     Hpaging Hsatp Hlegal) as Hbody.
   destruct (scalar_exact_board_translated_load_access_fault_from_fetch
-    sys h s (input_step_no i) signed imm rs rd W8 tlb ic tlb_data fetch_txns fetched t_fetch va _
+    sys h s (input_step_no i) signed imm rs rd W8 tlb ic tlb_data fetch_txns fetched t_fetch fault_va _
     (fun _ => Hsigned) Hexact Hwait Hnone Hfetch_ok Hmatching Hpaging Hsatp Hstatus Hlegal Heffective_pmm
     Hbody Hepc Hsd (fun _ => Hstatus_bits) (Hvec code))
     as (expected & expected_trace & data_trace & devices & (Hdata & Hdevices) &

@@ -7,10 +7,11 @@ From RocqVM.Bus Require Import Interface RAM CLINT.
 From RocqVM.ISA Require Import CSR Hart Sv39 PMP.
 From RocqVM.Machine Require Import Virt.
 From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailPhysicalBus
-  SailScalarPhysicalBus HartStateEquiv Sv39EquivPmpScan Sv39EquivWalkRun
+  SailScalarPhysicalBus HartStateEquiv PmpEquiv Sv39EquivPmpScan Sv39EquivWalkRun
   ScalarAccessPaging ScalarPagingProfilePreservation SatpModePreservation FenceEquiv
   ScalarAccessStoreMacro MemComposition ScalarAccessDirectTranslationCache
   ScalarAccessSourceBoardMacro BoardMmioTrace ScalarAccessBoardExactPmaTranslation
+  ScalarAccessBoardExactPmaTranslationReflect
   ScalarAccessOrdinaryTrapHandler ClockBridge PCBridge ScalarAccessExecuteStore
   ScalarAccessBoardExactPmaTranslatedAlignedStorePmaDeniedFromWalk
   ScalarAccessBoardExactPmaTranslatedAlignedStorePmpDeniedFromWalk.

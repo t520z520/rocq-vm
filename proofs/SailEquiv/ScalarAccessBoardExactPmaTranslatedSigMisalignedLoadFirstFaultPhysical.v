@@ -47,9 +47,9 @@ Proof.
   assert (Hsize : 0 < 0x80000000 <= 0x80000000) by (split; [reflexivity | apply Z.le_refl]).
   assert (Hnative : (1 <= width_bytes w <= 8)%nat) by (destruct w; cbv [width_bytes]; lia).
   assert (Hwidth : 0 < width <= 8) by (unfold width, width_bytes_Z; lia).
-  destruct (scalar_exact_board_data_pma_agrees_all_addresses 0x80000000 s false pa width
+  destruct (scalar_exact_board_data_pma_agrees_all_addresses 0x80000000 s false pa (width_bytes_Z w)
     Hsize Hregions Hwidth) as (tpma & Hsail).
-  assert (Hpma : pma_check_range cfg pa width AccLoad false false = Some pma_mmio_attrs).
+  assert (Hpma : pma_check_range cfg pa (width_bytes_Z w) AccLoad false false = Some pma_mmio_attrs).
   { exact (scalar_exact_board_sig_load_aperture_pma pa w Hrange). }
   unfold cfg, board in Hpma. cbv beta iota zeta in Hsail.
   rewrite Hpma, Hsail_align in Hsail.

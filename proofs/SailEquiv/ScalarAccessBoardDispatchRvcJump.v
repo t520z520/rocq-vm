@@ -7,10 +7,11 @@ From RocqVM.Bus Require Import CLINT.
 From RocqVM.ISA Require Import Ast CSR Hart Decode FloatOps.
 From RocqVM.Machine Require Import Virt.
 From RocqVMProofs.SailEquiv Require Import SailBridge HartStateEquiv
-  WfiBoundary JumpAlignment
+  WfiBoundary JumpAlignment LrScEquiv IrqEquivTimerProfile IrqEquivUpdateFull
   ScalarAccessUpdateMip ScalarAccessBoardRvcJump
   ScalarAccessBoardFetchReplay
-  ScalarAccessBoardClockSchedule ScalarAccessBoardClockMisaProfile
+  ScalarAccessBoardClockSchedule ScalarAccessBoardClockMisaProfile ScalarAccessBoardClockProfile
+  ClockBridge
   ScalarAccessBoardReservationProfile.
 
 Open Scope Z_scope.

@@ -6,10 +6,12 @@ From RocqVM.Bus Require Import Interface RAM SailInterruptGenerator.
 From RocqVM.ISA Require Import CSR Hart PMP Sv39.
 From RocqVM.Machine Require Import Virt.
 From RocqVMProofs.SailEquiv Require Import BoardMmioTrace RamChunks
-  ScalarAccessExecuteStore ScalarAccessSourceBoardMacro ScalarAccessBoardSigStoreRouteFocused
+  ScalarAccessExecuteStore ScalarAccessSourceBoardMacro ScalarAccessSourceRamTrace
+  ScalarAccessBoardSigStoreRouteFocused
   ScalarAccessBoardExactPmaSigStoreDecode ScalarAccessBoardExactPmaTranslatedMmioProjection
   ScalarAccessBoardExactPmaTranslatedAlignedStorePmpDeniedSource
   ScalarAccessBoardExactPmaTranslatedAlignedSigStoreFromWalk
+  ScalarAccessBoardExactPmaTranslatedAlignedSigPlatformStoreSource
   ScalarAccessBoardExactPmaTranslatedAlignedSigPlatformStoreTotalSource
   ScalarAccessBoardExactPmaTranslatedAlignedSigStoreDeviceFaultSource.
 
@@ -71,17 +73,16 @@ Proof.
     replace (BuildSysState (sys_harts sys) (sys_rom sys) (sys_ram sys) (sys_clint sys)
        (sys_plic sys) (sys_uart sys) (sys_blk sys) (sys_sig sys)) with sys by (destruct sys; reflexivity).
     apply scalar_sail_board_sig_version_store_route_append_focused.
-    + change (Forall (fun txn => req_in_range (vb_ram_base board) (vb_ram_size board) (fst txn) = true) walk).
-      remember (sys_ram sys) as m.
-      clear - Hwalk. induction Hwalk as [m | req resp rest m m' m'' Hstep Hrest IH].
-      * constructor.
-      * constructor; [destruct Hstep; assumption | exact IH].
+    + pose proof (scalar_direct_success_translation_load_store_trace cfg cs tlb priv AccStore
+        va walk scalar_board_sig_version_write_pa_focused tlb' Htranslation) as Hsuccessful.
+      pose proof (scalar_successful_ram_transactions_routable board walk (sys_ram sys) (sys_ram sys)
+        Hsuccessful Hwalk) as Hrequests.
+      eapply Forall_impl; [|exact Hrequests]. intros txn Hrequest. exact (proj1 Hrequest).
     + exact (scalar_exact_board_data_walk_routes cs priv tlb tlb' va
         scalar_board_sig_version_write_pa_focused AccStore walk sys Hsingle Htranslation Hwalk).
   - apply scalar_sig_native_store_platform in Htarget. destruct Htarget as [-> ->].
-    pose proof (scalar_exact_board_translated_aligned_sig_platform_store_total_source
-      va source cs priv tlb tlb' walk sys Hva Htranslation Hwalk Hsingle) as Hcase.
-    cbv zeta in Hcase. now rewrite Hallow in Hcase.
+    exact (scalar_exact_board_translated_aligned_sig_platform_store_source
+      va source cs priv tlb tlb' walk sys Hva Htranslation Hwalk Hsingle Hallow).
   - pose proof (scalar_exact_board_translated_aligned_sig_store_device_fault_source
       va pa w source cs priv tlb tlb' walk sys Hva Hrange Htranslation Hwalk Hsingle Htarget) as Hcase.
     cbv zeta in Hcase. now rewrite Hallow in Hcase.

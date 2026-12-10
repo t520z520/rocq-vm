@@ -4,11 +4,11 @@ From stdpp Require Import gmap decidable bitvector.definitions.
 From SailStdpp Require Import Values Operators_mwords.
 From RocqVM.Base Require Import Types BitOps.
 From RocqVM.Bus Require Import Interface RAM CLINT.
-From RocqVM.ISA Require Import Ast CSR Sv39 PMP Hart Decode FloatOps.
+From RocqVM.ISA Require Import Ast CSR Sv39 PMP Hart Decode FloatOps IntArith.
 From RocqVM.Machine Require Import Virt.
 From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailMacro HartStateEquiv
   SailPhysicalBus SailScalarPhysicalBus SailIrqUpdate ClockBridge PCBridge LrScEquiv
-  XRegBridge FenceEquiv WfiBoundary JumpAlignment Bitfield
+  XRegBridge FenceEquiv WfiBoundary JumpAlignment JumpComposition Bitfield
   SeqMacroOutcome BoundaryOutcomeAgreement RamChunks BareFetch StoreBuffer
   IrqEquivTimerProfile IrqEquivUpdateFull MacroSchedule SailBoardInputs
   ScalarAccessUpdateMip ScalarAccessSampledNoIrq ScalarAccessSourceBoardMacro
@@ -16,7 +16,11 @@ From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailMacro HartStat
   ScalarAccessDirectTranslationCache ScalarAccessPmaRangeComposition
   ScalarAccessBoardBoundary ScalarAccessBoardBoundaryComposition ScalarAccessBoardControls
   ScalarAccessBoardTranslationProfile ScalarAccessActiveRvc RvcDecode ExecEquiv_Branch
-  SailEarlyReturn ScalarAccessRvcControlDecode.
+  SailEarlyReturn ScalarAccessRvcControlDecode ExecEquiv_Jump UpperBranchComposition
+  PrivEquiv_MretSretMacro ScalarAccessBoardCachePostlude TryStepSuccess
+  ScalarAccessBoardPostlude IrqEquivActive IrqEquivSourceMipBridge SigEquiv
+  ScalarAccessRetiredMacro ScalarAccessRetiredState ScalarAccessMacroObservation
+  ScalarAccessBoardSoftwareMip ScalarAccessLoadState RvcAddiComposition.
 From RocqVMProofs.SailEquiv Require SailPostlude.
 
 Import ListNotations.
@@ -210,28 +214,8 @@ Local Lemma rvc_jump_target_even h half :
   @access_vec_dec 64
     (jump_target h (@Sail.sign_extend' 12 21 (rvc_jump_delta half))) 0 = Z_to_bv 1 0.
 Proof.
-  intro Hpc.
-  pose proof (hart_pc_even_wrap (hart_pc h) Hpc) as Hpc'.
-  set (delta := rvc_jump_delta half).
-  assert (Hdelta : bv_wrap 1 (bv_unsigned delta) = 0).
-  { unfold delta, rvc_jump_delta. rewrite !concat_unsigned_add.
-    change ((_ * 2 + 0) mod 2 = 0).
-    rewrite Z.add_0_r. apply Z.mod_mul. lia. }
-  assert (Hsigned : bv_wrap 1 (bv_signed (@Sail.sign_extend' 12 21 delta)) = 0).
-  { change (bv_wrap 1 (bv_signed (bv_sign_extend 21 delta)) = 0).
-    rewrite bv_sign_extend_signed by lia.
-    unfold bv_signed, bv_swrap.
-    rewrite <- (bv_wrap_sub_idemp_l 1).
-    rewrite (bv_wrap_bv_wrap 1 12) by lia.
-    rewrite bv_wrap_sub_idemp_l, Z.add_simpl_r. exact Hdelta. }
-  change (bv_extract 0 1 (jump_target h (@Sail.sign_extend' 12 21 delta)) = Z_to_bv 1 0).
-  unfold jump_target, sext64.
-  apply bv_eq. rewrite bv_extract_0_unsigned, bv_add_unsigned.
-  rewrite (bv_wrap_bv_wrap 1 64) by lia.
-  rewrite bv_sign_extend_unsigned.
-  rewrite <- (bv_wrap_add_idemp 1).
-  rewrite (bv_wrap_bv_wrap 1 64) by lia.
-  now rewrite Hpc', Hsigned.
+  intro Hpc. unfold jump_target.
+  exact (ScalarAccessRvcControlDecode.rvc_jump_target_even h half Hpc).
 Qed.
 
 Local Lemma rvc_branch_target_even h half :
@@ -239,28 +223,8 @@ Local Lemma rvc_branch_target_even h half :
   @access_vec_dec 64
     (branch_target h (@Sail.sign_extend' 9 13 (rvc_branch_delta half))) 0 = Z_to_bv 1 0.
 Proof.
-  intro Hpc.
-  pose proof (hart_pc_even_wrap (hart_pc h) Hpc) as Hpc'.
-  set (delta := rvc_branch_delta half).
-  assert (Hdelta : bv_wrap 1 (bv_unsigned delta) = 0).
-  { unfold delta, rvc_branch_delta. rewrite !concat_unsigned_add.
-    change ((_ * 2 + 0) mod 2 = 0).
-    rewrite Z.add_0_r. apply Z.mod_mul. lia. }
-  assert (Hsigned : bv_wrap 1 (bv_signed (@Sail.sign_extend' 9 13 delta)) = 0).
-  { change (bv_wrap 1 (bv_signed (bv_sign_extend 13 delta)) = 0).
-    rewrite bv_sign_extend_signed by lia.
-    unfold bv_signed, bv_swrap.
-    rewrite <- (bv_wrap_sub_idemp_l 1).
-    rewrite (bv_wrap_bv_wrap 1 9) by lia.
-    rewrite bv_wrap_sub_idemp_l, Z.add_simpl_r. exact Hdelta. }
-  change (bv_extract 0 1 (branch_target h (@Sail.sign_extend' 9 13 delta)) = Z_to_bv 1 0).
-  unfold branch_target, sext64.
-  apply bv_eq. rewrite bv_extract_0_unsigned, bv_add_unsigned.
-  rewrite (bv_wrap_bv_wrap 1 64) by lia.
-  rewrite bv_sign_extend_unsigned.
-  rewrite <- (bv_wrap_add_idemp 1).
-  rewrite (bv_wrap_bv_wrap 1 64) by lia.
-  now rewrite Hpc', Hsigned.
+  intro Hpc. unfold branch_target.
+  exact (ScalarAccessRvcControlDecode.rvc_branch_target_even h half Hpc).
 Qed.
 
 Theorem scalar_sail_board_c_j_macro_frames_from_fetch `{FloatOps} ram_size sys h s step_no
@@ -357,8 +321,10 @@ Proof.
     now rewrite sample_retirement_lookup_other, ScalarAccessUpdateMip.scalar_mip_update_lookup
       by reflexivity. }
   assert (HC_fetched : sail_misa_c_enabled fetched).
-  { unfold sail_misa_c_enabled, SailPostlude.sail_misa_reg in HC |- *.
-    now rewrite Hfetched_misa. }
+  { unfold sail_misa_c_enabled.
+    change (Sail._get_Misa_C (ST.register_lookup sail_r_misa fetched) = Z_to_bv 1 1).
+    rewrite Hfetched_misa.
+    change (sail_misa_c_enabled s). exact HC. }
   assert (HC_initial : sail_misa_c_enabled initial).
   { unfold initial. apply sail_misa_c_enabled_put_sail_nextpc. exact HC_fetched. }
   assert (Htarget_even : @access_vec_dec 64 (jump_target h_read imm21) 0 = Z_to_bv 1 0).
@@ -490,7 +456,7 @@ Proof.
   - split; [exact Hfinal_controls|].
     unfold final, body.
     rewrite tick_clock_lookup_other, successful_try_step_state_lookup_other by reflexivity.
-    rewrite sail_xwrite_lookup_other_number by (cbn [ST.num_of_register_bitvector_64]; lia).
+    replace (sail_xwrite jumped rvc_x0 link) with jumped by (unfold sail_xwrite; cbn; reflexivity).
     apply Hjumped_lookup; reflexivity || discriminate.
 Qed.
 
@@ -590,8 +556,10 @@ Proof.
     now rewrite sample_retirement_lookup_other, ScalarAccessUpdateMip.scalar_mip_update_lookup
       by reflexivity. }
   assert (HC_fetched : sail_misa_c_enabled fetched).
-  { unfold sail_misa_c_enabled, SailPostlude.sail_misa_reg in HC |- *.
-    now rewrite Hfetched_misa. }
+  { unfold sail_misa_c_enabled.
+    change (Sail._get_Misa_C (ST.register_lookup sail_r_misa fetched) = Z_to_bv 1 1).
+    rewrite Hfetched_misa.
+    change (sail_misa_c_enabled s). exact HC. }
   assert (HC_initial : sail_misa_c_enabled initial).
   { unfold initial. apply sail_misa_c_enabled_put_sail_nextpc. exact HC_fetched. }
   assert (Htarget_even : taken = true ->
@@ -657,9 +625,7 @@ Proof.
       { unfold op. destruct neq; reflexivity. }
       assert (Htaken_eq : taken =
         eval_branch (if neq then BrNE else BrEQ) (read_xreg h rs1) (read_xreg h rvc_x0)).
-      { unfold taken, branch_taken.
-        rewrite <- branch_test_agrees, Hop_eq, branch_test_agrees.
-        reflexivity. }
+      { unfold taken, branch_taken. rewrite Hop_eq. reflexivity. }
       assert (Hnext_eq : next_pc =
         if eval_branch (if neq then BrNE else BrEQ) (read_xreg h rs1) (read_xreg h rvc_x0)
         then bv_add (hart_pc h) (sext64 (rvc_branch_delta half))

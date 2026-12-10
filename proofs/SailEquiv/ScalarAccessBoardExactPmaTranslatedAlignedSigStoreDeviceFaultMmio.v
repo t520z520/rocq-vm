@@ -77,10 +77,15 @@ Proof.
     change (ST.not Sail.plat_have_clint) with false.
     eapply SailRunNext; [reflexivity|]. cbn beta iota zeta.
     rewrite Hhart.
-    change (sail_run handle
-      (ST.returnM ((0x02000000 <=? @uint 64 pa) && (@uint 64 pa + width <=? 0x020C0000)))
-      (s, mem) false (s, mem) []).
-    rewrite ScalarAccessGeometry.scalar_uint64, Hlast, andb_false_r. constructor. }
+    change (@uint 64 (Z_to_bv 64 0)) with 0.
+    change (@uint 64 Sail.plat_clint_base) with 0x02000000.
+    change (@uint 64 Sail.plat_clint_size) with 0xC0000.
+    cbn beta iota zeta.
+    cbn [Z.geb Z.compare Sail.__id].
+    rewrite ScalarAccessGeometry.scalar_uint64.
+    unfold Sail.__id.
+    change (33554432 + 786432) with 34340864.
+    rewrite Hlast, andb_false_r. constructor. }
   destruct Hclint as (tcl & Hclint).
   exists (tcl ++ ([] ++ [])), (tcl ++ ([] ++ [])).
   split.
@@ -92,6 +97,8 @@ Proof.
   - unfold Sail.mmio_write.
     eapply sail_run_bind with (v := false); [exact Hclint|].
     cbn beta iota zeta. rewrite Hsig.
-    eapply sail_run_bind with (v := true); [constructor|].
+    eapply sail_run_bind with (v := true) (tr1 := []) (tr2 := []); [constructor|].
+    change (sail_run handle (Sail.sig_store (ST.Physaddr pa) (width_bytes_Z w) data)
+      (s, mem) (Values.Err (ST.Physaddr pa, ST.E_SAMO_Access_Fault tt)) (s, mem) []).
     rewrite (scalar_sig_store_register_rejected_generated pa w data Hreject). constructor.
 Qed.

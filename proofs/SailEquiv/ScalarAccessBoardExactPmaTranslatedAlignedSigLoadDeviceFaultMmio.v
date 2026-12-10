@@ -86,6 +86,8 @@ Proof.
   - unfold Sail.mmio_read.
     eapply sail_run_bind with (v := false); [exact Hclint|].
     cbn beta iota zeta. rewrite Hsig.
-    eapply sail_run_bind with (v := true); [constructor|].
+    eapply sail_run_bind with (v := true) (tr1 := []) (tr2 := []); [constructor|].
+    change (sail_run handle (Sail.sig_load (ST.Load ST.Data) (ST.Physaddr pa) (width_bytes_Z w))
+      (s, mem) (Values.Err (ST.Physaddr pa, ST.E_Load_Access_Fault tt)) (s, mem) []).
     rewrite (scalar_sig_load_register_rejected_generated pa w Hreject). constructor.
 Qed.

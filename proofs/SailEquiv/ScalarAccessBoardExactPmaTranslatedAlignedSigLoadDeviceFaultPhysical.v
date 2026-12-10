@@ -3,7 +3,7 @@ From Stdlib Require Import List ZArith Lia.
 From stdpp Require Import bitvector.definitions.
 From SailStdpp Require Import Values Operators_mwords MachineWord.
 From RocqVM.Base Require Import Types BitOps Platform.
-From RocqVM.Bus Require Import Interface SailInterruptGenerator.
+From RocqVM.Bus Require Import Interface RAM SailInterruptGenerator.
 From RocqVM.ISA Require Import CSR Hart PMP.
 From RocqVM.Machine Require Import Virt.
 From RocqVMProofs.SailEquiv Require Import SailBridge SailRun HartStateEquiv PmpEquiv MemComposition

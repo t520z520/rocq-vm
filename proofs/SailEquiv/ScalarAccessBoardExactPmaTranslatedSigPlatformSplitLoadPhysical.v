@@ -88,7 +88,7 @@ Proof.
   destruct (ScalarAccessBoardExactPmaClintW8PlusFourLoadFault.scalar_clint_w8_plus_four_checked_load_fault
     pa high sys s (pmp_sail_priv eff) _ _ tpmp tmmio0 tread0 (Values.Ok (Z_to_bv 32 0))
     Hpriority Hsplit Hpmp0 Hmmio0 Hread0
-    ltac:(exists tpmp1, tmmio1, tread1; rewrite Hnext; exact (conj Hpmp1 (conj Hmmio1 Hread1))))
+    ltac:(exists tpmp1, tmmio1, tread1; exact (conj Hpmp1 (conj Hmmio1 Hread1))))
     as (trace & Hchecked).
   exists trace. now apply sail_mem_read_clint_from_checked_fault.
 Qed.
