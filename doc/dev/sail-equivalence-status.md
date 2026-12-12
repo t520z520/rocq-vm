@@ -4544,6 +4544,581 @@ and the compressed-zero round assembled from phase witnesses. The SIG
 proofs cover both aperture edges, preserve alignment across direct
 translation, and pair the lower-edge first-translation PMA denial with the
 source access fault. The upper-edge fault body also checks. The cold-reset
-compressed-zero replay remains open. The serial build reached the raw
-FENCE.I replay wrapper and ran out of memory there. See the
+compressed-zero paired trap label now has a focused proof. The serial
+build reached the raw FENCE.I replay wrapper and ran out of memory there. See the
 [handoff](sail-equivalence-handoff.md#q1148-resumed-checks-for-slot-16-and-translated-sig-edges).
+
+### Raw FENCE.I macro and cold-reset slot-16 safety
+
+- Every source word decoding to `I_FenceI` executes on the physical Sail
+  board with exactly one instruction barrier. Checked active and macro
+  compositions use explicit fetch and scheduling phase witnesses. The
+  source and Sail macros observe `HRetired` and preserve memory when
+  both fetch the given raw word under those premises. The aligned Bare
+  RAM theorem constructs both fetches from the same word, derives the
+  instruction-length bits from source decoding, and proves agreement of
+  the final PCs. The slot-16 certificates cover the actual active run
+  and the full retired macro from safe dispatch and fetch phase witnesses.
+- A zero halfword at the reset PC certifies slot-16 safety for every
+  actual Sail macro from the exact board reset state and preserves the
+  final slot-16 guard. A paired theorem constructs the source and Sail
+  rounds from the same reset RAM with the same illegal-instruction
+  label, zero trap value, unchanged memory, and final PC zero. The
+  endpoint `mepc`, `mcause`, and `mtval` also agree. Every actual Sail
+  macro from those reset inputs reaches the same endpoint with the same trace.
+- For a successful direct scalar translation, the physical byte interval
+  fits in one page exactly when the source virtual plan is a singleton.
+- A one-byte source load whose successful translation lands at
+  `0x0C000020` faults on PMA and commits the translation cache update.
+  Given a matching actual instruction fetch, the checked paired round
+  proves trap agreement, an empty MMIO projection for instruction fetch
+  and data translation together, and restoration of the exact board
+  boundary for the deterministic Sail endpoint.
+- A raw word decoded as `FENCE.I` has low bits `11` and is
+  non-compressed in Sail. The exact PMA retirement proof uses the concrete
+  source fetch, RAM transactions, actual Sail fetch, and fetched register
+  frame to establish matching retired macros and the final hart relation.
+- The exact PMA fence endpoint proof restores the clocked board
+  execution and invariant after the matching retirement, including the
+  direct translation cache, reservation, interrupt state, and
+  board control registers.
+- `ScalarAccessExactBoardResetFenceIRawSource` checks the source round directly
+  from cold reset and the first RAM word. It constructs both halfword reads
+  and their RAM bus transactions, then proves a labeled retirement with
+  unchanged RAM, an empty instruction cache, and the PC advanced by four.
+- `ScalarAccessExactBoardResetAlignedFetch` constructs matching source and
+  Sail fetches at the exact cold reset from the first aligned 32-bit RAM
+  word. Both fetches use the reset address and leave RAM unchanged.
+- `ScalarAccessBoardExactPmaFenceIRawRound` takes matching actual fetches
+  and generated Sail decode and execute witnesses. It checks matching
+  labeled retirement, a flushed source instruction cache, empty MMIO,
+  and the clocked exact-board boundary. Every actual Sail macro from
+  these inputs has the same wait flag, endpoint, memory, and trace.
+- `ScalarAccessExactBoardResetFenceIPaired` constructs the cold-reset source
+  and Sail retirement macros given the generated Sail decoder and executor
+  witnesses and the aligned instruction word. It proves that both endpoints
+  advance PC by four, flushes the source instruction cache, preserves RAM
+  and the exact board boundary, and yields an empty MMIO projection. It also
+  relates every actual Sail macro from those inputs to the same endpoint,
+  wait flag, memory, trace and retirement label.
+- `ScalarAccessObservedDispatchPrefix` derives the actual active-run step
+  selected by a typed macro observation. This proof uses neither source
+  fetch replay nor total fetch.
+- A typed noncompressed retirement now determines its canonical Sail
+  fetch result. The proof splits into the observed active dispatch,
+  the active fetch form, and the recovered base instruction. The
+  reachable board data profile can be loaded independently of the
+  store-protection replay.
+- The translated SIG upper-edge source proof now covers aligned byte,
+  halfword, word, and doubleword loads. Its fault retains the original
+  virtual address and the TLB produced by translation.
+- The aligned SIG upper-edge walk theorem pairs all four widths with
+  the generated Sail virtual load. The walk trace has an empty MMIO
+  projection and the translation-cache relation holds after the fault.
+- The exact-board aligned SIG upper-edge round now covers W1, W2, W4 and W8
+  using a matching actual fetch and an actual successful translated walk.
+  Both models trap at the source virtual address, with empty MMIO and the
+  clocked board invariant restored. W8 uses the signed load encoding.
+- The cold-reset FENCE.I slot 16 certificate applies to every actual Sail
+  macro when the initial RAM word decodes as FENCE.I. It establishes
+  event safety throughout the trace and the slot 16 guard at the endpoint.
+- The cold-reset Sail FENCE.I macro is constructed from the source decode
+  alone. It retires, advances PC by four and preserves physical memory.
+- `ScalarAccessExactBoardResetFenceIRawLeanPair` derives actual source and
+  Sail FENCE.I retirement from the first RAM word's source decode. Both
+  PCs advance by four, memory is unchanged and the source cache is flushed.
+  The actual Sail trace is slot-16-safe, the final slot-16 guard holds, and
+  every actual Sail macro from the same reset state shares the endpoint and trace.
+- `ScalarAccessBoardExactPmaTranslatedSigUpperEdgeAlignedStoreSource`
+  proves PMA denial for W1, W2, W4 and W8 after a successful translation to
+  the first physical byte past SIG. The fault retains the source virtual
+  address and post-walk TLB. The walk preserves memory and projects no MMIO.
+- `ScalarAccessBoardExactPmaTranslatedSigUpperEdgeAlignedStoreFromWalk`
+  pairs the source denial with the actual Sail Sv39 walk and virtual store
+  for all four aligned widths. Both sides preserve memory, the walk projects
+  no MMIO, and the final Sail registers match the source's updated TLB.
+- `ScalarAccessBoardExactPmaTranslatedSigUpperEdgeAlignedStoreMatched`
+  constructs both actual trap macros after a matched fetch. They report the
+  same store-access fault at the original virtual address. Fetch and walk
+  together project no MMIO, and the final clocked board relation and controls
+  hold. Every actual Sail macro shares the constructed endpoint and trace.
+- `ScalarAccessBoardExactPmaObservedFenceIRawFromDecode` recovers the
+  actual reachable FENCE.I fetch from a typed retirement observation.
+  Given generated Sail decode and execute witnesses, it restores the
+  clocked PMM-disabled exact-board boundary, flushes the source instruction
+  cache and relates the observed Sail endpoint to the constructed source step.
+- `ScalarAccessBoardExactPmaFenceIRawRoundSlot16` lifts an actual FENCE.I
+  trace safety certificate and the entry slot-16 guard to the final clocked
+  boundary. It retains the source/Sail retirement agreement, unchanged
+  memory, empty MMIO projection, and determinism of every actual Sail macro.
+- `ScalarAccessExactBoardResetFenceIRawExactPair` proves the complete cold-reset
+  exact-board FENCE.I round from the first source instruction's decoding.
+  The source cache is flushed, both PCs advance by four, memory is unchanged,
+  and the source bus trace projects no MMIO. The final clocked board relation
+  and controls hold, and every actual Sail macro shares the retirement result,
+  endpoint, and trace. The focused FENCE.I field decoder is checked separately.
+- `ScalarAccessBoardExactPmaTranslatedSigUpperEdgeCompressedAlignedStoreMatched`
+  connects an actual compressed fetch and explicit source/Sail decode and
+  redirect witnesses to the exact store-access trap beyond the SIG aperture.
+  The rounds preserve memory and controls, report the original virtual address,
+  project no MMIO from fetch or walk, and fix every actual Sail macro endpoint.
+- `ScalarAccessBoardExactPmaTranslatedSigLowerEdgeLoadBody` adapts a successful
+  Sv39 walk crossing the lower SIG boundary to a first-fragment PMA fault.
+  The fault retains the original load address and the post-walk TLB, and the
+  walk preserves memory with no MMIO projection.
+- `ScalarAccessBoardExactPmaTranslatedSigLowerEdgeLoadMatched` composes that
+  first-fragment fault with a matched base fetch and clocked trap entry. The
+  actual source and Sail runs agree on the original virtual address and fault
+  cause. Memory is unchanged, fetch and walk project no MMIO, and all actual
+  Sail runs share the same wait flag, endpoint and trace.
+- `ScalarAccessBoardExactPmaTranslatedSigUpperEdgeCompressedAlignedLoadMatched`
+  connects an actual compressed fetch and explicit source/Sail decode and
+  redirect witnesses to the exact load-access trap beyond the SIG aperture.
+  The rounds preserve memory and controls, report the original virtual address,
+  project no MMIO from fetch or walk, and fix every actual Sail macro endpoint.
+- `ScalarAccessBoardExactPmaCompressedTranslatedLoadAccessFaultReplay` shares
+  compressed fetch, explicit decode and redirect, and clocked load-trap
+  replay across both SIG edges. `ScalarAccessBoardExactPmaTranslatedSigLowerEdgeCompressedLoadMatched`
+  applies it to the first-fragment PMA fault across the lower edge. Both
+  actual macros report the original virtual address, preserve memory and
+  controls, and project no MMIO from the fetch or walk. Every actual Sail
+  macro shares the constructed wait flag, endpoint and trace.
+- `ScalarAccessBoardExactPmaTranslatedSigLowerEdgeStoreGeometry` derives the
+  split plan and first-fragment PMA denial from the successful store address
+  translation. `ScalarAccessBoardExactPmaTranslatedSigLowerEdgeStoreSource`
+  uses that denial to construct the source store fault at the original virtual
+  address with only the page walk's transactions and the updated TLB.
+- `ScalarAccessBoardExactPmaTranslatedSigLowerEdgeStorePmaFaultFromWalk`
+  realizes the same first-fragment denial in Sail. The actual Sv39
+  translation and virtual store preserve memory, and the fault retains the
+  original virtual address. The proof relates the post-walk TLB and fault
+  state and shows that the routed walk projects no MMIO.
+- `ScalarAccessBoardExactPmaTranslatedSigLowerEdgeStoreMatched` composes
+  that fault with a matched base fetch and clocked trap entry. Both actual
+  rounds report the same store access fault at the original virtual address.
+  Memory and board controls are preserved, fetch and walk together project
+  no MMIO, and all actual Sail runs share the wait flag, endpoint and trace.
+- `ScalarAccessBoardExactPmaTranslatedSigLowerEdgeCompressedStoreMatched`
+  pairs the lower-edge first-fragment store denial with an actual compressed
+  fetch and explicit source and Sail decode and execute-redirect witnesses.
+  Both rounds fault at the original virtual address, preserve memory and
+  board controls, and project no MMIO from the combined fetch and walk.
+  Every actual Sail macro shares the constructed wait flag, endpoint and trace.
+- `ScalarAccessExactBoardResetFenceISlot16Focused` checks the reset
+  slot 16 round through the focused symbolic decoder and the active
+  instruction trace certificate. The resulting corollary certifies every
+  actual Sail run from the reset word and preserves the final slot 16 guard.
+- `ScalarAccessExactBoardResetFenceIRawExactPairSlot16` combines the exact
+  cold-reset FENCE.I round with slot 16 safety. The initial RAM word's source
+  decode supplies both actual retirements, the clocked board boundary, and
+  an empty MMIO projection. Every actual Sail round reaches the same
+  endpoint with a safe trace and a final slot 16 guard.
+- `ScalarAccessBoardExactPmaObservedCompressedTrapFetchFocused` and
+  `ScalarAccessBoardExactPmaObservedNoncompressedTrapFetchFocused` recover
+  matching source and Sail fetches from actual synchronous trap observations.
+  The typed observation selects the instruction form and bits, and the
+  canonical sampled fetch supplies the source cache and TLB witnesses.
+- `ScalarAccessBoardExactPmaTranslatedSigLowerEdgeCompressedLoadObservedCore`
+  recovers the fetch from an actual compressed load trap and replays the
+  lower SIG boundary crossing on both machines. It gives the trap at the
+  original virtual address, empty MMIO, and a reachable exact final boundary
+  with a coherent instruction cache and preserved PMM mode.
+- `ScalarAccessBoardExactPmaTranslatedSigUpperEdgeCompressedLoadObservedCore`
+  recovers the fetch from an actual compressed load trap and replays the
+  aligned denial for a translation to `0x0C000020`. Both sides trap at the
+  original virtual address. The replay has empty MMIO and preserves reachability,
+  cache coherence and machine PMM at the exact final boundary.
+- `ScalarAccessBoardExactPmaTranslatedSigUpperEdgeAlignedStoreObservedCoreFocused`
+  recovers an ordinary store's matched fetch from the actual Sail observation.
+  The source store decode determines the raw encoding and 12-bit immediate.
+  With the aligned SIG-edge walk and trap-frame premises it gives the same
+  source trap, unchanged memory, empty MMIO, and an exact clocked endpoint
+  preserving reachability, instruction-cache coherence, and machine PMM.
+- `ScalarAccessBoardExactPmaTranslatedSigUpperEdgeCompressedStoreObservedCore`
+  reconstructs the matched compressed fetch from the actual Sail observation.
+  For an aligned translated store at physical address `0x0C000020`, it pairs
+  the two access-fault rounds at the original virtual address, with unchanged
+  memory, empty MMIO, and an exact clocked endpoint preserving reachability,
+  cache coherence, and the machine PMM controls.
+- `ScalarAccessBoardExactPmaTranslatedSigLowerEdgeCompressedStoreObservedCore`
+  recovers the compressed store fetch from the actual Sail observation and
+  replays the lower SIG boundary crossing on both machines. It gives the
+  store access fault at the original virtual address, unchanged memory,
+  empty MMIO and an exact clocked endpoint preserving reachability, cache
+  coherence and machine PMM.
+- `ScalarAccessBoardExactPmaTranslatedSigLowerEdgeLoadObservedCoreFocused`
+  recovers an ordinary load's matched fetch from the actual Sail observation.
+  With a successful source decode and a walk crossing the lower SIG boundary,
+  both machines trap at the original virtual address. The replay has empty
+  MMIO, unchanged memory and an exact clocked endpoint preserving
+  reachability, cache coherence and machine PMM.
+- `ScalarAccessBoardExactPmaTranslatedSigUpperEdgeAlignedLoadObservedCoreFocused`
+  recovers an ordinary load's matched fetch from the actual Sail observation.
+  With a successful source decode and an aligned translation to `0x0C000020`,
+  it gives the access fault on both
+  machines at the original virtual address, with unchanged memory, empty
+  MMIO, and an exact clocked endpoint preserving reachability, cache
+  coherence and machine PMM.
+- `ScalarAccessBoardExactPmaTranslatedSigLowerEdgeStoreObservedCoreFocused`
+  recovers an ordinary store's matched fetch from the actual Sail observation.
+  The source store decode determines the raw encoding and 12-bit immediate.
+  For a walk crossing the lower SIG boundary it pairs the store access fault
+  at the original virtual address. The replay has unchanged RAM, empty MMIO,
+  and a clocked exact endpoint preserving reachability, cache coherence and
+  machine PMM.
+- `ScalarAccessExactBoardResetIllegalSourceFetch` starts with a noncompressed
+  first RAM word that fails source decode. It builds the source illegal step
+  and the actual sampled Sail fetch from the reset state. The concrete
+  `0x6b` corollary discharges both encoding checks by computation.
+- `ScalarAccessExactBoardResetReservedBasePairedFocused` pairs the actual
+  cold-reset Sail trap for RAM word `0x6b` with the RocqVM illegal-instruction
+  step. Both report the instruction word as the trap value. The Sail round
+  preserves memory, has a slot 16 safe trace and retains the final slot 16
+  guard. Any other observed Sail round has the same outcome.
+- `ScalarAccessExactBoardResetCustomCsrSourceFetch` uses the reset RAM
+  word `0x7ff02073` to obtain the source fetch, the actual sampled Sail
+  fetch and the source illegal-instruction step. It derives the quiet
+  interrupt sample directly from the exact board reset.
+- `ScalarAccessExactBoardResetIllegalPairedFocused` pairs reset illegal
+  instruction traps for any first RAM word with low bits `11`, failed
+  source decode and Sail decode to `ILLEGAL`. The two sides report the same
+  word as the trap value. The actual Sail macro preserves memory, has a
+  slot 16 safe trace and retains the slot 16 guard. Its observed outcome
+  is unique across Sail macro runs.
+- `ScalarAccessExactBoardResetCustomCsrPairedFocused` pairs the actual
+  cold-reset traps for CSRRS x0,x0 at address `0x7ff` from the first RAM word
+  alone. The result gives the common trap value `0x7ff02073`, unchanged Sail
+  memory, safe Sail events and the final slot 16 guard. Determinism fixes
+  the observed outcome on other Sail runs. The active phase and full round
+  are checked in `ScalarAccessExactBoardResetCustomCsrActiveSlot16` and
+  `ScalarAccessBoardExactPmaResetUndefinedCustomCsrFocused`.
+- `ScalarAccessExactBoardResetIllegalEndpointFocused` derives the actual
+  Sail trap PC and machine CSRs for a first aligned word decoded as ILLEGAL.
+  `ScalarAccessExactBoardResetIllegalPairedEndpointFocused` proves those
+  fields agree with the source trap when source decode fails, while carrying
+  the unchanged Sail memory, slot 16-safe trace and final guard.
+- `ScalarAccessBoardExactPmaResetUndefinedCustomCsrEndpointFocused` gives
+  the actual cold-reset custom CSR macro with unchanged memory, slot 16
+  safety, and the Sail trap PC, mepc, mcause and mtval. The handler
+  projection uses the same run as the observable trap.
+- `ScalarAccessExactBoardResetCustomCsrPairedEndpointFocused` pairs the actual source and Sail trap endpoints for
+  the reset custom CSR word. Both sides have PC zero, the reset PC in
+  mepc, illegal-instruction cause 2 and the raw word in mtval.
+- `ScalarAccessBoardExactPmaTranslatedSigUpperEdgeCompressedLoadObservedCoreDecodeFocused`
+  recovers the generated compressed decoder run from the source decode
+  and the fetched misa.C bit. The replay uses the TLB from the observed
+  fetch and proves the common access fault, empty MMIO projection,
+  clocked endpoint and next exact board boundary.
+- `ScalarAccessBoardExactPmaTranslatedSigLowerEdgeCompressedLoadObservedCoreDecodeFocused` covers crossing loads at the lower SIG boundary.
+  `ScalarAccessBoardExactPmaTranslatedSigUpperEdgeCompressedStoreObservedCoreDecodeFocused` covers aligned stores at the upper boundary. Both derive
+  the Sail decoder and redirect from source decode and preserve the TLB
+  selected by fetch before replaying the data walk.
+- `ScalarAccessBoardExactPmaTranslatedSigLowerEdgeCompressedStoreObservedCoreDecodeFocused`
+  covers stores crossing the lower SIG boundary. It derives Sail decode
+  and execute from the source compressed decode, then replays the fault
+  with the post-fetch TLB and proves the next exact board boundary.
+- `ScalarAccessExactBoardResetSyncSourceFetch` proves the source
+  `hart_step_using` trap and the aligned Sail fetch for the cold-reset
+  ECALL and EBREAK words.
+- `ScalarAccessExactBoardResetSyncMatchedFetch` derives matched source and
+  Sail base fetches for both reset words, carrying the filled source
+  instruction cache, the RAM fetch transactions, and the Sail register frame.
+- `ScalarAccessSyncInstructionSlot16Trace` certifies the generated
+  decode and execute phases for both instructions. Decode emits no events,
+  and execute produces the Machine trap with a slot 16-safe trace.
+- `ScalarAccessResetSyncHandlerSlot16` proves the actual Machine exception
+  delegation and selected handler runs for both synchronous instructions.
+  Both runs have slot 16-safe traces.
+- `ScalarAccessResetSyncEndpointFields` identifies PC, mepc, mcause and mtval
+  on the source trap and the clocked Sail handler endpoint for both reset
+  instructions.
+- `ScalarAccessBoardExactPmaObservedFenceIRawMatchedSourceDecode` combines
+  a successful source decode with matched fetch runs to derive an actual
+  retiring macro, the clocked exact board boundary, and slot 16 safety.
+- `ScalarAccessBoardFenceISourceDecodedReplay` starts with
+  `decode32 raw = Some I_FenceI` and constructs the generated Sail
+  decoder result and retiring barrier run on the same word.
+- `ScalarAccessRvcOrdinaryLoadDecodedReplay` starts with a successful
+  source compressed-load decode and enabled misa.C. It produces the
+  generated decoder run and its execution redirect with the same width,
+  registers and effective-address immediate.
+- `ScalarAccessRvcOrdinaryStoreDecodedReplay` starts with a successful
+  source compressed-store decode and enabled misa.C. It produces the
+  generated decoder run and its execution redirect with the same width,
+  base register, data register and effective-address immediate.
+- `ScalarAccessRawLoadStoreDecodeInversion` recovers the canonical encoding
+  and sign-extended immediate from a successful ordinary load or store
+  decode. For a supplied sign-extended 12-bit immediate it identifies the
+  same immediate in the canonical word. A decoded LD forces the signed flag.
+
+`ScalarAccessResetSyncBoardFrame.v` checks the cold-reset synchronous trap
+postlude's one-tick device relation and its board controls, TLB, reservation
+address, hart ID, and updated MIP frame.
+
+`ScalarAccessResetSyncExactRHart.v` checks the concrete post-trap
+`R_hart` relation for both cold-reset synchronous instructions from
+the matched pre-execution hart and the enabled clock increment.
+
+`ScalarAccessExactBoardResetSyncCacheBoundary.v` checks the exact
+board boundary after installing the cold-reset source fetch's
+instruction cache fill. The source hart's TLB and CSR state and the
+paired Sail register state still satisfy the boundary relation.
+
+`ScalarAccessExactBoardResetSyncRound.v` checks the actual cold-reset
+Machine ECALL and EBREAK rounds. The proof pairs the source trap with
+the typed Sail outcome, unchanged Sail physical memory, the shared
+sampled PC, and preservation of the PMP slot 16 guard by the safe trace.
+
+`ScalarAccessExactBoardResetSyncBoundaryAfterCache.v` rebuilds the exact
+board boundary after either trap and one clock tick, for any source
+instruction-cache fill. It composes the device and register frames with
+the concrete post-trap hart relation.
+
+`ScalarAccessExactBoardResetSyncPairedEndpointFocused.v` combines the
+actual source and Sail reset rounds with the shared sampled PC and
+the architectural endpoint fields. For both ECALL and EBREAK, both
+models reach PC zero and agree on mepc, mcause and mtval.
+
+`ScalarAccessExactBoardResetSyncBoundary.v` links the source hart step
+and actual typed Sail macro to the exact next board boundary for
+Machine ECALL and EBREAK at cold reset. The Sail macro preserves
+physical memory and the PMP slot 16 guard.
+
+`ScalarAccessLuiGeneratedSlot16Run.v` runs the generated LUI decoder
+and execution for any 20-bit immediate and register index. Its actual
+register-write trace is safe for PMP slot 16, including writes to x0.
+
+`ScalarAccessExactBoardResetLuiSourceStep.v` proves the source fetch and
+retiring hart step for an encoded cold-reset LUI with arbitrary immediate and
+destination register. It also supplies the matching generated Sail base fetch.
+
+`ScalarAccessExactBoardResetLuiRetireRHart.v` relates the source integer
+write and retirement to the clocked Sail success endpoint. Its premises
+capture the entry-state hart relation, the sampled register frame and
+the two counter gates, and it covers every destination register.
+
+`ScalarAccessExactBoardResetLuiMacroFocused.v` executes the generated
+Sail cold-reset LUI macro with one tick and unchanged physical memory.
+It proves the typed retirement observation and identifies the endpoint
+as the postlude of the exact destination-register write.
+
+`ScalarAccessExactBoardResetLuiBoundaryFocused.v` combines the observed
+Sail LUI retirement with the exact source endpoint. A reflected silent
+source schedule suffices to obtain the exact next board boundary.
+
+`ScalarAccessExactBoardResetAuipcSourceStep.v` proves the source fetch and
+retiring step for a cold-reset AUIPC with arbitrary immediate and destination.
+The destination write adds the sign-extended upper immediate to the sampled
+source PC. The theorem supplies the matching generated Sail base fetch.
+
+`ScalarAccessExactBoardResetLuiSourceLabelledRelaxed.v` proves the labelled
+source LUI round with one CLINT tick, silent and relaxed reachability, empty
+MMIO and byte coherence between the updated instruction cache and RAM.
+
+`ScalarAccessExactBoardResetAuipcMacroFocused.v` proves the actual generated
+Sail AUIPC macro for arbitrary immediate and destination, including typed
+retirement, exactly one clock tick and unchanged physical memory.
+
+`ScalarAccessExactBoardResetUpperImmSourceLabelled.v` factors the source
+schedule for upper-immediate retirement. Given a successful source fetch
+and retiring step, it supplies the labelled schedule and coherent cache.
+
+`ScalarAccessExactBoardResetUpperImmBoundary.v` reconstructs the exact
+board boundary from the clocked generated retirement, the silent source
+step, and the shared destination value. It preserves the board controls.
+
+`ScalarAccessExactBoardResetLuiSynchronized.v` pairs those LUI executions
+from cold reset. The labelled source macro and generated Sail macro both
+retire, leave the MMIO projection empty and reach a clocked exact-board
+boundary with a coherent instruction cache. The theorem supplies both
+silent and relaxed source reachability.
+
+`ScalarAccessExactBoardResetAuipcSynchronized.v` pairs cold-reset AUIPC
+for every immediate and destination. The source and Sail use the same
+sampled PC for the destination write, retire with empty MMIO and reach
+a clocked exact-board boundary with a coherent instruction cache.
+
+### Exact reset instruction schedules
+
+- `ScalarAccessExactBoardResetSyncCanonicalInvariant` establishes the canonical cache invariant at the computed Machine ECALL and EBREAK endpoints.
+- `ScalarAccessExactBoardResetLuiSchedulePrefix` prepends the exact reset LUI round to any suffix admitted by the RAM outcome schedule matcher, preserving typed observations and the final exact invariant.
+- `ScalarAccessExactBoardResetCompressedFetch` matches the source and Sail fetch paths for an arbitrary compressed reset halfword and proves Sail fetch slot-16 safety.
+- `ScalarAccessExactBoardResetCAddiSourceStep` derives a two-byte source fetch and integer ALU step from the reset halfword and its C.ADDI fields.
+- `ScalarAccessExactBoardResetCAddiPhysicalBody` checks Sail’s generated C.ADDI decoder and execution of its lowered ADDI body under the physical handler.
+- `ScalarAccessExactBoardResetRegisterSourceLabelled` constructs the source labelled and silent round for a register write given its fetch and RAM bus witnesses, including the relaxed trace and empty MMIO projection.
+- `ScalarAccessExactBoardResetRegisterRetireRHart` relates the source and Sail register-write retirement states with the supplied instruction length and matching writeback value.
+- `ScalarAccessExactBoardResetCAddiMacro` constructs the actual generated Sail macro from the reset compressed fetch, interrupt and trigger phases, and redirected ADDI body. It proves retirement after one clock tick with unchanged physical memory.
+- `ScalarAccessExactBoardResetRegisterBoundary` uses the reflected source schedule to derive the exact clocked board endpoint and preserved controls for register retirement at the supplied instruction length.
+- `ScalarAccessBoardExactPmaRamOutcomeRelaxedTrace` replays each exact RAM schedule round with its typed outcome and bus trace in the relaxed model, including its MMIO projection and relaxed board reachability.
+- `ScalarAccessExactBoardResetRegisterSynchronized` pairs the labelled reset register-write step with observed Sail retirement and derives the next exact invariant, including source cache coherence and relaxed replay.
+- `ScalarAccessExactBoardResetCAddiPaired` pairs reset C.ADDI for all certified fields with nonzero destination, including typed Sail retirement, the clocked boundary, and empty MMIO.
+- `ScalarAccessExactBoardResetSyncStrengthened` pairs Machine ECALL and EBREAK with the exact cache-filled source endpoint, typed Sail trap, one clock tick, empty MMIO, and slot-16 safety.
+- `ScalarAccessBoardExactPmaRamOutcomePrefix` composes a typed reset round with unchanged RAM and an admitted Sail suffix. Determinism identifies the prefix memory with the clocked source endpoint.
+- `ScalarAccessExactBoardResetAuipcSchedulePrefix` instantiates that composition with the generated cold-reset AUIPC and its matching source round.
+- `ScalarAccessExactBoardResetRegisterSuccessorFetch` establishes the source fetch conditions after a four-byte reset register write, including the exact successor PC, PMP and RAM range, and absence of a pending interrupt for arbitrary interrupt inputs.
+- `ScalarAccessExactBoardResetCAddiSchedulePrefix` and `ScalarAccessExactBoardResetSyncSchedulePrefix` extend the typed RAM schedule by a paired reset C.ADDI or Machine ECALL/EBREAK round before an admitted suffix.
+- `ScalarAccessBoardExactPmaRamRelaxedReplay` starts with an admitted generated Sail schedule from exact reset and derives its typed relaxed source trace, MMIO projections, and final exact invariant.
+- `ScalarAccessExactBoardBareColdRvcResidueTwo` constructs the paired halfword fetch and coherent source cache fill when the Bare PC is two modulo four. Its Sail result frames registers and physical memory.
+- `ScalarAccessExactBoardBareColdAlignedRvcMatchedRound` uses either halfword fetch position to construct a retiring compressed ALU round that preserves RAM, the exact boundary, and the board controls.
+- `ScalarAccessExactBoardResetLuiCAddiSchedule` constructs consecutive LUI and C.ADDI retirements from the words at reset PC and reset PC plus four. The second round starts from the actual LUI endpoint. Both rounds preserve physical memory and the final board boundary satisfies the exact invariant.
+- `ScalarAccessBoardExactPmaRamOutcomeScheduleAppend` appends any two typed RAM outcome schedules at their shared source boundary and final Sail register state, preserving the input, boundary, and observation lists.
+- `ScalarAccessExactBoardResetLuiCAddiSourceFacts` establishes the next source PC at `0x80000006`, with Bare Machine translation, W2 RAM and PMP permissions, and no pending interrupt.
+- `ScalarAccessExactBoardResetLuiTwoCAddiSchedule` constructs three consecutive retirements from the reset LUI and the C.ADDI halfwords at `0x80000004` and `0x80000006`. Each round starts from the actual source and Sail endpoints of the preceding round, and the final exact invariant and physical memory are preserved.
+- `ScalarAccessExactBoardBareRvcRamSchedule` turns any finite source path with certified compressed ALU fetches into a typed RAM schedule, with consecutive step numbers, an exact final boundary, and unchanged physical memory.
+- `ScalarAccessExactBoardBareRvcRamProgram` constructs the source path from a RAM encoding certificate for a list of compressed ALU instructions. The proof carries the actual writeback and cache fill to each successor and preserves the fetch guards through the PC, privilege, PMP and interrupt state.
+- `ScalarAccessExactBoardResetLuiRvcProgram` constructs the reset LUI round and a certified compressed ALU program of arbitrary length as one typed schedule. The compressed suffix starts with the actual updated hart and Sail state after LUI. The number of suffix observations equals the program length, and the final board invariant and physical memory are preserved.
+- `ScalarAccessExactBoardResetRvcFetchDomain` derives the width-specific fetch range from the reset RAM window and PC residue, including a halfword at the end of RAM. Reset Machine PMP permits either fetch width.
+- `ScalarAccessBoardExactPmaRamOutcomeSailSchedule` extracts the generated Sail schedule from a typed RAM schedule. Sail determinism identifies the boundaries, final state and physical memory of every generated run with the same inputs.
+- `ScalarAccessExactBoardResetRvcProgram` executes a certified compressed ALU program directly from cold reset and preserves the exact boundary and physical memory.
+- `ScalarAccessBoardExactPmaRamOutcomeSailRelaxed` derives a typed relaxed source trace with the same observations and per-round MMIO projections for any generated Sail schedule whose inputs have a typed RAM certificate.
+- `ScalarAccessExactBoardResetRvcProgramFromLength` derives all per-instruction fetch premises from the RAM encodings, the starting PC residue and one global byte bound. `ScalarAccessExactBoardResetRvcProgramFromLengthConvenience` uses that certificate to construct the schedule directly from cold reset.
+- `ScalarAccessExactBoardResetAuipcEndpointFocused` exposes the exact cache-filled source hart and clocked board state after the paired reset AUIPC, including the addition to the pre-retirement PC.
+
+### Mutable RAM and cache repair
+
+- `ScalarAccessBoardExactPmaReachableStoreBeforeCacheRepair` proves exact architectural and committed-RAM agreement for an observed generated STORE before restoring instruction-cache coherence.
+- `ScalarAccessBoardExactPmaCacheRepairableSchedule` and `ScalarAccessBoardExactPmaCacheRepairableRelaxedTrace` compose real silent cache repairs between matched macros. They retain the actual Sail memory, boundary observations and per-round MMIO projections, and transfer safety from the reachable relaxed execution to those Sail boundaries.
+- `ScalarAccessExactBoardTaggedCacheRepairReplay` composes distinct repairable round matchers selected by each input's tag.
+- `ScalarAccessBoardExactPmaGeneratedStoreCacheRepairable` reflects an independently supplied generated STORE, preserves its complete Sail result and yields a repairable boundary with matching committed RAM.
+- `ScalarAccessExactBoardResetTaggedCacheRepairSafeTrace` transfers safety from relaxed source executions along a tagged schedule from cold reset. `ScalarAccessExactBoardMixedGeneratedObservedSafeTrace` combines generated, observed and cache-repairable rounds and keeps each actual Sail boundary and typed source observation.
+- `ScalarAccessSourceRoutedStoreSourceRelabel` identifies the complete committed endpoint of an independently classified routed STORE and labels it with the original transactions followed by its drain.
+
+### Generated software traps and source routing
+
+- `ScalarAccessExactBoardEcallPostlude` and `ScalarAccessExactBoardEcallMatchedCore` prove agreement for the generated ECALL handler and its clock update with an exact source fetch. They cover both Machine and Supervisor trap targets, with cause determined by the incoming privilege.
+- `ScalarAccessExactBoardEcallTypedRoutedConnector` and `ScalarAccessExactBoardEbreakTypedRoutedConnector` keep the complete endpoint and transactions of an independently served source bus step in a clocked typed round.
+- `ScalarAccessExactBoardEcallActualRoutedRound` and `ScalarAccessExactBoardEbreakActualRoutedRound` derive the Machine-mode guard conditions from reachability and match independently supplied generated and source executions.
+- `ScalarAccessExactBoardSoftwareTrapApertureClassify` recovers the direct RAM fetch and complete ECALL or EBREAK trap endpoint from the actual routed transactions and their RAM aperture evidence. The classification is independent of privilege and translation mode.
+
+### Exact routed LOAD and mixed schedules
+
+- `ScalarAccessBoardExactPmaAlignedLoadReplayWithControls` retains the source load's cache and clock endpoints and proves preservation of the Sail board control registers.
+- `ScalarAccessExactBoardMixedGeneratedObservedStoreSafeTrace` composes generated rounds, observed rounds and generated STORE rounds that require a silent I-cache repair. The trace retains the actual Sail memory and per-round outcomes and satisfies the relaxed source safety transfer.
+
+- `ScalarAccessExactBoardResetIntegerFenceAluResidueClosed` constructs the generated cold-reset schedule and relaxed replay for certified mixed compressed ALU, upper-immediate, base ALU and FENCE.I programs. The concrete FENCE.I adapter covers both halfword-aligned PC residues modulo 4.
+- `ScalarAccessExactBoardGeneratedStoreApertureReplaceSource` derives the canonical source fetch from the generated STORE's actual fetch and preserves the actual handwritten transactions and the complete committed hart, including with translated fetch.
+- `ScalarAccessExactBoardGeneratedStoreServedRound` derives the concrete STORE route witness from the actual source transactions. Its generated and routed round preserves the complete committed handwritten hart and the exact event-plus-drain trace, and establishes the cache-repairable boundary.
+- `ScalarAccessExactBoardSoftwareTrapGeneratedApertureRaw` matches independently generated and routed ECALL and EBREAK executions from their actual fetched words at both supported trap targets.
+- `ScalarAccessExactBoardGeneratedAlignedLoadServedRound` and `ScalarAccessExactBoardGeneratedSplitLoadServedRound` match actual generated and routed successful RAM LOADs in the aligned and translated cross-page cases. They recover the loaded bytes from the served source transactions and preserve the complete retired source hart, exact event trace and unchanged RAM.
+- `ScalarAccessSourceRetirementBusResponses` proves that every transaction of a successfully retired handwritten instruction received `BusOk`, including instruction fetches, page-table walks, and successful atomic memory operations. `ScalarAccessExactBoardRetiredBusLowBound` combines this fact with the actual board route to derive RAM aperture membership from the RAM base lower bound on each request address.
+- `ScalarAccessExactBoardGeneratedStoreServedRoundLowBound` applies the retirement result to the generated and routed STORE round. The caller supplies the lower bounds for the actual transactions and the existing Machine PMM admission condition.
+- `ScalarAccessExactBoardBaseAluRoutedApertureClassify` recovers the actual source fetch, its RAM trace, and the complete retired BaseALU hart using coherent fetch observations.
+- `ScalarAccessExactBoardGeneratedMisalignedSingleLoadServedRound` covers the remaining successful base LOAD case with one served fragment. It derives the exact source-loaded bytes from the actual routed event and preserves the complete retired hart, transaction list and RAM.
+- `ScalarAccessExactBoardGeneratedLoadServedRound` dispatches a decoded base LOAD to the aligned, single-fragment or cross-page proof. `ScalarAccessExactBoardGeneratedLoadServedRoundLowBound` obtains the RAM aperture from the actual successful retirement and lower bounds on its request addresses.
+- `ScalarAccessExactBoardGeneratedBaseAluServedRound` matches the independently supplied generated BaseALU retirement and routed source retirement at their complete endpoints. It supports canonical encodings and raw words accepted by the BaseALU classifier.
+- `ScalarAccessBoardExactPmaActualCompressedFetchMatch` recovers the coherent handwritten fetch from an actual generated compressed fetch. `ScalarAccessExactBoardGeneratedCompressedEbreakServedRound` uses that fetch to pair the complete generated and routed source breakpoint endpoints, retaining the actual source transaction trace.
+- `ScalarAccessExactBoardObservedLoadServedRoundLowBound` recovers the actual Sail fetch and active hart from the typed retirement, then pairs every decoded and RAM-served successful base LOAD shape with the actual labeled source step using only the request-address lower bound. `ScalarAccessExactBoardGeneratedBaseAluServedRoundLowBound` derives BaseALU RAM aperture from the routed retirement and the same lower bound.
+- `ScalarAccessExactBoardObservedBaseAluServedRoundLowBound` and `ScalarAccessExactBoardObservedStoreServedRoundLowBound` recover the actual fetch from the typed Sail retirement and derive the RAM aperture from request lower bounds. The STORE endpoint includes the buffer commit and retains the Machine PMM premise.
+- `ScalarAccessExactBoardObservedCompressedEbreakServedRound` and `ScalarAccessExactBoardSoftwareTrapObservedApertureRaw` pair compressed EBREAK, base EBREAK and ECALL from typed Sail trap observations and independently routed source events on the RAM aperture.
+- `ScalarAccessExactBoardBranchUpperRoutedApertureClassify` recovers the full source retired hart and original source fetch trace for RAM-served branch and upper-immediate instructions.
+- `ScalarAccessExactBoardObservedBranchServedRoundLowBound` pairs the actual typed Sail branch retirement and independently routed source retirement at their complete endpoints. It retains the original event transactions for taken and fall-through branches and derives the RAM aperture from request lower bounds.
+- `ScalarAccessSourceSoftwareTrapBusResponses` proves that synchronous source traps with causes 3, 8, 9 and 11 emit no fault response. `ScalarAccessExactBoardSoftwareTrapBusLowBound` derives RAM aperture for these actual routed events from per-request address lower bounds.
+- `ScalarAccessSourceRoutedJumpClassifier`, `ScalarAccessExactBoardGeneratedJumpServedRound` and `ScalarAccessExactBoardObservedJumpServedRoundLowBound` pair actual JAL and JALR retirements with the exact source event transactions and full retired hart. The typed-observation adapter derives the Sail fetch and uses the actual request lower bounds for the source RAM aperture.
+- `ScalarAccessExactBoardResetConcreteComputeEbreak` derives the final EBREAK fetch certificate after the cold-reset compute fold from the word in RAM, the halfword-aligned PC and its four-byte RAM window.
+- `ScalarAccessExactBoardObservedSoftwareTrapLowBound` pairs typed ECALL, EBREAK and C.EBREAK traps with independent routed source events using request-address lower bounds.
+- `ScalarAccessSourceRoutedFenceClassifier` recovers the original routed fetch and exact source FENCE or FENCE.I retirement, including the instruction-cache effect.
+- `ScalarAccessExactBoardGeneratedCJumpServedRound` and `ScalarAccessExactBoardObservedCJumpServedRoundLowBound` pair an actual C.J retirement with the independently routed source fetch and complete hart endpoint. The observation wrapper derives the RAM aperture from request address lower bounds.
+- `ScalarAccessExactBoardGeneratedFenceServedRound` and `ScalarAccessExactBoardObservedFenceServedRoundLowBound` check actual retirements for canonical FENCE.I, FENCE RW and FENCE.TSO encodings. They pair the independently routed source event and the full clocked retirement state, including the instruction-cache effect.
+- `ScalarAccessSourceRoutedMulDivClassifier` checks the actual routed fetch and exact source RV64M and word-width multiply/divide retirement, including the register write.
+- `ScalarAccessExactBoardGeneratedMulDivServedRound` and `ScalarAccessExactBoardObservedMulDivServedRoundLowBound` pair actual RV64M retirements with the original routed source event and the complete clocked retirement state.
+- `ScalarAccessExactBoardGeneratedCIndirectJumpServedRound` and `ScalarAccessExactBoardObservedCIndirectJumpServedRoundLowBound` pair C.JR and C.JALR with their original routed bus transactions, masked target address, and complete retired hart. The observed theorem derives the RAM aperture from request lower bounds.
+- `ScalarAccessBoardExactPmaMmioRelaxedTrace` replays each original bus transaction list in a mixed RAM/MMIO schedule with relaxed hart steps and reaches the matching clocked board boundary. `ScalarAccessExactBoardIntegerSpecialMmioReplay` supplies that ordered trace for mixed admitted schedules starting at cold reset, with final memory equality and Machine PMM disabled.
+
+The checked generated software-trap adapters admit ECALL, EBREAK and
+C.EBREAK from their actual dispatch prefixes. They derive the trap cause and
+value through the observed matcher and replay the corresponding source
+round at the exact clock boundary.
+
+The checked mixed RAM/MMIO schedule identification theorem aligns a typed
+source replay with an independently supplied Sail execution for the same
+inputs. It equates the full boundary list, final registers and final memory,
+identifies the outcome labels with the source projections, and returns the
+relaxed certificate carrying the original per-round bus transactions.
+
+The cold-reset branch/compute/EBREAK endpoint theorem checks the corresponding
+mepc, mcause and mtval values on both sides. The source trap targets PC zero
+because the preceding schedule preserves the reset mtvec.
+
+- `ScalarAccessExactBoardSoftwareTrapMmioReplay` composes generated software
+  traps, integer and control rounds, and labelled MMIO from cold reset.
+- `ScalarAccessBoardExactPmaMmioRelaxedCut` gives typed Sail and relaxed
+  source schedules on both sides of any round cut, with the same boundary
+  and memory at the cut.
+- `ScalarAccessBoardExactPmaRelaxedPrefixSafety` derives relaxed trace
+  safety for every prefix of an admitted mixed Sail schedule and retains
+  one common observation sequence throughout.
+- `ScalarAccessExactBoardWfiWakeGeneratedMatcher` matches a generated
+  pending-interrupt wake on a waiting hart to the exact clocked source
+  round, with label `HWfiWake` and an empty transaction list.
+- `ScalarAccessExactBoardResetEcallMatchedFetchProvider` derives the exact
+  callback-matched ECALL fetch from the reset RAM image at either
+  halfword-aligned PC residue.
+- `ScalarAccessExactBoardMemoryAtomicTrapMmioReplay` extends the cold-reset
+  mixed replay with RAM and data-trap rounds, LR/SC/AMO, fetch faults,
+  MRET/SRET and WFI wake. It retains the Sail labels, original source
+  transactions, and exact final boundary and memory.
+- `ScalarAccessSourceRoutedCAddiClassifier` recovers the actual source
+  C.ADDI fetch and retired register state from an independently routed
+  retirement with RAM fetch evidence.
+- `ScalarAccessBoardExactPmaFpMmioReplay` adds observed FCLASS, FEQ, FLT,
+  FLE, moves to integer registers and supported floating-point register
+  operations to the mixed matcher for `SailFloatOps`.
+- `ScalarAccessBoardExactPmaIllegalBaseFromFetch` matches observed base
+  fetches whose word is illegal in both decoders and retains the actual
+  fetch transactions. It includes a computed instance for `0x6b`.
+- `ScalarAccessExactBoardResetComputeEcallSuffix` appends an exact ECALL
+  to a cold-reset compute prefix using the original RAM image at the
+  folded hart.
+- `ScalarAccessExactBoardMixedObservedReplay` checks a single cold-reset
+  schedule that can also interleave floating-point register instructions,
+  base and compressed illegal traps, and covered compressed memory rounds.
+  The replay keeps ordered source transactions and Sail outcome labels.
+- `ScalarAccessExactBoardGeneratedCAddiServedRound` matches actual routed
+  C.ADDI retirement and fetch transactions to the exact clocked boundary.
+- `ScalarAccessExactBoardResetBranchComputeFoldEcall` proves terminal PC,
+  MEPC, MCAUSE and MTVAL projections for the machine ECALL trap following
+  the reset compute fold.
+- `ScalarAccessBoardExactPmaObservedFpBinary` matches observed single-
+  and double-precision FADD, FSUB, FMUL and FDIV, using typed retirement
+  to obtain fetch evidence and the no-interrupt decision.
+- `ScalarAccessBoardExactPmaObservedFpMinMax` matches observed single-
+  and double-precision FMIN and FMAX retirements with exact source
+  transactions and board controls.
+- `ScalarAccessBoardExactPmaObservedFpSqrt` and
+  `ScalarAccessBoardExactPmaObservedFpFma` match observed FSQRT and fused
+  multiply-add retirements in both precisions, including flags and
+  the original fetch trace.
+- The mixed observed profile includes arithmetic, square root and fused
+  FP rounds and transfers relaxed transaction-trace safety to every
+  prefix of an admitted Sail run.
+- `ScalarAccessBoardExactPmaObservedFpPrecision` matches observed FCVT.S.D
+  and FCVT.D.S. The mixed cold-reset profile includes both and obtains
+  the prefix-safety labels from the same admitted schedule.
+- `ScalarAccessBoardExactPmaObservedFpToInt` matches all eight observed
+  FP-to-integer conversions, including x0, with accrued flags and the
+  original fetch trace.
+
+`ScalarAccessBoardExactPmaObservedFpFromInt` proves FCVT from each signed
+or unsigned 32-bit or 64-bit integer format to either FP precision. It
+derives the generated decoder run at the actual fetch state and preserves
+the accrued flags and exact board controls.
+
+The unified observed cold-reset replay includes both FP/integer conversion
+directions, the all-address, selected and denied SFENCE.VMA paths, and
+the labelled memory, CSR and MMIO profile. This permits CSR writes that
+enable FP within the same schedule that executes the conversions. The
+replay and all-prefix safety corollaries use the same Sail observations.
+
+`ScalarAccessRawFpMemoryEncoding` checks source decoding of FLW, FLD, FSW
+and FSD directly from the raw opcode and width fields.
+
+`ScalarAccessBoardExactPmaObservedAsynchronousOutcome` derives the selected
+source interrupt from the observed Sail trap label and proves exact
+one-tick replay with an empty transaction list and equal memory. The
+mixed cold-reset replay includes this observed interrupt path.
+
+`ScalarAccessBoardExactPmaObservedBitmanip` uses the real fetch and
+dispatch selected by the Sail retirement. Each case in `R_scalar_bitmanip`
+replays with an equal retirement label, unchanged RAM and preserved
+board controls. Admission still requires a generated decoder run for the
+observed encoding.

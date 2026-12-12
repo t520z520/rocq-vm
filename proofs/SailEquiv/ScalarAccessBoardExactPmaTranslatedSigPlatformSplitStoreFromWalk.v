@@ -1,4 +1,4 @@
-(** * Actual translated platform SIG split stores retain the prefix write on fault *)
+(** * Platform SIG split stores retain the prefix write on fault *)
 From Stdlib Require Import List ZArith Lia Bool.
 From stdpp Require Import decidable bitvector.definitions.
 From SailStdpp Require Import Values Operators_mwords.
@@ -20,7 +20,8 @@ From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailPhysicalBus
   ScalarAccessBoardSigHartFrame SailBoardInputs ClintEquiv_Profile SigEquiv IrqEquivTimerProfile.
 
 From RocqVMProofs.SailEquiv Require Import
-  ScalarAccessFaultAddress ScalarAccessOrdinaryTrapHandler ScalarAccessAlignedVirtualLoad ClockBridge PCBridge
+  ScalarAccessBoardExactPmaBareLoadDenial ScalarAccessFaultAddress
+  ScalarAccessSourceTranslationDeterminism ScalarAccessOrdinaryTrapHandler ScalarAccessAlignedVirtualLoad ClockBridge PCBridge
   ScalarAccessBoardExactPmaClintTranslatedSplitStoreDeviceVirtual
   ScalarAccessBoardExactPmaTranslatedSigMisalignedStoreGeometry
   ScalarAccessBoardExactPmaTranslatedSigPlatformSplitStoreDevice
@@ -34,7 +35,7 @@ Local Definition cfg := board_to_platform_cfg board 0.
 Local Definition handle := sail_scalar_physical_effects board.
 Local Definition bus := bus_route_step board (MasterHart 0).
 
-Theorem scalar_exact_board_translated_sig_platform_split_store_from_walk
+Theorem scalar_exact_board_sig_platform_split_store_from_walk
     va (source : word64) h pre tlb' walk sys :
   let cs := hart_csr h in
   let priv := hart_priv h in
@@ -61,7 +62,6 @@ Theorem scalar_exact_board_translated_sig_platform_split_store_from_walk
     end in
   R_sail_board_devices sys pre ->
   @eq_vec 1 (Sail._get_Misa_S (ST.register_lookup sail_r_misa pre)) ('b"1") = true ->
-  translation_active cs eff = true ->
   translate_addr_direct cfg cs tlb priv AccStore va walk (TransOk pa tlb') ->
   bus_txns_step (ram_bus_step (vb_ram_base board) (vb_ram_size board))
     walk (sys_ram sys) (sys_ram sys) ->
@@ -100,7 +100,7 @@ Theorem scalar_exact_board_translated_sig_platform_split_store_from_walk
       match update with Some _ => [(BusStore high W4 (mmio_store_word W4 value_high), BusFault)] | None => [] end.
 Proof.
   intros cs priv tlb eff pa high mem ai value value_high update response physical_fault fault context
-    suffix post Hdevices Hsupervisor Hactive Htranslation Hram Hsingle Hallow Hafter
+    suffix post Hdevices Hsupervisor Htranslation Hram Hsingle Hallow Hafter
     Hhart Hcache Hpaging Hsatp Hcontrols Hid Hlegal.
   destruct Hcontrols as [Hpma Hhtif Hukte Hsse Hpbmt].
   assert (Hsize : 0 < 0x80000000 <= 0x80000000) by (split; [reflexivity | apply Z.le_refl]).
@@ -119,7 +119,6 @@ Proof.
     scalar_exact_board_pma_regions 0x80000000).
   { rewrite Hframe by discriminate. exact Hpma. }
   destruct (sail_scalar_is_vmem_active_board board mem cs eff pre Hprofile) as (tpage & Hpage).
-  rewrite Hactive in Hpage.
   assert (Htranslated_supervisor :
     @eq_vec 1 (Sail._get_Misa_S (ST.register_lookup sail_r_misa translated)) ('b"1") = true).
   { rewrite Hframe by discriminate. exact Hsupervisor. }
@@ -130,11 +129,16 @@ Proof.
     source cs priv sys translated Htranslated_id Htranslated_pma (R_hart_pmp _ _ Htranslated)
     Hlegal Hallow Hafter Hsig_pre Htranslated_supervisor)
     as (written & tea & twrite & Hea & Hwrite & Hsig & Hsigframe).
+  change (match update with Some sig => R_sail_sig sig written
+    | None => written = translated end) in Hsig.
   assert (Hwritten : R_hart (set_tlb h tlb') written).
   { exact (R_hart_frame_sig _ _ _ Htranslated Hsigframe). }
   assert (Hpost : R_sail_board_devices post written).
   { constructor.
     - destruct Hdevices as [[Hmsip Hcmp Htime] _].
+      assert (Hclint : sys_clint post = sys_clint sys).
+      { unfold post. now destruct update. }
+      rewrite Hclint.
       constructor; rewrite Hsigframe by discriminate; rewrite Hframe by discriminate; assumption.
     - unfold post. destruct update.
       + exact Hsig.
@@ -142,20 +146,37 @@ Proof.
   destruct (sail_scalar_is_vmem_active_board board mem cs eff written
     (scalar_paging_registers_from_hart (set_tlb h tlb') written eff Hwritten Hpaging Hsatp))
     as (tpost & Hpost_page).
-  rewrite Hactive in Hpost_page.
   assert (Hgva : Sail.access_is_gva ai = false)
     by (unfold ai, Sail.access_is_gva; destruct eff; reflexivity).
-  pose proof (sail_scalar_fault_address_paged handle ai va pa physical_fault (written, mem)
-    tpost Hpost_page) as Haddress.
-  assert (Hfaultaddr : scalar_fault_address va pa physical_fault = fault).
-  { unfold physical_fault, fault. destruct update; unfold scalar_fault_address.
-    - change (bv_add_Z va 4 = bv_add_Z va 4). reflexivity.
-    - now rewrite Z.sub_diag, bv_add_Z_0. }
-  rewrite Hfaultaddr in Haddress.
+  assert (Haddress : exists taddr, sail_run handle
+    (Sail.exception_vaddr ai (ST.Virtaddr va) (ST.Physaddr pa) (ST.Physaddr physical_fault))
+    (written, mem) fault (written, mem) taddr).
+  { destruct (translation_active cs eff) eqn:Hactive.
+    - assert (Hfaultaddr : scalar_fault_address va pa physical_fault = fault).
+      { unfold physical_fault, fault. destruct update; unfold scalar_fault_address.
+        - change (bv_add_Z va 4 = bv_add_Z va 4). reflexivity.
+        - now rewrite Z.sub_diag, bv_add_Z_0. }
+      rewrite <- Hfaultaddr.
+      exists tpost. exact (sail_scalar_fault_address_paged handle ai va pa physical_fault
+        (written, mem) tpost Hpost_page).
+    - assert (Hsame_address : pa = va).
+      { destruct (scalar_source_direct_translation_ram_deterministic
+          (vb_ram_base board) (vb_ram_size board) (sys_ram sys) cfg cs tlb priv AccStore va
+          walk (TransOk pa tlb') [] (TransOk va tlb)
+          Htranslation (TransDirect_Bare cfg cs tlb priv AccStore va Hactive) Hram ltac:(constructor))
+          as [_ Hresult].
+        now inversion Hresult. }
+      assert (Hfaultaddr : physical_fault = fault).
+      { unfold physical_fault, fault, high. now rewrite Hsame_address. }
+      replace (ST.Physaddr pa) with (ST.Physaddr va) by now rewrite Hsame_address.
+      rewrite <- Hfaultaddr.
+      exact (sail_bare_load_fragment_fault_address board written mem ai va physical_fault
+        tpost Hpost_page). }
+  destruct Haddress as (taddr & Haddress).
   pose proof (scalar_translated_sig_aperture_store_single_virtual_range cfg cs priv tlb va walk pa tlb'
-    W8 true Htranslation eq_refl) as Hplan.
+    W8 (translation_active cs eff) Htranslation eq_refl) as Hplan.
   destruct (sail_vmem_write_addr_single_fragment_value_fault board pre translated written
-    mem mem va pa physical_fault fault W8 source ai true tpage ttrans tea twrite tpost
+    mem mem va pa physical_fault fault W8 source ai (translation_active cs eff) tpage ttrans tea twrite taddr
     Hplan Hgva Hpage Htranslate Hea Hwrite Haddress) as (trace & Hrun).
   exists translated, written, ttrans, trace.
   refine (conj Hptw (conj Htranslated (conj Hdata_cache (conj Hframe (conj Hrun

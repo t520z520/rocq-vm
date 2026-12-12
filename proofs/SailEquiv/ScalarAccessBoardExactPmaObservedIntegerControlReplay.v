@@ -13,7 +13,8 @@ From RocqVMProofs.SailEquiv Require Import SailMacro SailPhysicalBus SailScalarP
   ScalarAccessBoardExactPmaMulDivSchedule ScalarAccessBoardExactPmaRawCompressedWordLoadRetirementSchedule
   ScalarAccessBoardExactPmaRawCompressedWordStoreRetirementSchedule
   ScalarAccessBoardExactPmaUpperSchedule ScalarAccessBoardExactPmaObservedCompressedControl
-  ScalarAccessBoardExactPmaRawCompressedWordLoadTranslationTrapSchedule ScalarAccessBoardExactPmaObservedFence.
+  ScalarAccessBoardExactPmaRawCompressedWordLoadTranslationTrapSchedule ScalarAccessBoardExactPmaObservedFence
+  ScalarAccessBoardExactPmaObservedFenceFields.
 
 Open Scope Z_scope.
 
@@ -36,14 +37,15 @@ Definition scalar_exact_board_observed_integer_control_input i s mem : Prop :=
   scalar_exact_board_observed_upper_input i s mem \/
   scalar_exact_board_observed_compressed_control_input i s mem \/
   scalar_exact_board_observed_compressed_word_load_translation_trap_input initial_ram disk sectors i s mem \/
-  scalar_exact_board_observed_fence_input i s mem.
+  scalar_exact_board_observed_fence_input i s mem \/
+  scalar_exact_board_observed_fence_fields_input i s mem.
 
 Theorem scalar_exact_board_observed_integer_control_matcher :
   scalar_exact_board_ram_outcome_matcher initial_ram disk sectors
     scalar_exact_board_observed_integer_control_input.
 Proof.
   intros i sys h s waiting final final_mem trace Hinvariant Hpmm
-    [Hprior | [Hbranch | [Hjump | [Hmul | [Hload | [Hstore | [Hupper | [Hcontrol | [Htrap | Hfence]]]]]]]]] Hrun.
+    [Hprior | [Hbranch | [Hjump | [Hmul | [Hload | [Hstore | [Hupper | [Hcontrol | [Htrap | [Hfence | Hfence_fields]]]]]]]]]] Hrun.
   - exact (scalar_exact_board_observed_integer_ram_matcher initial_ram disk sectors
       i sys h s waiting final final_mem trace Hinvariant Hpmm Hprior Hrun).
   - exact (scalar_exact_board_observed_base_branch_outcome_matcher initial_ram disk sectors
@@ -64,6 +66,8 @@ Proof.
       initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Htrap Hrun).
   - exact (scalar_exact_board_observed_fence_ram_outcome_matcher
       initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hfence Hrun).
+  - exact (scalar_exact_board_observed_fence_fields_ram_outcome_matcher
+      initial_ram disk sectors i sys h s waiting final final_mem trace Hinvariant Hpmm Hfence_fields Hrun).
 Qed.
 
 Theorem scalar_exact_board_replay_observed_integer_control_from_reset inputs boundaries sf memf :

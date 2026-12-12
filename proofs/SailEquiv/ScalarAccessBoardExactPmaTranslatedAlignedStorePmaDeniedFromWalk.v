@@ -17,9 +17,8 @@ From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailPhysicalBus
   ScalarAccessBoardExactPmaTranslatedAlignedStorePmaDeniedSource
   ScalarAccessBoardExactPmaStoreFragmentDenial ScalarAccessVirtualWrite
   ScalarAccessAlignedVirtualLoad ScalarAccessSourceGeometry
-  ScalarAccessBoardExactPmaClintTranslatedAlignedStoreFaultBridge
   ScalarAccessOrdinaryTrapHandler ClockBridge PCBridge
-  ScalarAccessBoardExactPmaAddresses ScalarAccessDataPmaAccess ScalarAccessTranslatedAlignment.
+  ScalarAccessDataPmaAccess ScalarAccessTranslatedAlignment.
 
 Import ListNotations.
 Open Scope Z_scope.

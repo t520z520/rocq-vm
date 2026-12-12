@@ -21,6 +21,7 @@ From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailEarlyReturn
   ScalarAccessBareTranslationSlot16Trace ScalarAccessPaging ScalarAccessUpdateMipRegisterFrame
   SailIrqUpdate MachineRegisterEquiv ScalarAccessUpdateMipSlot16Trace
   ScalarAccessExactBoardBareFetchSlot16Trace.
+From RocqVMProofs.SailEquiv Require ScalarAccessDispatchSlot16Trace.
 From RocqVMProofs.SailEquiv Require SailPostlude.
 
 Import ListNotations.
@@ -65,22 +66,7 @@ Lemma sail_scalar_dispatch_zero_mie_safe_run board p s mem :
   ST.register_lookup r_mie s = sail_zero64 ->
   exists trace, sail_run (sail_scalar_physical_effects board) (Sail.dispatchInterrupt p)
     (s, mem) None (s, mem) trace /\ Forall scalar_pmp_slot16_event_safe trace.
-Proof.
-  intros Hmie.
-  assert (Hpending : exists trace,
-    sail_run (sail_scalar_physical_effects board) (Sail.getPendingSet p)
-      (s, mem) None (s, mem) trace /\ Forall scalar_pmp_slot16_event_safe trace).
-  { unfold Sail.getPendingSet. eexists. split.
-    - eapply sail_run_bind with (v := ST.register_lookup r_mie s) (s1 := (s, mem)).
-      { econstructor; [reflexivity|constructor]. }
-      cbn beta. rewrite Hmie, zeros64_eq, eq_zero_true.
-      cbn beta iota. constructor.
-    - repeat constructor. }
-  destruct Hpending as (pending & Hpending & Hsafe).
-  exists (pending ++ []). split.
-  - unfold Sail.dispatchInterrupt. eapply sail_run_bind; [exact Hpending|constructor].
-  - now rewrite app_nil_r.
-Qed.
+Proof. apply ScalarAccessDispatchSlot16Trace.sail_scalar_dispatch_zero_mie_safe_run. Qed.
 
 Lemma sail_scalar_breakpoint_reentrance_safe_run board p s mem :
   exists outcome, sail_run (sail_scalar_physical_effects board)

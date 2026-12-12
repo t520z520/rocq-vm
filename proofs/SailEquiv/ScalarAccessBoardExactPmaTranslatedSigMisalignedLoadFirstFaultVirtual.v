@@ -70,7 +70,7 @@ Proof.
     Hsource) as Halignment.
   assert (Hpa : is_aligned pa w = false) by congruence.
   pose proof (scalar_translated_sig_aperture_load_single_virtual_range cfg cs priv tlb
-    va walk pa tlb' w _ Hsource Hrange) as Hplan.
+    va walk pa tlb' w true Hsource Hrange) as Hplan.
   destruct (scalar_exact_board_sig_misaligned_load_first_fault_physical pa w cs eff sys translated
     Hrange Hpa Hreject Hhart Hregions Hpmp Hlegal) as (tphysical & Hphysical).
   rewrite <- Hpriv in Htranslate, Hphysical.

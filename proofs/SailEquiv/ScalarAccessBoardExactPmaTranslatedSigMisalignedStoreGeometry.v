@@ -48,3 +48,24 @@ Proof.
   - apply scalar_sig_native_store_platform in Htarget. destruct Htarget as [-> Hchunk].
     unfold chunk in *. destruct w; try discriminate. repeat split; reflexivity.
 Qed.
+
+Theorem scalar_sig_misaligned_store_first_native_rejected_or_platform pa :
+  let chunk := scalar_uniform_width pa (width_bytes W8) in
+  is_aligned pa W8 = false ->
+  scalar_sig_native_store_target pa chunk = ScalarSigRejected \/
+    (pa = scalar_board_sig_platform_write_pa_focused /\ chunk = W4).
+Proof.
+  intros chunk Hmis.
+  destruct (scalar_sig_native_store_target pa chunk) eqn:Htarget.
+  - right.
+    assert (Hneq : scalar_sig_native_store_target pa chunk <> ScalarSigRejected).
+    { intro Hreject. rewrite Hreject in Htarget. discriminate. }
+    destruct (scalar_sig_misaligned_store_first_native_register pa W8 Hmis Hneq)
+      as [_ Hplatform]. exact Hplatform.
+  - right.
+    assert (Hneq : scalar_sig_native_store_target pa chunk <> ScalarSigRejected).
+    { intro Hreject. rewrite Hreject in Htarget. discriminate. }
+    destruct (scalar_sig_misaligned_store_first_native_register pa W8 Hmis Hneq)
+      as [_ Hplatform]. exact Hplatform.
+  - left. reflexivity.
+Qed.

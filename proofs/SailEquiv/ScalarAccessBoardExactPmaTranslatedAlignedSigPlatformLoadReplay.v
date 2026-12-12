@@ -13,7 +13,8 @@ From RocqVMProofs.SailEquiv Require Import SailBridge SailMacro SailMacroOutcome
   ScalarAccessBoardExactPmaSourceLabelledProjection ScalarAccessBoardExactPmaSourceLabelledMatcherReplay
   ScalarAccessBoardClockSchedule
   ScalarAccessBoardExactPmaTranslatedAlignedSigPlatformLoadObserved
-  ScalarAccessBoardExactPmaCompressedTranslatedAlignedSigPlatformLoadObserved.
+  ScalarAccessBoardExactPmaCompressedTranslatedAlignedSigPlatformLoadObserved
+  ScalarAccessBoardExactPmaObservedFpTranslatedSigPlatformLoadSchedule.
 
 Section AlignedSigPlatformLoadReplay.
 Context `{FloatOps}.
@@ -30,13 +31,15 @@ Definition scalar_exact_board_translated_aligned_sig_platform_load_input i s mem
   scalar_exact_board_observed_translated_aligned_sig_platform_load_success_input
     initial_ram disk sectors i s mem \/
   scalar_exact_board_observed_compressed_translated_aligned_sig_platform_load_success_input
+    initial_ram disk sectors i s mem \/
+  scalar_exact_board_observed_translated_sig_platform_flw_success_input
     initial_ram disk sectors i s mem.
 
 Theorem scalar_exact_board_translated_aligned_sig_platform_load_source_matcher :
   scalar_exact_board_source_labelled_matcher initial_ram disk sectors
     scalar_exact_board_translated_aligned_sig_platform_load_input.
 Proof.
-  intros i sys h s waiting s' mem' trace Hboundary [Hbase|Hcompressed] Hrun.
+  intros i sys h s waiting s' mem' trace Hboundary [Hbase|[Hcompressed|Hfp]] Hrun.
   - destruct (scalar_exact_board_observed_translated_aligned_sig_platform_load_success
       initial_ram disk sectors i sys h s waiting s' mem' trace Hboundary Hbase Hrun)
       as (sys' & h' & obs & Hmem & Hnext & Hsource & Hprojection & Hobs & Hclock).
@@ -49,6 +52,8 @@ Proof.
     exists sys', h', obs. split; [exact Hmem|]. split; [exact Hnext|].
     destruct Hclock as [[Hsilent _ _] _].
     split; [split; [right; now exists sys|exact Hsilent]|exact Hobs].
+  - exact (scalar_exact_board_observed_translated_sig_platform_flw_source_matcher
+      initial_ram disk sectors i sys h s waiting s' mem' trace Hboundary Hfp Hrun).
 Qed.
 
 Theorem scalar_exact_board_replay_translated_aligned_sig_platform_load_from_reset prior

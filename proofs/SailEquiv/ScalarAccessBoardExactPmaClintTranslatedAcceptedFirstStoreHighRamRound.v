@@ -106,8 +106,9 @@ Theorem scalar_exact_board_clint_translated_first_store_ram_high_from_fetch_disp
   translate_addr_direct cfg cs tlb_mid (hart_priv h) AccStore (fst second) walk_high (TransOk pa_high tlb_data) ->
   scalar_first_denied (scalar_physical_checks cs eff AccStore pa_high 4 pma_ram_attrs) = None ->
   sail_physical_byte_range (vb_ram_base board) (vb_ram_size board) pa_high 4 = true ->
-  (forall addr byte, ic !! addr = Some byte ->
-    bv_unsigned addr < bv_unsigned pa_high \/ bv_unsigned pa_high + 4 <= bv_unsigned addr) ->
+  (icache_byte_matches_ram ram' ic \/
+   (forall addr byte, ic !! addr = Some byte ->
+    bv_unsigned addr < bv_unsigned pa_high \/ bv_unsigned pa_high + 4 <= bv_unsigned addr)) ->
   bus_txns_step (ram_bus_step (vb_ram_base board) (vb_ram_size board)) walk_low ram ram ->
   bus_txns_step (ram_bus_step (vb_ram_base board) (vb_ram_size board)) walk_high ram ram ->
   (forall body_out t_dispatch t_reenter t_exec,
@@ -138,7 +139,7 @@ Proof.
   intros w irqs mtime ram mem s_irq sampled cs eff h_read value payload txn written high_bytes buffer ram' mem' h_body h_pending h_final data_trace trace_bus
     Hboundary Hwait Hnone Hmatch Hdecode_src Hcoherent Hva Hstatus Hprofile Hsatp Hpmm0 Hlegal
     Halign Hactive_paging Hplan Hsource_low Hwidth Hwindow Haccept Hallow
-    Hsource_high Hallow_high Hrange_high Hdisjoint Hwalk_low Hwalk_high Hdispatch_run.
+    Hsource_high Hallow_high Hrange_high Hcache_write Hwalk_low Hwalk_high Hdispatch_run.
   pose proof (scalar_exact_board_boundary_misa sys h s 0x80000000 Hboundary) as Hmisa_reg.
   destruct Hboundary as [Hsingle Hhart0 Hbuffer Hrel Hdev Hcache Hcontrols Hsoftware
     Hwait_rel Hreservation Hzero Hmisa Hhartid].
@@ -388,6 +389,7 @@ Proof.
     now rewrite Hbody_out_lookup by (reflexivity || discriminate). }
   assert (Hicache_final : icache_byte_matches_ram (sys_ram sys_final) (hart_icache h_final)).
   { change (icache_byte_matches_ram ram' ic).
+    destruct Hcache_write as [Hpost | Hdisjoint]; [exact Hpost|].
     intros addr byte Hhit. unfold ram'.
     assert (Hlength : Z.of_nat (length high_bytes) = 4).
     { unfold high_bytes, w. rewrite length_skipn, length_word_to_le_bytes. reflexivity. }
@@ -484,8 +486,9 @@ Theorem scalar_exact_board_clint_translated_first_store_ram_high_from_fetch `{Fl
   translate_addr_direct cfg cs tlb_mid (hart_priv h) AccStore (fst second) walk_high (TransOk pa_high tlb_data) ->
   scalar_first_denied (scalar_physical_checks cs eff AccStore pa_high 4 pma_ram_attrs) = None ->
   sail_physical_byte_range (vb_ram_base board) (vb_ram_size board) pa_high 4 = true ->
-  (forall addr byte, ic !! addr = Some byte ->
-    bv_unsigned addr < bv_unsigned pa_high \/ bv_unsigned pa_high + 4 <= bv_unsigned addr) ->
+  (icache_byte_matches_ram ram' ic \/
+   (forall addr byte, ic !! addr = Some byte ->
+    bv_unsigned addr < bv_unsigned pa_high \/ bv_unsigned pa_high + 4 <= bv_unsigned addr)) ->
   bus_txns_step (ram_bus_step (vb_ram_base board) (vb_ram_size board)) walk_low ram ram ->
   bus_txns_step (ram_bus_step (vb_ram_base board) (vb_ram_size board)) walk_high ram ram ->
   exists final trace,
@@ -505,12 +508,12 @@ Proof.
   intros w irqs mtime ram mem s_irq sampled cs eff h_read value raw payload txn written high_bytes buffer ram' mem' h_body h_pending h_final data_trace trace_bus
     Hboundary Hwait Hnone Hmatch Hcoherent Hva Hstatus Hprofile Hsatp Hpmm0 Hlegal
     Halign Hactive_paging Hplan Hsource_low Hwidth Hwindow Haccept Hallow
-    Hsource_high Hallow_high Hrange_high Hdisjoint Hwalk_low Hwalk_high.
+    Hsource_high Hallow_high Hrange_high Hcache_write Hwalk_low Hwalk_high.
   eapply (scalar_exact_board_clint_translated_first_store_ram_high_from_fetch_dispatch
     sys h s step_no imm rs1 rs2 4 raw (decode32 raw) (ST.F_Base raw) tlb ic fetch_bus fetched tf
     va pa pa_high second walk_low walk_high tlb_mid tlb_data Hboundary Hwait Hnone Hmatch ltac:(unfold raw; apply vm_decode_store)
     Hcoherent Hva Hstatus Hprofile Hsatp Hpmm0 Hlegal Halign Hactive_paging Hplan Hsource_low Hwidth Hwindow Haccept Hallow
-    Hsource_high Hallow_high Hrange_high Hdisjoint Hwalk_low Hwalk_high).
+    Hsource_high Hallow_high Hrange_high Hcache_write Hwalk_low Hwalk_high).
   intros body_out td tre texec Hdispatch Hreenter Hlanding Hexec.
   destruct Hmatch as (_ & _ & _ & Hfetch & _).
   destruct (sail_run_hart_active_scalar_store board sampled mem fetched mem body_out mem'

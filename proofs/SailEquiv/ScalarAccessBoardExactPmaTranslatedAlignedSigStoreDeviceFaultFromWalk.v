@@ -110,6 +110,8 @@ Proof.
   pose proof (scalar_exact_board_translated_aligned_sig_store_device_fault_source
     va pa w source cs priv tlb tlb' walk sys Hva Hrange Htranslation Hram Hsingle Hreject)
     as Hsource.
-  cbv zeta in Hsource.
-  now rewrite Hallow in Hsource.
+  assert (Hallow' : pmp_check (csr_pmp cs)
+      (effective_priv cs priv AccStore) pa w AccStore = true) by exact Hallow.
+  rewrite Hallow' in Hsource.
+  exact Hsource.
 Qed.

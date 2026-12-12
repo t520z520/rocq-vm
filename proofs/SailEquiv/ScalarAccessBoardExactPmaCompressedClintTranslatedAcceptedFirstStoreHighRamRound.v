@@ -159,7 +159,7 @@ Proof.
     sys h s step_no imm rs1 rs2 2 raw (decode16 half) (ST.F_RVC half) tlb ic fetch_bus fetched tf
     va pa pa_high second walk_low walk_high tlb_mid tlb_data Hboundary Hwait Hnone Hmatch Hsource_decode
     Hcoherent eq_refl Hstatus Hprofile Hsatp Hpmm0 Hlegal Halign Hactive_paging Hplan Hsource_low Hwidth Hwindow Haccept Hallow
-    Hsource_high Hallow_high Hrange_high Hdisjoint Hwalk_low Hwalk_high).
+    Hsource_high Hallow_high Hrange_high (or_intror Hdisjoint) Hwalk_low Hwalk_high).
   intros body_out td tre texec Hdispatch Hreenter Hlanding Hexec.
   destruct (sail_scalar_run_hart_active_rvc_redirect_memory board mem mem' sampled fetched step_no half
     (rvc_store_instruction encoding) (ST.STORE (imm, ST.Regidx rs2, ST.Regidx rs1, width_bytes_Z w))

@@ -163,7 +163,7 @@ Proof.
     sys h s (input_step_no i) imm rs1 rs2 tlb ic fetch_txns fetched t_fetch va pa pa_high second walk_low walk_high tlb_mid tlb'
     Hexact Hwait Hnone Hmatching Hcoherent eq_refl Hstatus Hpaging Hsatp Heff Hlegal
     Halign Hactive_paging Hplan Htranslation Hwidth Hwindow Haccept Hallow Hhigh Hallow_high
-    Hrange_high Hdisjoint Hwalk_low Hwalk_high)
+    Hrange_high (or_intror Hdisjoint) Hwalk_low Hwalk_high)
     as (expected & expected_trace & Heffect_low & Hmmio & Hsource & Hcanonical &
       Hobserved & Hclock & Hnext & Hcache & Hcontrols).
   destruct (sail_macro_step_deterministic _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hrun Hcanonical)

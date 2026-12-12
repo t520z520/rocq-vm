@@ -7,9 +7,23 @@ From RocqVM.ISA Require Import CSR Sv39.
 From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailEarlyReturn
   PmpEquiv ScalarAccessPaging SailBareTranslate SailScalarPhysicalBus
   Sv39EquivWalkBody Sv39EquivWalkRun Sv39EquivPteRead ScalarAccessPmaRangeComposition
-  ScalarAccessPmpSlot16Trace ScalarAccessExactBoardFetchSlot16Trace ScalarAccessBareSatpSlot16Trace.
-
+  ScalarAccessPmpSlot16Trace ScalarAccessBareSatpSlot16Trace.
 Import ListNotations.
+
+Local Lemma scalar_bare_senvcfg_slot16_safe s :
+  exists v tr, sail_run (with_registers reject_effects) (Sail.read_senvcfg tt) s v s tr /\
+    Forall scalar_pmp_slot16_event_safe tr.
+Proof.
+  unfold Sail.read_senvcfg, Sail.inVirtualPrivilege.
+  destruct (Sail.privLevel_is_virtual (ST.register_lookup (ST.R_Privilege ST.cur_privilege) s))
+    eqn:Hvirtual.
+  all: eexists; eexists; split; [|shelve].
+  all: do 4 (eapply SailRunNext; [reflexivity|]);
+    rewrite Hvirtual; cbn [ST.Defs.bind ST.Interface.iMon_bind ST.Defs.returnm ST.returnM].
+  - econstructor; [reflexivity|constructor].
+  - constructor.
+  Unshelve. all: repeat constructor.
+Qed.
 
 Theorem sail_scalar_translate_bare_slot16_safe_run board cs eff va access s mem :
   scalar_paging_registers cs eff s ->
@@ -34,8 +48,7 @@ Proof.
   { unfold Sail.is_svukte_qualified. rewrite Hvuser.
     change (ST.Defs.and_boolM (ST.returnM false) _) with (ST.returnM false).
     rewrite SailBareTranslate.bind_return. cbn beta iota.
-    destruct (ScalarAccessExactBoardFetchSlot16Trace.scalar_bare_senvcfg_slot16_safe s)
-      as (v & t_read & Hread & Hsafe_read).
+    destruct (scalar_bare_senvcfg_slot16_safe s) as (v & t_read & Hread & Hsafe_read).
     eexists. split.
     - eapply sail_run_bind; [eapply sail_run_bind; [exact Hread|constructor]|].
       change (Instances.generic_neq ST.Bare ST.Bare) with false. constructor.
