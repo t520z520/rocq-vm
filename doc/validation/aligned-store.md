@@ -33,7 +33,7 @@ inclusion, which can choose to drain the entire word before the next read.
 In [Hart.v](../../src/ISA/Hart.v), `StoreChunk_RamOk` calls
 `sbuf_enqueue_bytes`, losing the store boundary. `StepUsing_SbufDrain`
 publishes a W1 write. [Virt.v](../../src/Machine/Virt.v) lets another hart
-step between drains. [RamDrain.v](../../proofs/SailEquiv/RamDrain.v) proves
+step between drains. [RamDrain.v](../../proofs/SailEquiv/Memory/Ram/RamDrain.v) proves
 equal final memory after the full drain. It makes no claim about intermediate
 readers. Byte forwarding is compatible with atomic publication.
 
@@ -53,7 +53,7 @@ readers. Byte forwarding is compatible with atomic publication.
    racing a split access. A single HBus list excludes interleavings. If the
    target includes them, give the affected operations resumable states or
    prove serialization under explicit software ownership assumptions.
-4. Use [the direct-to-relaxed bridge](../../proofs/SailEquiv/DirectRelaxedMacro.v)
+4. Use [the direct-to-relaxed bridge](../../proofs/SailEquiv/Boundary/Relaxed/DirectRelaxedMacro.v)
    after rechecking the drain changes. For safety transfer from a proof on
    the handwritten machine to Sail, require inclusion of the in-scope Sail
    observations in the handwritten observations, including termination,

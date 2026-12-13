@@ -1,0 +1,321 @@
+(** * Replay a committed CLINT low word followed by a translated high-word fault *)
+From Stdlib Require Import List ZArith Lia Bool Relations.Relation_Operators.
+From stdpp Require Import gmap decidable bitvector.definitions.
+From SailStdpp Require Import Values Operators_mwords MachineWord.
+From RocqVM.Base Require Import Types BitOps Platform.
+From RocqVM.Bus Require Import Interface RAM CLINT.
+From RocqVM.ISA Require Import Ast CSR Sv39 Hart FloatOps Decode PMP.
+From RocqVM.Machine Require Import Virt.
+From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailMacro SailPhysicalBus
+  SailScalarPhysicalBus SeqMacroOutcome BoundaryOutcomeAgreement PCBridge ClockBridge
+  HartStateEquiv MachineRegisterEquiv RamChunks MemComposition IrqEquivTimerProfile
+  IrqEquivUpdateFull SailIrqUpdate IrqEquivSourceMipBridge PmpEquiv Sv39EquivPmpScan Sv39EquivWalkBody
+  ScalarAccessBoardBoundary ScalarAccessBoardFetchReplay ScalarAccessBoardSourceTranslationFault
+  ScalarAccessBoardScalarSetup ScalarAccessBoardSourceWalk ScalarAccessSetupPmm ScalarAccessPaging
+  ScalarAccessPointerMask ScalarPagingProfilePreservation SatpModePreservation
+  ScalarMstatusModePreservation ScalarAccessSv39PageFault ScalarAccessAlignedVirtualLoad
+  ScalarAccessAlignedLoadFrameMacro ScalarAccessVirtualTranslationFault ScalarAccessBoardLrScMisaligned
+  ScalarAccessTrapHandler ScalarAccessOrdinaryTrapHandler ScalarAccessActiveLoad
+  ScalarAccessRoutedTrapMacro ScalarAccessLoadTrapMacro ScalarAccessSampledNoIrq
+  ScalarAccessBoardControls ScalarAccessBoardTranslationProfile ScalarAccessUpdateMip SailBoardInputs
+  ScalarAccessBoardClockProfile ScalarAccessBoardClockMisaProfile ScalarAccessBoardMisaProfile
+  ScalarAccessBoardCachePostlude ScalarAccessDirectTranslationCache
+  ScalarAccessSourceBoardMacro ScalarAccessSourceRamTrace
+  FenceEquiv PrivEquiv_MretSretMacro LrScEquiv WfiBoundary
+  ScalarAccessBoardReservationProfile ScalarAccessBoardClockSchedule ScalarAccessBoardBoundaryComposition
+  ScalarAccessBoardPostlude ScalarAccessBoardSoftwareMip ScalarAccessBoardOrdinaryTrapFinalize
+  ScalarAccessAlignedLoadPmpRun ScalarAccessAlignedPmpDenial
+  ScalarAccessTranslatedAlignment ScalarAccessSourceTranslation ScalarAccessFaultAddress
+  ScalarAccessBoardExactPmaBoundary ScalarAccessBoardExactPmaFetchTotal
+  ScalarAccessBoardExactPmaRam ScalarAccessBoardExactPma ScalarAccessBoardExactPmaTranslation
+  ScalarAccessBoardExactPmaTranslationReflect
+  ScalarAccessOrdinaryTrapState ScalarAccessOrdinaryTrapBoardFrame
+  ScalarAccessBoardAmoMisaligned ScalarAccessRetiredMacro ScalarAccessTrappedMacro ScalarAccessMacroObservation
+  ScalarAccessSupervisorTrap EcallEbreakEquiv EcallEbreakEquiv_TrapDispatch IrqEquivTrapBoundary
+  StoreBuffer ScalarAccessExecuteStore ScalarAccessActiveStore ScalarAccessStoreTrapMacro
+  ScalarAccessAlignedStorePmpRun ScalarAccessStoreMacro
+  ScalarAccessBoardExactPmaAlignedLoadPmpTrap ScalarAccessBoardExactPmaVirtualFault ScalarAccessBoardExactPmaAddresses
+  ScalarAccessDataPmaAccess ScalarAccessBoardExactPmaTrapExcinstOffsetFinalize.
+
+From RocqVMProofs.SailEquiv Require Import IrqEquivActive ScalarAccessBoardClintMacroSchedule
+  ScalarAccessBoardExactPmaClintTranslatedAcceptedFirstStoreHighWordFaultFromWalk
+  ScalarAccessBoardExactPmaClintTranslatedAcceptedFirstStoreBridge
+  ScalarAccessBoardExactPmaClintAlignedRejectedDecoder
+  ScalarAccessBoardExactPmaTimerOutcome
+  ScalarAccessBoardExactPmaClintNarrowWindowSource
+  ScalarAccessBoardExactPmaClintStoreTrapFinalize SailIrqUpdate ClintEquiv_Profile
+  SigEquiv BoardMmioTrace
+  ScalarAccessBoardExactPmaClintSplitWindowSource.
+
+Import ListNotations.
+Open Scope Z_scope.
+
+Theorem scalar_exact_board_clint_translated_accepted_first_store_high_word_fault_from_fetch `{FloatOps}
+    sys h s step_no (imm : bv 12) (rs1 rs2 : reg_id)
+    tlb ic pa tlb_data fetch_bus walk_low walk_high second pa_high tlb_mid fetched t_fetch :
+  let board := sail_rva20s64_board_config 0x80000000 in
+  let cfg := board_to_platform_cfg board 0 in
+  let irqs := derive_irqs board sys 0 in
+  let mtime := clint_mtime (sys_clint sys) in
+  let rom := sys_rom sys in
+  let ram := sys_ram sys in
+  let handle := sail_scalar_physical_effects board in
+  let mem := mkSailPhysicalMemory rom ram in
+  let ram_bus := ram_bus_step (vb_ram_base board) (vb_ram_size board) in
+  let bus := bus_route_step board (MasterHart 0) in
+  let cs := hart_csr h in
+  let priv := hart_priv h in
+  let eff := effective_priv cs priv AccStore in
+  let va := bv_add (read_xreg h rs1) (sext64 imm) in
+  let raw := encode_store W8 imm rs1 rs2 in
+  let fault := fst second in
+  let exc := ExcStoreAccessFault in
+  let code := exception_code exc in
+  let delegated := (negb (bool_decide (priv = PrivM)) && bv_bit (csr_medeleg cs) (Z.to_N code))%bool in
+  let vec := if delegated then csr_stvec cs else csr_mtvec cs in
+  let h_read := set_icache (set_tlb h tlb) ic in
+  let h_data := set_icache (set_tlb h tlb_data) ic in
+  let source := read_xreg h rs2 in
+  let payload := le_bytes_to_word64 (firstn 4 (firstn 4 (word_to_le_bytes W8 source))) in
+  let txn := (BusStore pa W4 payload, BusOk (Z_to_bv 64 0)) in
+  let payload_high := le_bytes_to_word64 (firstn 4 (firstn 4 (skipn 4 (word_to_le_bytes W8 source)))) in
+  let allowed_high := pmp_check (csr_pmp cs) eff pa_high W4 AccStore in
+  let suffix := if allowed_high then [(BusStore pa_high W4 payload_high, BusFault)] else [] in
+  let data_trace := walk_low ++ txn :: walk_high ++ suffix in
+  let written := ScalarAccessBoardExactPmaClintTranslatedAcceptedFirstStoreBridge.scalar_clint_accepted_low_written
+    sys payload in
+  R_scalar_exact_board_boundary 0x80000000 sys h s ->
+  hart_wait h = false ->
+  select_pending_interrupt cs priv irqs mtime = None ->
+  Forall scalar_ram_load_store_success fetch_bus ->
+  scalar_exact_board_fetch_match h (sample_retirement_state (sail_mip_before_callback s))
+    rom ram fetch_bus (FetchOk 4 raw (decode32 raw) tlb ic) (ST.F_Base raw) tlb fetched t_fetch ->
+  hart_scalar_paging_profile h ->
+  hart_satp_mode_legal h ->
+  scalar_mstatus_mode_legal (csr_mstatus cs) ->
+  sv39_pmp_addresses_legal (csr_pmp cs) ->
+  scalar_pmm_disabled s eff ->
+  is_aligned va W8 = false ->
+  translation_active cs eff = true ->
+  scalar_virtual_ranges true va W8 = [(va, 4%nat); second] ->
+  translate_addr_direct cfg cs tlb priv AccStore va walk_low (TransOk pa tlb_mid) ->
+  scalar_uniform_width pa 4%nat = W4 ->
+  scalar_clint_window pa 4 ->
+  ~ scalar_clint_native_register_rejected pa W4 ->
+  pmp_check (csr_pmp cs) eff pa W4 AccStore = true ->
+  translate_addr_direct cfg cs tlb_mid priv AccStore fault walk_high (TransOk pa_high tlb_data) ->
+  scalar_clint_window pa_high 4 ->
+  (allowed_high = true -> scalar_clint_native_register_rejected pa_high W4) ->
+  bus_txns_step ram_bus walk_low ram ram ->
+  bus_txns_step ram_bus walk_high ram ram ->
+  legalize_epc (hart_pc h) = hart_pc h ->
+  mstatus_sync_sd (csr_mstatus cs) = csr_mstatus cs ->
+  (delegated = false -> bv_bit (csr_mstatus cs) 39 = false /\ bv_bit (csr_mstatus cs) 38 = false) ->
+  (bv_extract 0 2 vec = Z_to_bv 2 0 \/ bv_extract 0 2 vec = Z_to_bv 2 1) ->
+  exists final trace,
+    let htrap := apply_trap h_data false code fault in
+    let sys_final := scalar_source_board_tick (scalar_source_board htrap written ram) in
+    scalar_exact_board_timer_effect sys txn written /\
+    board_mmio_trace board data_trace = [txn] ++ board_mmio_trace board suffix /\
+    hart_labeled_macro_step translate_addr_direct cfg irqs mtime bus h sys
+      (mkHartMacroObservation (HTrap false code fault) (fetch_bus ++ data_trace)) htrap written /\
+    sail_macro_step handle step_no false (fun _ => true) s mem false final mem trace /\
+    sail_macro_observes_hart_outcome handle step_no false s mem false trace (HTrap false code fault) /\
+    scalar_board_clocked_macro_execution board step_no sys h s sys_final htrap final /\
+    R_scalar_exact_board_boundary 0x80000000 sys_final htrap final /\
+    scalar_board_controls_preserved s final.
+Proof.
+  intros board cfg irqs mtime rom ram handle mem ram_bus bus cs priv eff va raw fault exc code delegated vec h_read h_data
+    source payload txn payload_high allowed_high suffix data_trace written
+    Hboundary Hwait Hnone Hfetch_ok Hreplay Hpaging Hsatp Hstatus Hlegal Hpmm
+    Halign Hactive_paging Hplan Hsource_low Hwidth Hrange Haccept Hallow Hsource_high Hwindow_high Hreject_high
+    Hwalk_low Hwalk_high Hepc Hsd Hmachine Hvec.
+  pose proof (scalar_exact_boundary_hart _ _ _ _ Hboundary) as Hrel.
+  pose proof (scalar_exact_boundary_devices _ _ _ _ Hboundary) as Hdev.
+  pose proof (scalar_exact_boundary_software_mip _ _ _ _ Hboundary) as Hsoftware.
+  pose proof (scalar_exact_boundary_controls _ _ _ _ Hboundary) as Hcontrols.
+  pose proof (scalar_exact_boundary_reservation _ _ _ _ Hboundary) as Hreservation.
+  pose proof (scalar_exact_boundary_mhartid _ _ _ _ Hboundary) as Hmhartid.
+  pose proof (scalar_exact_board_boundary_misa sys h s 0x80000000 Hboundary) as Hmisa_reg.
+  assert (HS : @eq_vec 1 (Sail._get_Misa_S (ST.register_lookup sail_r_misa s))
+    (MachineWord.N_to_word 1 1) = true).
+  { rewrite Hmisa_reg. reflexivity. }
+  set (s_irq := sail_mip_before_callback s).
+  set (sample := sample_retirement_state s_irq).
+  destruct (sail_scalar_update_mip_with_board_inputs 0x80000000 sys step_no false h s mem
+    Hrel HS Hdev Hsoftware) as (t_irq & Hirq & Hirq_rel & Hmip & Hmask).
+  assert (HS_irq : @eq_vec 1 (Sail._get_Misa_S (ST.register_lookup sail_r_misa s_irq))
+    (MachineWord.N_to_word 1 1) = true).
+  { unfold s_irq. now rewrite ScalarAccessUpdateMip.scalar_mip_update_lookup by reflexivity. }
+  destruct (scalar_sampled_dispatch_none board h s_irq mem irqs mtime Hirq_rel HS_irq Hmip Hmask Hnone)
+    as (t_dispatch & Hdispatch).
+  destruct Hreplay as (Hsource_fetch & Hfetch_bus & _ & Hsail_fetch & Hfetched & Hfetched_cache & Hfetch_frame).
+  unfold raw in Hsource_fetch. rewrite vm_decode_store in Hsource_fetch.
+  set (body := put_sail_nextpc fetched (@add_vec_int 64 (sail_pc fetched) 4)).
+  destruct (scalar_fetch_data_hart_frame h s_irq fetched body tlb ic Hirq_rel Hfetch_frame
+    ltac:(intros; reflexivity)) as (_ & Hlanding & Hbody & _ & _).
+  assert (Hbody_cache : R_scalar_direct_translation_cache tlb body).
+  { apply (scalar_direct_cache_lookup_frame tlb fetched); [|exact Hfetched_cache].
+    unfold body, put_sail_nextpc. now rewrite register_lookup_set_other by reflexivity. }
+  pose proof (scalar_board_controls_through_translation s fetched body Hfetch_frame
+    ltac:(reflexivity)) as Hbody_frame.
+  assert (HS_body : @eq_vec 1 (Sail._get_Misa_S (ST.register_lookup sail_r_misa body))
+    (MachineWord.N_to_word 1 1) = true).
+  { change (@eq_vec 1 (Sail._get_Misa_S (ST.register_lookup (ST.R_bitvector_64 ST.misa) body))
+      (MachineWord.N_to_word 1 1) = true).
+    rewrite (scalar_board_data_register_frame s fetched body (ST.R_bitvector_64 ST.misa) Hfetch_frame
+      ltac:(reflexivity)) by (reflexivity || discriminate). exact HS. }
+  assert (Hsize : 0 < 0x80000000 <= 0x80000000) by (split; [reflexivity | apply Z.le_refl]).
+  pose proof (scalar_paging_registers_from_hart h_read body eff Hbody Hpaging Hsatp) as Hbody_paging.
+  assert (Hbody_controls : scalar_exact_board_sv39_controls 0x80000000 body).
+  { eapply scalar_exact_board_sv39_controls_frame; [|exact Hcontrols].
+    intros r Hin. apply Hbody_frame. unfold scalar_exact_board_sv39_control_registers in Hin.
+    clear - Hin. destruct Hin as [<-|[<-|[<-|[<-|[]]]]].
+    - left. reflexivity.
+    - right. left. reflexivity.
+    - right. right. right. right. right. right. left. reflexivity.
+    - right. right. right. right. right. left. reflexivity. }
+  assert (Hbody_id : ST.register_lookup (ST.R_bitvector_64 ST.mhartid) body = Z_to_bv 64 0).
+  { rewrite (scalar_board_data_register_frame s fetched body (ST.R_bitvector_64 ST.mhartid) Hfetch_frame
+      ltac:(reflexivity)) by (reflexivity || discriminate). exact Hmhartid. }
+  assert (Hbody_clint : R_clint_hart_zero (sys_clint sys) body).
+  { exact (sail_board_clint_agrees _ _ (scalar_fetch_data_preserves_board_devices
+      sys s fetched body Hfetch_frame ltac:(reflexivity) Hdev)). }
+  destruct (scalar_exact_board_clint_translated_accepted_first_store_high_word_fault_from_walks
+    h_read sys body va pa pa_high second walk_low walk_high tlb_mid tlb_data source
+    Halign Hactive_paging Hplan Hsource_low Hwidth Hrange Haccept Hallow Hsource_high
+    Hwindow_high Hreject_high Hwalk_low Hwalk_high
+    (scalar_exact_boundary_single_hart _ _ _ _ Hboundary)
+    Hbody Hbody_clint Hbody_cache Hpaging Hsatp Hbody_controls Hbody_id Hlegal)
+    as (translated & mid & written_regs & t_low & t_high & twrite
+      & Hlow_run & Hhigh_run & Hlow_trace & Hhigh_trace & Hvirtual
+      & Hstore & Hdata_bus & Heffect & Hprojection
+      & Hwritten_rel & Hwritten_cache & Hwritten_clint & Hwritten_frame).
+  set (exception := ST.E_SAMO_Access_Fault tt).
+  assert (Hkind : scalar_address_exception exc exception) by constructor.
+  set (ctx := scalar_address_exception_context exception fault).
+  change (R_hart h_data written_regs) in Hwritten_rel.
+  set (htrap := apply_trap h_data false code fault).
+  set (sys_final := scalar_source_board_tick (scalar_source_board htrap written ram)).
+  set (ai := {| ST.AccessInfo_eff_privilege := pmp_sail_priv eff;
+    ST.AccessInfo_pmlen := 0; ST.AccessInfo_as_guest := false |}).
+  destruct (sail_scalar_access_setup_from_pmm_profile board h_read body mem true W8 rs1 imm
+    Hbody Hstatus Hbody_paging HS_body (scalar_board_controls_frame_pmm s body eff Hbody_frame Hpmm))
+    as (ti & ta & tpage & Hinfo & Haddress & Hpage).
+  assert (Hfetch_requests : scalar_ram_macro_requests board fetch_bus)
+    by (eapply scalar_successful_ram_transactions_routable; eassumption).
+  pose proof (scalar_sail_board_ram_trace_routes 0x80000000 fetch_bus sys ram
+    (scalar_exact_boundary_single_hart _ _ _ _ Hboundary) Hfetch_requests Hfetch_bus) as Hfetch_route.
+  replace (scalar_source_board_ram sys ram) with sys in Hfetch_route
+    by (unfold ram; destruct sys; reflexivity).
+  assert (Hreenter : sail_run handle (Sail.prevent_reentrance ST.TA_Breakpoint
+    (ST.register_lookup sail_priv_reg sample)) (sample, mem) false (sample, mem) []).
+  { rewrite SailIrqUpdate.prevent_reentrance_breakpoint_any. constructor. }
+  destruct (sail_run_hart_active_scalar_store_trap_from_virtual board h_read sample mem fetched mem body written_regs mem
+    step_no W8 imm rs1 rs2 false ai (ST.Virtaddr va)
+    (ST.register_lookup sail_priv_reg written_regs) ctx (sail_pc written_regs) t_dispatch [] t_fetch ti ta twrite
+    Hdispatch Hreenter Hsail_fetch Hlanding (R_hart_xregs _ _ Hbody) Hinfo Haddress Hvirtual)
+    as (reported & tbody & Hactive & _ & Hoffset).
+  assert (Hbus : bus_txns_step bus (fetch_bus ++ data_trace) sys written).
+  { eapply bus_txns_step_append; [exact Hfetch_route|exact Hdata_bus]. }
+  pose proof (scalar_exact_boundary_sbuf_empty _ _ _ _ Hboundary) as Hempty.
+  assert (Hstore_full : store_scalar_using translate_addr_direct cfg cs priv (hart_sbuf h)
+    tlb va W8 (word_to_le_bytes W8 (read_xreg h rs2)) data_trace (StoreFault exc fault [] tlb_data)).
+  { now rewrite Hempty. }
+  assert (Hdata_empty : hart_sbuf h_data = []) by exact Hempty.
+  pose proof (IrqEquivActive.set_sbuf_nil_of_empty h_data Hdata_empty) as Hdata_buf.
+  assert (Htrap_empty : hart_sbuf htrap = []).
+  { unfold htrap. rewrite hart_sbuf_apply_trap. exact Hempty. }
+  assert (Hboard : board_hart_step board 0%nat sys h (HBus (fetch_bus ++ data_trace)) htrap).
+  { change (hart_step_direct cfg irqs mtime h (HBus (fetch_bus ++ data_trace)) htrap).
+    unfold htrap. rewrite <- Hdata_buf at 1.
+    exact (@StepUsing_StoreFault H translate_addr_direct HartEvent (fun _ ev => ev) cfg irqs mtime h
+      fetch_bus data_trace 4 raw tlb ic W8 rs1 rs2 (sext64 imm) exc fault [] tlb_data
+      Hwait Hnone Hsource_fetch Hstore_full). }
+  assert (Hsource_raw : hart_labeled_macro_step translate_addr_direct cfg irqs mtime bus h sys
+    (mkHartMacroObservation (HTrap false code fault) (fetch_bus ++ data_trace)) htrap written).
+  { pose proof (IrqEquivActive.set_sbuf_nil_of_empty htrap Htrap_empty) as Htrap'.
+    rewrite <- Htrap' at 1.
+    replace (fetch_bus ++ data_trace) with ((fetch_bus ++ data_trace) ++ map drain_txn (hart_sbuf htrap)) at 1
+      by now rewrite Htrap_empty, app_nil_r.
+    eapply LabeledMacro with (event := HBus (fetch_bus ++ data_trace)) (h1 := htrap) (b1 := written).
+    - exact Hempty.
+    - apply LabeledBoundaryBus.
+      unfold htrap. rewrite <- Hdata_buf at 1.
+      exact (@StepUsing_StoreFault H translate_addr_direct (HartOutcome * HartEvent)
+        SeqMacroOutcome.observe_event cfg irqs mtime h fetch_bus data_trace 4 raw tlb ic W8 rs1 rs2
+        (sext64 imm) exc fault [] tlb_data Hwait Hnone Hsource_fetch Hstore_full).
+    - exact Hbus.
+    - rewrite Htrap_empty. constructor. }
+  assert (Hwritten : written = BuildSysState (sys_harts sys) (sys_rom sys) ram (sys_clint written)
+    (sys_plic sys) (sys_uart sys) (sys_blk sys) (sys_sig sys)) by reflexivity.
+  assert (Hschedule : clos_refl_trans SysState (fun before after => sys_step board before EvSilent after)
+    sys sys_final).
+  { eapply rt_trans with (y := scalar_source_board htrap written ram).
+    - apply rt_step. unfold scalar_source_board.
+      replace ram with (sys_ram written) by (rewrite Hwritten; reflexivity).
+      eapply Sys_HartBus with (hid := 0%nat) (sys1 := written);
+        try eassumption. exact (scalar_exact_boundary_hart0 _ _ _ _ Hboundary).
+    - apply rt_step. apply Sys_ClintTick. }
+  pose proof (scalar_board_data_register_frame s fetched body) as Hlookup.
+  assert (Hwritten_id : ST.register_lookup (ST.R_bitvector_64 ST.mhartid) written_regs = Z_to_bv 64 0).
+  { rewrite Hwritten_frame by discriminate. exact Hbody_id. }
+  assert (Hwritten_control : scalar_board_controls_preserved s written_regs).
+  { intros r Hin.
+    rewrite Hwritten_frame by
+      (clear - Hin; unfold scalar_board_control_registers in Hin;
+       destruct Hin as [<-|[<-|[<-|[<-|[<-|[<-|[<-|[]]]]]]]]; discriminate).
+    exact (Hbody_frame r Hin). }
+  assert (Hwritten_devices : R_sail_board_devices written written_regs).
+  { constructor; [exact Hwritten_clint|].
+    destruct Hdev as [_ Hsig]. unfold R_sail_sig in *.
+    assert (Hsig_state : sys_sig written = sys_sig sys) by reflexivity.
+    rewrite Hsig_state.
+    rewrite !Hwritten_frame by discriminate.
+    rewrite !(Hlookup _ Hfetch_frame ltac:(reflexivity)) by (reflexivity || discriminate).
+    exact Hsig. }
+  assert (Hwritten_mip : scalar_mip_software_frame (hart_csr h_data) written_regs).
+  { apply (scalar_software_mip_frame_congr cs _ s_irq written_regs); [reflexivity|reflexivity| |].
+    - unfold sail_mip_raw. rewrite Hwritten_frame by discriminate.
+      unfold body, put_sail_nextpc.
+      rewrite register_lookup_set_other by reflexivity.
+      rewrite Hfetch_frame by discriminate.
+      unfold sample. now rewrite sample_retirement_lookup_other by reflexivity.
+    - exact (scalar_software_mip_frame_of_boundary _ _ _ _ Hmip Hmask). }
+  assert (Hwritten_res : R_sail_reservation (hart_reservation h_data) written_regs).
+  { unfold R_sail_reservation in *.
+    change (ST.register_lookup sail_reservation_addr_reg written_regs = hart_reservation h).
+    rewrite Hwritten_frame by discriminate.
+    rewrite (Hlookup _ Hfetch_frame ltac:(reflexivity)) by (reflexivity || discriminate).
+    exact Hreservation. }
+  assert (HS_written : @eq_vec 1 (Sail._get_Misa_S (ST.register_lookup sail_r_misa written_regs))
+    (MachineWord.N_to_word 1 1) = true).
+  { change (@eq_vec 1 (Sail._get_Misa_S (ST.register_lookup (ST.R_bitvector_64 ST.misa) written_regs))
+      (MachineWord.N_to_word 1 1) = true).
+    rewrite Hwritten_frame by discriminate. exact HS_body. }
+  set (written' := BuildSysState (sys_harts sys) (sys_rom sys) ram (sys_clint written)
+    (sys_plic sys) (sys_uart sys) (sys_blk sys) (sys_sig sys)).
+  assert (Hwritten' : written = written') by exact Hwritten.
+  assert (Hdevices' : R_sail_board_devices written' written_regs)
+    by (rewrite <- Hwritten'; exact Hwritten_devices).
+  assert (Hschedule' :
+    clos_refl_trans SysState (fun before after => sys_step board before EvSilent after)
+      sys (scalar_source_board_tick (scalar_source_board htrap written' ram)))
+    by (rewrite <- Hwritten'; exact Hschedule).
+  destruct (scalar_exact_board_clint_store_trap_finalize_with_controls
+    0x80000000 sys (sys_clint written) h h_data s s_irq written_regs step_no exc
+    exception fault (ST.Virtaddr va) reported _ t_irq tbody Hboundary
+    Hwritten_id Hkind Hwritten_rel Hwait Hdevices'
+    Hwritten_mip Hwritten_cache Hwritten_control Hwritten_res HS_written
+    Hepc Hsd Hmachine Hvec Hirq (R_hart_active h s_irq Hirq_rel Hwait) Hoffset Hactive
+    Hschedule')
+    as (final & trace & Hsail & Hretired & Hround & Hfinal & Hfinal_controls).
+  change (scalar_board_clocked_macro_execution board step_no sys h s
+    (scalar_source_board_tick (scalar_source_board htrap written' ram)) htrap final) in Hround.
+  change (R_scalar_exact_board_boundary 0x80000000
+    (scalar_source_board_tick (scalar_source_board htrap written' ram)) htrap final) in Hfinal.
+  rewrite <- Hwritten' in Hround, Hfinal.
+  exists final, trace.
+  exact (conj Heffect (conj Hprojection (conj Hsource_raw
+    (conj Hsail (conj Hretired (conj Hround (conj Hfinal Hfinal_controls))))))).
+Qed.

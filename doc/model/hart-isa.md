@@ -66,7 +66,7 @@ after the writer executes its own `FENCE.I`.
 
 The relaxed translation relation allows matching cached translations or a
 page-table walk. The Sail board selects the direct-mapped variant. A
-[collision example](../../proofs/SailEquiv/TlbBoundaryPolicy.v) shows why
+[collision example](../../proofs/SailEquiv/Memory/Caches/TlbBoundaryPolicy.v) shows why
 the two policies differ.
 
 ## Floating point

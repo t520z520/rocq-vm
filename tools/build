@@ -11,9 +11,29 @@ case "${1:-}" in
     fi ;;
   proofs)
     shift
+    # Resolve short module names and pre-layout .vo targets without
+    # duplicating the directory map in this script.
+    targets=()
+    for arg in "$@"; do
+      case "$arg" in
+        all|clean|*.vo) ;;
+        */*|*.*|-*) targets+=("$arg"); continue ;;
+        *) arg="$arg.vo" ;;
+      esac
+      if [[ $arg == *.vo && ( $arg != */* || $arg =~ ^proofs/SailEquiv/[^/]+\.vo$ ) ]]; then
+        name=${arg##*/}
+        path=$(awk -F/ -v file="${name%.vo}.v" '$NF == file && /^proofs\// { print }' _CoqProject.proofs)
+        if [[ -z $path || $path == *$'\n'* ]]; then
+          echo "Expected one listed proof named $name" >&2
+          exit 2
+        fi
+        arg="${path%.v}.vo"
+      fi
+      targets+=("$arg")
+    done
     cat _CoqProject _CoqProject.proofs > .CoqProject.current
     rocq makefile -f .CoqProject.current -docroot rocq-vm -o Makefile.proofs
-    make -f Makefile.proofs -j"${JOBS:-1}" "${@:-all}" ;;
-  *) echo "usage: tools/build model | example | proofs [path/to/Module.vo ...]" >&2
+    make -f Makefile.proofs -j"${JOBS:-1}" "${targets[@]:-all}" ;;
+  *) echo "usage: tools/build model | example | proofs [Module | path/to/Module.vo ...]" >&2
      exit 2 ;;
 esac

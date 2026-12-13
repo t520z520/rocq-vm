@@ -1,0 +1,205 @@
+(** * A committed CLINT word followed by translated RAM PMP denial *)
+From Stdlib Require Import List ZArith Znumtheory Lia.
+From stdpp Require Import decidable bitvector.definitions.
+From SailStdpp Require Import Values Operators_mwords.
+From RocqVM.Base Require Import Types Platform BitOps.
+From RocqVM.Bus Require Import Interface RAM CLINT.
+From RocqVM.ISA Require Import CSR Hart Sv39 PMP.
+From RocqVM.Machine Require Import Virt.
+From RocqVMProofs.SailEquiv Require Import SailBridge SailRun SailPhysicalBus
+  SailScalarPhysicalBus ScalarAccessBoardClintHartFrame RamChunks HartStateEquiv PmpEquiv Sv39EquivPmpScan Sv39EquivWalkRun
+  SailIrqUpdate FenceEquiv PCBridge ClockBridge MemComposition ScalarAccessPaging
+  ScalarPagingProfilePreservation SatpModePreservation ScalarAccessExecuteStore
+  ScalarAccessVirtualWrite ScalarAccessDirectTranslationCache ScalarAccessBoardCachePostlude ScalarAccessOrdinaryTrapHandler
+  ScalarAccessBoardExactPmaTranslationReflect ScalarAccessBoardExactPmaTranslation
+  ScalarAccessBoardExactPma ScalarAccessSourceTranslation Sv39EquivWalkBody
+  ScalarAccessBoardExactPmaClintTranslatedSecondRangeGeometry
+  ScalarAccessBoardExactPmaClintTranslatedSecondLoadGeometry
+  ScalarAccessBoardExactPmaClintTranslatedFragmentGeometry
+  ScalarAccessBoardExactPmaClintTranslatedAcceptedFirstStore
+  ScalarAccessBoardExactPmaStoreFragmentPmpDenial ScalarAccessFaultAddress
+  ScalarAccessBoardSourceTranslationFault ScalarAccessSourceRamTrace
+  ScalarAccessBoardRamRoute ScalarAccessSourceBoardMacro BoardMmioTrace ScalarAccessBoardExactPmaTranslatedMmioProjection
+  ScalarAccessBoardExactPmaTimerOutcome ClintEquiv_Profile
+  ScalarAccessBoardExactPmaClintNarrowWindowSource ScalarAccessBoardExactPmaClintAlignedRejectedDecoder
+  ScalarAccessBoardExactPmaClintTranslatedAcceptedFirstLoadVirtual
+  ScalarAccessBoardExactPmaClintTranslatedAcceptedFirstStoreBridge
+  ScalarAccessBoardExactPmaClintTranslatedAcceptedFirstStoreFromWalk.
+Import ListNotations.
+Open Scope Z_scope.
+
+Local Definition board := sail_rva20s64_board_config 0x80000000.
+Local Definition cfg := board_to_platform_cfg board 0.
+Local Definition handle := sail_scalar_physical_effects board.
+Local Definition bus := bus_route_step board (MasterHart 0).
+
+Theorem scalar_exact_board_clint_translated_first_store_ram_high_pmp_fault_from_walks
+    h sys s va pa pa_high fault second walk_low walk_high tlb_mid tlb' (source : word64) :
+  let cs := hart_csr h in
+  let priv := hart_priv h in
+  let tlb := hart_tlb h in
+  let eff := effective_priv cs priv AccStore in
+  let mem := mkSailPhysicalMemory (sys_rom sys) (sys_ram sys) in
+  let ai := {| ST.AccessInfo_eff_privilege := pmp_sail_priv eff;
+    ST.AccessInfo_pmlen := 0; ST.AccessInfo_as_guest := false |} in
+  let payload := le_bytes_to_word64 (firstn 4 (firstn 4 (word_to_le_bytes W8 source))) in
+  let txn := (BusStore pa W4 payload, BusOk (Z_to_bv 64 0)) in
+  let written := ScalarAccessBoardExactPmaClintTranslatedAcceptedFirstStoreBridge.scalar_clint_accepted_low_written
+    sys payload in
+  let high_va := fst second in
+  let high_bytes := skipn 4 (word_to_le_bytes W8 source) in
+  let target := scalar_fault_address high_va pa_high fault in
+  let ctx := scalar_address_exception_context (ST.E_SAMO_Access_Fault tt) target in
+  let bus_trace := walk_low ++ txn :: walk_high in
+  is_aligned va W8 = false ->
+  translation_active cs eff = true ->
+  scalar_virtual_ranges true va W8 = [(va, 4%nat); second] ->
+  translate_addr_direct cfg cs tlb priv AccStore va walk_low (TransOk pa tlb_mid) ->
+  scalar_uniform_width pa 4%nat = W4 ->
+  scalar_clint_window pa 4 ->
+  ~ scalar_clint_native_register_rejected pa W4 ->
+  pmp_check (csr_pmp cs) eff pa W4 AccStore = true ->
+  translate_addr_direct cfg cs tlb_mid priv AccStore high_va walk_high (TransOk pa_high tlb') ->
+  scalar_first_denied (scalar_physical_checks cs eff AccStore pa_high 4 pma_ram_attrs) = Some fault ->
+  sail_physical_byte_range (vb_ram_base board) (vb_ram_size board) pa_high 4 = true ->
+  bus_txns_step (ram_bus_step (vb_ram_base board) (vb_ram_size board))
+    walk_low (sys_ram sys) (sys_ram sys) ->
+  bus_txns_step (ram_bus_step (vb_ram_base board) (vb_ram_size board))
+    walk_high (sys_ram sys) (sys_ram sys) ->
+  scalar_source_single_hart sys ->
+  R_hart h s -> R_clint_hart_zero (sys_clint sys) s ->
+  R_scalar_direct_translation_cache tlb s ->
+  hart_scalar_paging_profile h -> hart_satp_mode_legal h ->
+  scalar_exact_board_sv39_controls 0x80000000 s ->
+  ST.register_lookup (ST.R_bitvector_64 ST.mhartid) s = Z_to_bv 64 0 ->
+  sv39_pmp_addresses_legal (csr_pmp cs) ->
+  exists translated mid high ttrans_low ttrans_high trace,
+    sail_run handle (Sail.translateAddr (ST.Virtaddr va) (ST.Store ST.Data) (pmp_sail_priv eff))
+      (s, mem) (Values.Ok (ST.Physaddr pa, ST.PBMT_PMA, tt)) (translated, mem) ttrans_low /\
+    sail_run handle (Sail.translateAddr (ST.Virtaddr high_va) (ST.Store ST.Data) (pmp_sail_priv eff))
+      (mid, mem) (Values.Ok (ST.Physaddr pa_high, ST.PBMT_PMA, tt)) (high, mem) ttrans_high /\
+    Sv39EquivWalkRun.ptw_read_txns (vb_ram_base board) (vb_ram_size board) ttrans_low = walk_low /\
+    Sv39EquivWalkRun.ptw_read_txns (vb_ram_base board) (vb_ram_size board) ttrans_high = walk_high /\
+    sail_run handle (Sail.vmem_write_addr (ST.Virtaddr va) 8 (scalar_store_payload W8 source)
+      (ST.Store ST.Data) ai false false false)
+      (s, mem) (Values.Err (ST.Trap (ST.register_lookup sail_priv_reg high, ctx, sail_pc high)))
+      (high, mem) trace /\
+    store_scalar_using translate_addr_direct cfg cs priv [] tlb va W8 (word_to_le_bytes W8 source)
+      bus_trace (StoreFault ExcStoreAccessFault target [] tlb') /\
+    bus_txns_step bus bus_trace sys written /\
+    scalar_exact_board_timer_effect sys txn written /\
+    board_mmio_trace board bus_trace = [txn] /\
+    R_hart (set_tlb h tlb') high /\
+    R_scalar_direct_translation_cache tlb' high /\
+    R_clint_hart_zero (sys_clint written) high /\
+    (forall r, r <> sail_tlb_reg -> r <> r_msip -> r <> r_mtimecmp -> r <> r_mtime ->
+      ST.register_lookup r high = ST.register_lookup r s).
+
+Proof.
+  intros cs priv tlb eff mem ai payload txn written high_va high_bytes target ctx bus_trace
+    Hva Hactive Hplan Hlow Hwidth Hwindow Haccept Hallow Hhigh Hdenied_high Hrange_high
+    Hram_low Hram_high Hsingle Hhart Hclint Hcache Hpaging Hsatp
+    Hcontrols Hid Hlegal.
+  destruct (scalar_exact_board_clint_translated_accepted_first_store_from_walk
+    va pa second source h s tlb_mid walk_low sys Hplan Hlow Hram_low Hsingle Hwidth Hwindow
+    Haccept Hallow Hhart Hclint Hcache Hpaging Hsatp Hcontrols Hid Hlegal)
+    as (translated & mid & ttrans_low & tlow & Htranslate_low & Hptw_low & Hrun_low
+      & Hroute_low & Heffect & Hprojection_low & Hmid & Hcache_mid & Hclint_mid & Hframe).
+  assert (Hcontrols_mid : scalar_exact_board_sv39_controls 0x80000000 mid).
+  { eapply scalar_exact_board_sv39_controls_frame; [|exact Hcontrols].
+    intros r Hin. apply Hframe;
+    unfold scalar_exact_board_sv39_control_registers in Hin;
+    destruct Hin as [<-|[<-|[<-|[<-|[]]]]]; discriminate. }
+  destruct Hcontrols_mid as [Hregions_mid Hhtif_mid Huser_mid Hsse_mid Hpbmt_mid].
+  set (h_mid := set_tlb h tlb_mid).
+  pose proof (scalar_paging_registers_from_hart h_mid mid eff Hmid Hpaging Hsatp) as Hprofile_mid.
+  assert (Hsize : 0 < 0x80000000 <= 0x80000000) by (split; [reflexivity | apply Z.le_refl]).
+  destruct (scalar_source_direct_translation_runs_sail_with_trace board cfg h_mid mid
+    (sys_rom sys) (sys_ram sys) AccStore high_va walk_high pa_high tlb'
+    Hmid Hcache_mid Hprofile_mid Sv39PermStore (fun _ => Huser_mid) Hsse_mid Hpbmt_mid
+    (scalar_exact_board_ram_pte_reads_paired 0x80000000 0 cs high_va mid (sys_ram sys)
+      (scalar_exact_board_pte_pma_regions 0x80000000 0 mid Hsize Hregions_mid)
+      (R_hart_pmp _ _ Hmid) Hlegal Hhtif_mid) Hhigh Hram_high)
+    as (high & ttrans_high & Htranslate_high & Hptw_high & Hhigh_hart & Hhigh_cache & Hhigh_frame).
+  change (R_hart (set_tlb h tlb') high) in Hhigh_hart.
+  assert (Hid_high : ST.register_lookup (ST.R_bitvector_64 ST.mhartid) high = Z_to_bv 64 0).
+  { now rewrite Hhigh_frame, Hframe by discriminate. }
+  assert (Hregions_high : ST.register_lookup (ST.R_list_PMA_Region ST.pma_regions) high =
+    scalar_exact_board_pma_regions 0x80000000).
+  { now rewrite Hhigh_frame by discriminate. }
+  assert (Hclint_high : R_clint_hart_zero (sys_clint written) high).
+  { destruct Hclint_mid. constructor; rewrite Hhigh_frame by discriminate; assumption. }
+  assert (Hhtif_high : ST.register_lookup (ST.R_option_bitvector_64 ST.htif_tohost_base) high = None).
+  { now rewrite Hhigh_frame by discriminate. }
+  pose proof (scalar_paging_registers_from_hart (set_tlb h tlb') high eff Hhigh_hart Hpaging Hsatp)
+    as Hprofile_high.
+  destruct (sail_scalar_is_vmem_active_board board mem cs eff high Hprofile_high) as (tfault & Hfault).
+  assert (Hgva : Sail.access_is_gva ai = false).
+  { unfold ai, Sail.access_is_gva. destruct eff; reflexivity. }
+  destruct (scalar_exact_board_translated_store_fragment_pmp_denied
+    0x80000000 cs priv tlb_mid tlb' mid high (sys_rom sys) (sys_ram sys) high_va pa_high fault
+    4 ai (scalar_virtual_store_piece 8 (scalar_store_payload W8 source) 4 4)
+    walk_high ttrans_high tfault Hsize ltac:(split; [reflexivity | apply Z.lt_le_incl; reflexivity])
+    Hregions_high Hhtif_high eq_refl Hgva (R_hart_pmp _ _ Hhigh_hart)
+    Hlegal Hrange_high Hdenied_high Hhigh Htranslate_high Hfault) as (thigh & Hpma_high & Hrun_high).
+  change (pma_check_range cfg pa_high 4 AccStore false false = Some pma_ram_attrs) in Hpma_high.
+  assert (Hsource_high : scalar_write_ranges translate_addr_direct cfg cs priv [] tlb_mid
+    [(high_va, 4%nat)] high_bytes walk_high (StoreFault ExcStoreAccessFault target [] tlb')).
+  { eapply ScalarWriteRangesPmpFault; eassumption. }
+  destruct (scalar_paged_w8_first_four_split va second Hplan) as (Hsplit & Hsecond).
+  pose proof (scalar_paging_registers_from_hart h s eff Hhart Hpaging Hsatp) as Hprofile.
+  destruct (sail_scalar_is_vmem_active_board board mem cs eff s Hprofile) as (tpage & Hpage).
+  rewrite Hactive in Hpage.
+  assert (Hpriv : exists trace,
+      sail_run handle (ST.Defs.read_reg (ST.R_Privilege ST.cur_privilege))
+        (s, mem) (ST.register_lookup sail_priv_reg s) (s, mem) trace).
+  { eexists. econstructor; [reflexivity|constructor]. }
+  destruct Hpriv as (tpriv & Hpriv).
+  assert (Hrun : sail_run handle (Sail.vmem_write_addr (ST.Virtaddr va) 8
+    (scalar_store_payload W8 source) (ST.Store ST.Data) ai false false false)
+    (s, mem) (Values.Err (ST.Trap (ST.register_lookup sail_priv_reg high, ctx, sail_pc high)))
+    (high, mem) (tpriv ++ tpage ++ tlow ++ thigh)).
+  { eapply (sail_vmem_write_addr_two_fragments handle ltac:(intros T e [regs memory]; reflexivity)
+      (ST.Virtaddr va) W8 ai 4 (scalar_store_payload W8 source) (s, mem) (mid, mem)
+      (high, mem) (ST.register_lookup sail_priv_reg s) _ tpriv tpage tlow thigh).
+    - split; reflexivity.
+    - exact Hpriv.
+    - apply MemComposition.memory_trigger_before_disabled.
+    - reflexivity.
+    - exact Hsplit.
+    - exact Hpage.
+    - exact Hrun_low.
+    - unfold high_va in Hrun_high. rewrite Hsecond in Hrun_high.
+      unfold ctx, target, high_va. rewrite Hsecond. exact Hrun_high. }
+  pose proof (scalar_exact_board_data_walk_routes cs priv tlb tlb_mid va pa AccStore
+    walk_low sys Hsingle Hlow Hram_low) as Hwalk_low.
+  pose proof (scalar_exact_board_data_walk_routes cs priv tlb_mid tlb' high_va pa_high AccStore
+    walk_high written Hsingle Hhigh Hram_high) as Hwalk_high.
+  assert (Hsource_second : scalar_write_ranges translate_addr_direct cfg cs priv [] tlb_mid
+    [second] high_bytes walk_high (StoreFault ExcStoreAccessFault target [] tlb')).
+  { unfold high_va in Hsource_high.
+    rewrite Hsecond in Hsource_high |- *. exact Hsource_high. }
+  destruct (scalar_exact_board_clint_translated_accepted_first_store cs priv tlb va W8 4
+    second walk_low pa tlb_mid sys sys written walk_high (StoreFault ExcStoreAccessFault target [] tlb') source
+    Hva Hactive Hplan Hlow Hwalk_low Hwidth Hwindow Haccept Hallow Hsource_second Hwalk_high)
+    as (_ & Hsource & Hroute).
+  assert (Htrace : bus_trace = (walk_low ++ [txn]) ++ walk_high).
+  { unfold bus_trace. rewrite <- app_assoc. reflexivity. }
+  assert (Hproject_high : board_mmio_trace board walk_high = []).
+  { pose proof (scalar_exact_board_translated_data_mmio_suffix cs priv tlb_mid tlb' high_va pa_high
+      AccStore walk_high [] (sys_ram sys) Hhigh Hram_high) as Hproject.
+    now rewrite app_nil_r in Hproject. }
+  assert (Hprojection : board_mmio_trace board bus_trace = [txn]).
+  { transitivity (board_mmio_trace board ((walk_low ++ [txn]) ++ walk_high)).
+    - exact (f_equal (board_mmio_trace board) Htrace).
+    - transitivity (board_mmio_trace board (walk_low ++ [txn]) ++ board_mmio_trace board walk_high).
+      + apply board_mmio_trace_app.
+      + change (board_mmio_trace board (walk_low ++ [txn]) = [txn]) in Hprojection_low.
+        now rewrite Hprojection_low, Hproject_high. }
+  exists translated, mid, high, ttrans_low, ttrans_high, (tpriv ++ tpage ++ tlow ++ thigh).
+  refine (conj Htranslate_low (conj Htranslate_high (conj Hptw_low (conj Hptw_high (conj Hrun _))))).
+  split; [exact Hsource|]. split; [exact Hroute|].
+  split; [exact Heffect|]. split; [exact Hprojection|].
+  split; [exact Hhigh_hart|]. split; [exact Hhigh_cache|]. split; [exact Hclint_high|].
+  intros r Htlb Hmsip Hcmp Htime. now rewrite Hhigh_frame, Hframe.
+Qed.

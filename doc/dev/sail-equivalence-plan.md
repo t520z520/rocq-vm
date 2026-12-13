@@ -22,9 +22,9 @@ below it may establish only some components.
 
 | Side | How a round is formed |
 | --- | --- |
-| [Handwritten](../../proofs/SailEquiv/SeqMacro.v) | Start with an empty buffer. Select an architectural action, route its bus batch and drain the resulting buffer. Cache eviction alone cannot count as an instruction. |
-| [Sail](../../proofs/SailEquiv/SailMacro.v) | Interpret `try_step` against an effect handler and apply `tick_clock` when the selected policy requires it. The returned boolean describes waiting. |
-| [Boundary](../../proofs/SailEquiv/HartStateEquiv.v) | `R_hart` relates PC, privilege, registers, CSRs, counters, PMP, waiting and boundary conditions. Supply memory, reservation, cache and board obligations separately where needed. |
+| [Handwritten](../../proofs/SailEquiv/Boundary/Macros/SeqMacro.v) | Start with an empty buffer. Select an architectural action, route its bus batch and drain the resulting buffer. Cache eviction alone cannot count as an instruction. |
+| [Sail](../../proofs/SailEquiv/Boundary/Macros/SailMacro.v) | Interpret `try_step` against an effect handler and apply `tick_clock` when the selected policy requires it. The returned boolean describes waiting. |
+| [Boundary](../../proofs/SailEquiv/Core/State/HartStateEquiv.v) | `R_hart` relates PC, privilege, registers, CSRs, counters, PMP, waiting and boundary conditions. Supply memory, reservation, cache and board obligations separately where needed. |
 
 A schedule must say when the clock ticks, including on idle WFI and trap
 rounds. The unrestricted Sail macro allows skipping the tick. A result about
@@ -37,7 +37,7 @@ match every permitted Sail round with a handwritten sequential round and
 conversely. Require equal observations and related next boundaries so the
 argument can be iterated. Match executable RAM and fetched bytes, selected
 translation slots, reservation policy, board inputs and the clock schedule.
-For example, the [TLB collision witness](../../proofs/SailEquiv/TlbBoundaryPolicy.v)
+For example, the [TLB collision witness](../../proofs/SailEquiv/Memory/Caches/TlbBoundaryPolicy.v)
 shows why retaining a union of past translations can admit an extra choice
 after a direct-mapped replacement.
 
@@ -49,7 +49,7 @@ This direction would let a universal safety property proved over those
 relaxed observations apply to the Sail run. It does not justify transferring
 a Sail-only proof to all relaxed schedules.
 
-The [direct-to-relaxed bridge](../../proofs/SailEquiv/DirectRelaxedSailBoundary.v)
+The [direct-to-relaxed bridge](../../proofs/SailEquiv/Boundary/Relaxed/DirectRelaxedSailBoundary.v)
 uses a direct match as a premise. Constructing that match for arbitrary
 in-scope inputs is the central remaining obligation.
 
@@ -58,7 +58,7 @@ in-scope inputs is the central remaining obligation.
 - The [Sail configuration](../../config/rocq-hart.json) represents one hart.
   The [generation recipe](../../flake.nix) specializes reservation handling
   and the step code. Consult the pinned export when stating a comparison.
-- [SailFloatOps](../../proofs/SailEquiv/SailBridge.v) uses Sail's abstract
+- [SailFloatOps](../../proofs/SailEquiv/Core/Sail/SailBridge.v) uses Sail's abstract
   FP primitives. [FlocqFloatOps](../../src/ISA/FloatFlocq.v) supplies the
   concrete arithmetic specification for the handwritten machine. Agreement
   using shared primitives leaves their identification with Flocq open.

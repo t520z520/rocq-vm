@@ -11,7 +11,7 @@ index uses Python 3. No session-specific shell script is needed.
 | Handwritten definitions | `tools/build model` | Local build of [the library](./_CoqProject), including Runner and FastMem. |
 | Public interfaces | `tools/build example` | Library and [UART frame proof](examples/UartFrame.v). |
 | Store publication or instruction fetch | `tests/semantics/check-aligned-store.sh` | Fresh build of the witness. Success means the counterexample **still exists**. |
-| Sail proof | `tools/build proofs proofs/SailEquiv/SeqMacro.vo` | Make target and its listed dependencies. Substitute your module and check a caller too. |
+| Sail proof | `tools/build proofs SeqMacro` | Build by module name or .vo path. Check a caller too. |
 | Manifest changes | `tools/proof-index.py` | Resolve local imports and check membership. |
 | All listed proofs | `tools/build proofs` | Large incremental build. For a clean check use a fresh checkout. |
 | Extracted implementation | `nix run .#smoke` | [Runner integration](doc/validation/runner-and-tests.md). |
@@ -30,7 +30,9 @@ Use the ignored `.build/` directory for local probes.
   or observable state. Check the [runner](src/Exec/Runner.v) for affected
   computational counterparts and record any deliberate divergence.
 - **Proofs.** Keep comparisons under [proofs](proofs/README.md). Add a new
-  module to [the proof manifest](_CoqProject.proofs) when integrating it.
+  module to [the proof manifest](_CoqProject.proofs) in dependency order.
+  See [the layout guide](proofs/SailEquiv/README.md) for directory mappings.
+  `tools/proof-index.py --path SeqMacro` also locates modules without Rocq.
   State assumptions explicitly and avoid admitted goals or custom axioms.
   For claims about dependencies, inspect `Print Assumptions` on the actual
   theorem. A closed example does not certify unrelated proofs.

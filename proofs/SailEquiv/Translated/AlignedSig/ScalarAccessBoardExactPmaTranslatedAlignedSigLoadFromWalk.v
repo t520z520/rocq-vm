@@ -1,0 +1,103 @@
+(** * A successful aligned SIG version load from an actual source walk *)
+From Stdlib Require Import List ZArith Lia.
+From stdpp Require Import bitvector.definitions.
+From SailStdpp Require Import Values MachineWord.
+From RocqVM.Base Require Import Types BitOps Platform.
+From RocqVM.Bus Require Import Interface RAM CLINT.
+From RocqVM.ISA Require Import CSR Hart Sv39 PMP.
+From RocqVM.Machine Require Import Virt.
+From RocqVMProofs.SailEquiv Require Import SailBridge SailRun PmpEquiv FenceEquiv
+  SailPhysicalBus SailScalarPhysicalBus HartStateEquiv Sv39EquivPmpScan Sv39EquivWalkBody Sv39EquivWalkRun
+  ScalarAccessPaging ScalarPagingProfilePreservation SatpModePreservation
+  ScalarAccessSourceTranslation ScalarAccessDirectTranslationCache ScalarAccessBoardExactPmaTranslation
+  ScalarAccessBoardExactPma ScalarAccessBoardExactPmaAddresses
+  ScalarAccessBoardExactPmaTranslatedAlignedSigLoadVirtual
+  ScalarAccessBoardExactPmaTranslatedSigVersionLoadSource BoardMmioTrace
+  ScalarAccessTrapHandler ClockBridge PCBridge.
+
+Import ListNotations.
+Open Scope Z_scope.
+
+Local Definition board := sail_rva20s64_board_config 0x80000000.
+Local Definition cfg := board_to_platform_cfg board 0.
+Local Definition handle := sail_scalar_physical_effects board.
+
+Theorem scalar_exact_board_aligned_sig_load_success_from_walk
+    h sys s va walk tlb' :
+  let pa := scalar_sig_version_load_pa in
+  let w := W4 in
+  let payload : mword 32 := Z_to_bv 32 0x10001 in
+  let cs := hart_csr h in
+  let priv := hart_priv h in
+  let tlb := hart_tlb h in
+  let eff := effective_priv cs priv AccLoad in
+  let rom := sys_rom sys in
+  let ram := sys_ram sys in
+  let mem := mkSailPhysicalMemory rom ram in
+  let ai := {| ST.AccessInfo_eff_privilege := pmp_sail_priv eff;
+    ST.AccessInfo_pmlen := 0; ST.AccessInfo_as_guest := false |} in
+  let width := width_bytes_Z w in
+  is_aligned va w = true ->
+  translation_active cs eff = true ->
+  translate_addr_direct cfg cs tlb priv AccLoad va walk (TransOk pa tlb') ->
+  bus_txns_step (ram_bus_step (vb_ram_base board) (vb_ram_size board)) walk ram ram ->
+  bus_txns_step (bus_route_step board (MasterHart 0)) walk sys sys ->
+  R_hart h s ->
+  R_scalar_direct_translation_cache tlb s ->
+  hart_scalar_paging_profile h ->
+  hart_satp_mode_legal h ->
+  ST.register_lookup (ST.R_bitvector_64 ST.mhartid) s = Z_to_bv 64 0 ->
+  ST.register_lookup (ST.R_list_PMA_Region ST.pma_regions) s =
+    scalar_exact_board_pma_regions 0x80000000 ->
+  ST.register_lookup (ST.R_option_bitvector_64 ST.htif_tohost_base) s = None ->
+  (pmp_sail_priv eff = ST.User ->
+    Sail._get_SEnvcfg_UKTE (ST.register_lookup (ST.R_bitvector_64 ST.senvcfg) s) =
+      MachineWord.N_to_word 1 0) ->
+  Sail._get_MEnvcfg_SSE (ST.register_lookup (ST.R_bitvector_64 ST.menvcfg) s) =
+    MachineWord.N_to_word 1 0 ->
+  Sail._get_MEnvcfg_PBMTE (ST.register_lookup (ST.R_bitvector_64 ST.menvcfg) s) =
+    MachineWord.N_to_word 1 0 ->
+  sv39_pmp_addresses_legal (csr_pmp cs) ->
+  pmp_check (csr_pmp cs) eff pa w AccLoad = true ->
+  exists translated translate_trace trace,
+    let txns := walk ++ [scalar_sig_version_load_txn] in
+    sail_run handle
+      (Sail.translateAddr (ST.Virtaddr va) (ST.Load ST.Data) (pmp_sail_priv eff))
+      (s, mem) (Values.Ok (ST.Physaddr pa, ST.PBMT_PMA, tt)) (translated, mem) translate_trace /\
+    Sv39EquivWalkRun.ptw_read_txns (vb_ram_base board) (vb_ram_size board) translate_trace = walk /\
+    sail_run handle (Sail.vmem_read_addr (ST.Virtaddr va) width (ST.Load ST.Data) ai false false false)
+      (s, mem) (Values.Ok payload) (translated, mem) trace /\
+    load_scalar_using translate_addr_direct cfg cs priv [] tlb va w txns
+      (LoadOk (word_to_le_bytes w scalar_sig_version_load_value) tlb') /\
+    bus_txns_step (bus_route_step board (MasterHart 0)) txns sys sys /\
+    board_mmio_trace board [scalar_sig_version_load_txn] = [scalar_sig_version_load_txn] /\
+    R_hart (set_tlb h tlb') translated /\
+    R_scalar_direct_translation_cache tlb' translated /\
+    (forall r, r <> sail_tlb_reg -> ST.register_lookup r translated = ST.register_lookup r s).
+Proof.
+  intros pa w payload cs priv tlb eff rom ram mem ai width Halign Hactive
+    Hsource Hram_walk Hwalk Hhart Hcache Hpaging Hsatp Hhartid Hregions Hhtif Huser Hsse Hpbmt
+    Hlegal Hallow.
+  assert (Hsize : 0 < 0x80000000 <= 0x80000000) by (split; [reflexivity | apply Z.le_refl]).
+  pose proof (scalar_paging_registers_from_hart h s eff Hhart Hpaging Hsatp) as Hprofile.
+  destruct (scalar_source_direct_translation_runs_sail_with_trace board cfg h s rom ram AccLoad
+    va walk pa tlb' Hhart Hcache Hprofile Sv39PermLoad Huser Hsse Hpbmt
+    (scalar_exact_board_ram_pte_reads_paired 0x80000000 0 cs va s ram
+      (scalar_exact_board_pte_pma_regions 0x80000000 0 s Hsize Hregions)
+      (R_hart_pmp _ _ Hhart) Hlegal Hhtif) Hsource Hram_walk)
+    as (translated & ttrans & Htranslate & Hwalk_trace & Htranslated & Hcache' & Hframe).
+  destruct (sail_scalar_is_vmem_active_board board mem cs eff s Hprofile) as (tpage & Hpage).
+  rewrite Hactive in Hpage.
+  assert (Hhartid' : ST.register_lookup (ST.R_bitvector_64 ST.mhartid) translated = Z_to_bv 64 0).
+  { rewrite Hframe by discriminate. exact Hhartid. }
+  assert (Hregions' : ST.register_lookup (ST.R_list_PMA_Region ST.pma_regions) translated =
+    scalar_exact_board_pma_regions 0x80000000).
+  { rewrite Hframe by discriminate. exact Hregions. }
+  destruct (scalar_exact_board_translated_aligned_sig_load_success
+    va cs priv tlb tlb' walk sys sys s translated ai tpage ttrans
+    Halign eq_refl Hsource Hwalk Hpage Htranslate Hhartid' Hregions'
+    (R_hart_pmp _ _ Htranslated) Hlegal Hallow) as (trace & Hvirtual & Hload & Hbus & Hmmio).
+  exists translated, ttrans, trace.
+  exact (conj Htranslate (conj Hwalk_trace
+    (conj Hvirtual (conj Hload (conj Hbus (conj Hmmio (conj Htranslated (conj Hcache' Hframe)))))))).
+Qed.

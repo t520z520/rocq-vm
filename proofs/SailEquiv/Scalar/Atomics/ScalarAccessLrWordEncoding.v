@@ -1,0 +1,122 @@
+(** * Symbolic instruction fields for LR.W *)
+From Stdlib Require Import ZArith Lia.
+From stdpp Require Import base bitvector.definitions.
+From SailStdpp Require Import Operators_mwords TypeCasts Values MachineWord.
+From RocqVM.Base Require Import Types BitOps.
+From RocqVM.ISA Require Import Ast Decode.
+From RocqVMProofs.SailEquiv Require Import SailBridge Bitfield IrqEquivMtiComposition.
+
+Open Scope Z_scope.
+Module ST := sail_riscv_types.
+Module Sail := sail_riscv.
+
+(** LR.W uses the R-type AMO layout.  The two ordering bits and both
+    register fields remain symbolic; rs2 is fixed to x0. *)
+Definition scalar_lr_w_word (aq rl : bool) (rs1 rd : reg_id) : word32 :=
+  bv_concat 32 (Z_to_bv 5 2)
+    (bv_concat 27 (Z_to_bv 1 (if aq then 1 else 0))
+      (bv_concat 26 (Z_to_bv 1 (if rl then 1 else 0))
+        (bv_concat 25 (Z_to_bv 5 0)
+          (bv_concat 20 rs1
+            (bv_concat 15 (Z_to_bv 3 2)
+              (bv_concat 12 rd (Z_to_bv 7 0x2F))))))).
+
+Local Ltac low_concat n m := rewrite (extract_concat_low n m) by lia.
+Local Ltac high_concat n m := rewrite (extract_concat_high n m); apply extract_all.
+
+Lemma scalar_lr_w_opcode aq rl rs1 rd :
+  bv_extract 0 7 (scalar_lr_w_word aq rl rs1 rd) = Z_to_bv 7 0x2F.
+Proof.
+  unfold scalar_lr_w_word.
+  low_concat 5%N 27%N. low_concat 1%N 26%N. low_concat 1%N 25%N.
+  low_concat 5%N 20%N. low_concat 5%N 15%N. low_concat 3%N 12%N.
+  low_concat 5%N 7%N. apply extract_all.
+Qed.
+
+Lemma scalar_lr_w_rd aq rl rs1 rd :
+  bv_extract 7 5 (scalar_lr_w_word aq rl rs1 rd) = rd.
+Proof.
+  unfold scalar_lr_w_word.
+  low_concat 5%N 27%N. low_concat 1%N 26%N. low_concat 1%N 25%N.
+  low_concat 5%N 20%N. low_concat 5%N 15%N. low_concat 3%N 12%N.
+  high_concat 5%N 7%N.
+Qed.
+
+Lemma scalar_lr_w_funct3 aq rl rs1 rd :
+  bv_extract 12 3 (scalar_lr_w_word aq rl rs1 rd) = Z_to_bv 3 2.
+Proof.
+  unfold scalar_lr_w_word.
+  low_concat 5%N 27%N. low_concat 1%N 26%N. low_concat 1%N 25%N.
+  low_concat 5%N 20%N. low_concat 5%N 15%N. high_concat 3%N 12%N.
+Qed.
+
+Lemma scalar_lr_w_width_bits aq rl rs1 rd :
+  bv_extract 12 2 (scalar_lr_w_word aq rl rs1 rd) = Z_to_bv 2 2.
+Proof.
+  unfold scalar_lr_w_word.
+  low_concat 5%N 27%N. low_concat 1%N 26%N. low_concat 1%N 25%N.
+  low_concat 5%N 20%N. low_concat 5%N 15%N.
+  rewrite (extract_concat_high 3%N 12%N) by lia.
+  vm_compute. reflexivity.
+Qed.
+
+Lemma scalar_lr_w_rs1 aq rl rs1 rd :
+  bv_extract 15 5 (scalar_lr_w_word aq rl rs1 rd) = rs1.
+Proof.
+  unfold scalar_lr_w_word.
+  low_concat 5%N 27%N. low_concat 1%N 26%N. low_concat 1%N 25%N.
+  low_concat 5%N 20%N. high_concat 5%N 15%N.
+Qed.
+
+Lemma scalar_lr_w_rs2 aq rl rs1 rd :
+  bv_extract 20 5 (scalar_lr_w_word aq rl rs1 rd) = Z_to_bv 5 0.
+Proof.
+  unfold scalar_lr_w_word.
+  low_concat 5%N 27%N. low_concat 1%N 26%N. low_concat 1%N 25%N.
+  high_concat 5%N 20%N.
+Qed.
+
+Lemma scalar_lr_w_aq aq rl rs1 rd :
+  bv_extract 26 1 (scalar_lr_w_word aq rl rs1 rd) = Z_to_bv 1 (if aq then 1 else 0).
+Proof.
+  unfold scalar_lr_w_word.
+  low_concat 5%N 27%N. high_concat 1%N 26%N.
+Qed.
+
+Lemma scalar_lr_w_rl aq rl rs1 rd :
+  bv_extract 25 1 (scalar_lr_w_word aq rl rs1 rd) = Z_to_bv 1 (if rl then 1 else 0).
+Proof.
+  unfold scalar_lr_w_word.
+  low_concat 5%N 27%N. low_concat 1%N 26%N.
+  high_concat 1%N 25%N.
+Qed.
+
+Lemma scalar_lr_w_funct5 aq rl rs1 rd :
+  bv_extract 27 5 (scalar_lr_w_word aq rl rs1 rd) = Z_to_bv 5 2.
+Proof.
+  unfold scalar_lr_w_word. high_concat 5%N 27%N.
+Qed.
+
+Theorem scalar_lr_w_decode aq rl rs1 rd :
+  decode32 (scalar_lr_w_word aq rl rs1 rd) = Some (I_LR AW4 aq rl rd rs1).
+Proof.
+  unfold decode32. cbn beta zeta.
+  rewrite scalar_lr_w_opcode.
+  change (bv_unsigned (Z_to_bv 7 0x2F)) with 0x2F. cbn iota.
+  rewrite scalar_lr_w_funct3.
+  change (bv_unsigned (Z_to_bv 3 2)) with 2. cbn iota.
+  rewrite scalar_lr_w_funct5, scalar_lr_w_rs2.
+  change (bv_unsigned (Z_to_bv 5 2)) with 2.
+  change (bv_unsigned (Z_to_bv 5 0)) with 0.
+  cbn beta iota zeta.
+  rewrite scalar_lr_w_rs1, scalar_lr_w_rd.
+  rewrite <- (bv_bit_extract_gen 32 26 1 _ 0) by lia.
+  rewrite <- (bv_bit_extract_gen 32 25 1 _ 0) by lia.
+  rewrite scalar_lr_w_aq, scalar_lr_w_rl.
+  now destruct aq, rl.
+Qed.
+
+
+Lemma scalar_lr_w_sail_width_is_4 :
+  Sail.width_enc_backwards (Z_to_bv 2 2) = 4.
+Proof. vm_compute. reflexivity. Qed.
