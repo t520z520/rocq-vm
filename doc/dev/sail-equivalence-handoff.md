@@ -1,10 +1,24 @@
 # Sail–RocqVM Equivalence: Multi-Agent Coordination & Handoff Runbook
 
-This document is the **live operational entry point** for:
-1. **Concurrent helper agents** working in parallel without file/build conflicts.
-2. **Seamless takeover** if the primary agent hits quota/context limits.
+## Where to start (2026-12-12)
 
-Read [`sail-equivalence-plan.md`](sail-equivalence-plan.md) for invariants and target theorems, and [`sail-equivalence-status.md`](sail-equivalence-status.md) for the full module inventory.
+Read the [two target statements](sail-equivalence-plan.md#5-target-theorems-instruction-boundary-macro-step-formulation)
+before choosing work. Both general targets remain open. Use the
+[proof roster](../../_CoqProject.proofs) for build membership. The
+[status notes](sail-equivalence-status.md), older snapshots and dated
+entries below record individual milestones and may describe superseded gaps.
+
+| Question | Entry point | What remains to check |
+|---|---|---|
+| Which executions replay from reset? | [Register replay with actual ticks](../../proofs/SailEquiv/ScalarAccessExactBoardRegisterReplayFpMemory.v) | The schedule requires a per-round input predicate, a wait condition and tick agreement. Safety also takes a relaxed-round invariant. |
+| Which cases satisfy the input predicate? | [Mixed matcher](../../proofs/SailEquiv/ScalarAccessExactBoardMixedObservedReplay.v) | Trace each disjunct of `scalar_exact_board_mixed_observed_with_fp_memory_input` to its premises. A union of matchers alone does not establish exhaustive coverage. |
+| Which stores need cache evidence? | [Raw integer dispatch](../../proofs/SailEquiv/ScalarAccessBoardExactPmaSourceRawIntegerMemory.v) and [aligned store](../../proofs/SailEquiv/ScalarAccessBoardExactPmaSourceRawIntegerStoreDispatch.v) | Derive post-write coherence or compose the [cache repair schedule](../../proofs/SailEquiv/ScalarAccessBoardExactPmaCacheRepairableSchedule.v) where the target permits eviction. |
+| What transfers to relaxed steps? | [Direct-to-relaxed bridge](../../proofs/SailEquiv/DirectRelaxedSailBoundary.v) | Supply the direct match for arbitrary in-scope Sail steps. Track the reverse sequential direction separately. |
+| Does this cover the extracted runner? | [Runner](../../src/Exec/Runner.v) and [machine](../../src/Machine/Virt.v) | Prove a multi-step refinement with explicit cache and clock observations. Production Flocq and the Sail FP instance have distinct proof obligations. |
+
+For a new task record the parent theorem, the exact premise to remove,
+the downstream check and the result. See section 4 for ownership and the
+last dated entries for recent changes.
 
 ---
 
@@ -66,7 +80,7 @@ imports. The zero-admit and coordinator-only build rules still apply.
 
 ---
 
-## 3. Current Progress Snapshot
+## 3. Historical Progress Snapshot
 
 
 - Exact labelled reset replay covers CSRRW/I for all sixteen PMP
@@ -675,6 +689,8 @@ Before starting a task, the coordinator sets its status from `READY` to `CLAIMED
 
 | Batch | Proof work | Owner | Status |
 |---|---|---|---|
+| Csw-Dec12 | Bare C.SW SIG retirement and reserved STORE | coordinator and GPT-6 Luna | INTEGRATED, three single-file checks passed |
+| Audit-Dec12 | SIG geometry and first RVC FP route matcher | coordinator | INTEGRATED, both roster files rechecked individually |
 | Q1109–Q1110 | Exact reset TOR event safety, mixed CLINT/RAM split loads, two-walk CLINT and RAM stores | Coordinator and proof agents | INTEGRATED, 2,503-file serial build passed |
 | Q1111 | First pending WFI wake, reverse RAM/CLINT load, translated split-store rounds and TOR empty MMIO replay | Coordinator, `pmpcfg`, `clint`, `pmpaddr` | INTEGRATED for 14 checked files, remaining checks moved to Q1112 |
 | Q1112 | WFI deadline, endpoint and budget, TOR composition, translated high-fragment classifications | Coordinator, `pmpaddr`, `clint`, `pmpcfg` | INTEGRATED for 11 checked files, remaining checks moved to Q1113 |
@@ -1692,15 +1708,16 @@ remain distinct and are covered by the one-way occupied-slot relation.
 ## 5. Coordinator Takeover Checklist (After Interruption)
 
 If taking over after the previous coordinator stopped or hit quota:
-1. Check `ps aux | grep -E "rocqworker|opencode"` and terminate any orphaned `rocqworker` from canceled runs.
-2. Run `git status --short` in `/root/rocq-vm` to see any `COMPILED` `.v` files not yet in `_CoqProject.proofs`.
-3. Verify each candidate `.v` file has no `Admitted`/`admit`/`Axiom` and passes `(ulimit -v 3500000; timeout 90s /tmp/opencode/rocq.sh <file.v>)`.
-4. Add verified files in dependency order to `_CoqProject.proofs`, update `doc/dev/sail-equivalence-status.md` and Section 4 above, then run:
-   ```sh
-   source .direnv/flake-profile-a5d5b61aa8a61b7d9d765e1daf971a9a578f1cfa.rc >/dev/null 2>&1
-   rocq makefile -f _CoqProject $(cat _CoqProject.proofs) -o Makefile.proofs
-   make -f Makefile.proofs -j1
-   ```
+1. Check active builds and section 4 claims before starting a new batch.
+2. Compare `git status --short`, the proof roster and the files on disk.
+   Verify the intended source and its downstream consumers. A cached object
+   alone does not establish that the current source builds.
+3. Follow section 1 for the compiler, resource limits and project generation.
+   The former 3.5 GB virtual memory cap can prevent Sail imports.
+4. Record successful single-file checks separately from a full project build.
+   Check the target signature and assumptions before reporting closure.
+
+## Historical implementation notes
 
 ### Sail signal-generator routing
 
@@ -11652,3 +11669,29 @@ returns the single expected MMIO transaction. The RVC fetch and decode,
 two-byte PC advance, and observed retirement still need to be composed.
 The checked body remains in scratch. See
 `/tmp/opencode/compressed-bare-sig-store-body.log`.
+
+### Csw-Dec12 — Bare C.SW SIG retirement and reserved STORE
+
+`CompressedBareSigStoreBody.v` and `CompressedBareSigStoreRetire.v` are
+in the roster. Given a matched compressed fetch and a Sail macro step,
+`scalar_exact_board_compressed_bare_sig_store_reflects` proves source
+retirement with PC + 2, the singleton MMIO projection, clocked execution,
+and the next exact boundary for SIG version and accepted platform writes.
+The proof uses the offset-aware fetch frame and proves the control frame
+from register lookups. The next step is to derive the matched fetch from
+source execution and connect this theorem to the compressed dispatcher.
+
+`ScalarAccessBoardExactPmaRawIntegerReservedMemoryDecode.v` now also
+checks Sail ILLEGAL and the illegal-fetch matcher for 0x4023, 0x5023,
+0x6023 and 0x7023. These are concrete representatives only.
+Single-file logs are in /tmp/opencode/{csw-body,csw-ret,store-all}.log.
+
+### Audit-Dec12 — Roster checks
+
+Of 4,293 proof sources on disk, 4,221 were listed. Review the 72 others
+before deciding which to keep in the build. Two listed files lacked objects
+and failed focused checks. The SIG geometry proof now imports the SIG
+constants and computes the two closed predicates. The first RVC FP route
+matcher now imports SailBridge and omits three unused, untyped arguments
+from its input predicate. The matcher still quantifies over the board inputs.
+Both files passed single-file checks. No clean full build was run here.

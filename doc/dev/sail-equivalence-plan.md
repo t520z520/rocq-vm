@@ -1,6 +1,6 @@
 # Sail-RISC-V Golden-Model Equivalence & Proof Plan
 
-> **Status**: See [`sail-equivalence-handoff.md`](sail-equivalence-handoff.md) for the live multi-agent work queue and current snapshot, and [`sail-equivalence-status.md`](sail-equivalence-status.md) for the full checked module inventory. Full `R_hart` (`HartStateEquiv.v`) and initial Bare `StepEquiv.v` assembly now exist; general `R_hart` preservation and both top-level theorems remain open.
+> **Status**: See [`sail-equivalence-handoff.md`](sail-equivalence-handoff.md) for the live multi-agent work queue and current snapshot, and [`sail-equivalence-status.md`](sail-equivalence-status.md) for the historical proof milestones. Full `R_hart` (`HartStateEquiv.v`) and initial Bare `StepEquiv.v` assembly now exist; general `R_hart` preservation and both top-level theorems remain open.
 
 ---
 

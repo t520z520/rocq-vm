@@ -11,7 +11,7 @@ The repository also builds a golden reference model (`Riscv.sail_riscv`, 60k+ li
 ### 1. Descriptive Documentation (Specification & Design Rationale)
 For external readers, reviewers, and users who want to understand *what* `rocq-vm` models and *why* it is designed this way:
 
-- **[`hart-isa.md`](./hart-isa.md)** — Single-hart **RVA20S64 + Priv v1.12 + Ztso + Sstc + B** specification: state space (`HartState`), complete Flocq IEEE-754 F/D design, `B` (`Zba`/`Zbb`/`Zbs`), `Sstc` (`stimecmp`), 16-entry PMP, Sv39 + abstract TLB, abstract I-Cache, `Ztso` Store Buffer, family-grouped `hart_step`, and the one explicit modeling simplification.
+- **[`hart-isa.md`](./hart-isa.md)** — Single-hart **RVA20S64 + Priv v1.12 + Ztso + Sstc + B** specification: state space (`HartState`), complete Flocq IEEE-754 F/D design, `B` (`Zba`/`Zbb`/`Zbs`), `Sstc` (`stimecmp`), 16-entry PMP, Sv39 + abstract TLB, abstract I-Cache, `Ztso` Store Buffer, family-grouped `hart_step`, and instruction-level bus scheduling.
 - **[`machine-bus.md`](./machine-bus.md)** — Whole-machine `virt` specification: single-source `VirtBoardConfig`, per-instance DTB in Boot ROM, Cartesian-product `SysState`, unified relational Load/Store/AMO bus protocol, symmetric Hart + `virtio-blk` DMA bus masters, combinational interrupt wiring (`IrqLines`), `LR/SC` bus write snooping, and `sys_step`.
 
 ### 2. How-To & Interface Guides (Using the Model, Runner & Test Suites)
@@ -20,6 +20,8 @@ For anyone importing `RocqVM` in Rocq proofs or running binaries and test suites
 - **[`api-reference.md`](./api-reference.md)** — Formal Rocq API reference (`HartState`, `hart_step`, `FloatOps`/`FlocqFloatOps`, `VirtBoardConfig`, `init_sys_state`, `sys_step`, `ram_load_pure`, `ram_store_frame`) and key design invariants.
 - **[`runner-and-tests.md`](./runner-and-tests.md)** — Building and using the OCaml-extracted runner shell (`runner/rocq-vm-run`), the UART-based `riscv-tests` smoke suite (no HTIF), and the installed larger targets (`riscv-arch-test`, `OpenSBI` + `tests/virt.dts`, `xv6-riscv`).
 - **[`verification-results.md`](./verification-results.md)** — Recorded empirical results: **27/27** `riscv-tests`, **362/362** `riscv-arch-test` (all `RVA20S64 + B` extensions against Sail golden signatures), and full **OpenSBI v1.8** boot output.
+
+- **[MachCSL comparison and checked store-tearing witness](dev/machcsl-comparison.md)** — Memory ordering, instruction fetch, interleaving and proof scope.
 
 ### 3. Developer & Proof Plans
 For human contributors and AI agents (including subagents) working on formal proofs:

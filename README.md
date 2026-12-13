@@ -1,6 +1,8 @@
 # rocq-vm
 
-Formal small-step operational semantics of a QEMU `virt`-style multi-hart RISC-V (`RVA20S64 + Priv v1.12 + Ztso + Sstc + B`) machine in Rocq 9.1, **the first of its kind featuring an extensible bus synthesizer and a non-SC memory model**.
+Formal small-step operational semantics of a QEMU `virt`-style multi-hart RISC-V (`RVA20S64 + Priv v1.12 + Ztso + Sstc + B`) machine in Rocq 9.1, **featuring an extensible bus synthesizer and a non-SC memory model**.
+
+**Memory model caveat.** The current byte drains allow a second hart to observe a partially published aligned store. See the [checked counterexample and MachCSL comparison](doc/dev/machcsl-comparison.md).
 
 ## Highlights
 

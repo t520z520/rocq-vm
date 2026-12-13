@@ -96,3 +96,67 @@ Proof.
   split; [apply bv_eq; vm_compute; reflexivity|].
   exact scalar_raw_integer_reserved_7003_sail_decode.
 Qed.
+
+Lemma scalar_raw_integer_reserved_4023_sail_decode :
+  Sail.ext_decode (Z_to_bv 32 0x4023) =
+    ST.returnM (ST.ILLEGAL (Z_to_bv 32 0x4023)).
+Proof. vm_compute. reflexivity. Qed.
+
+Corollary scalar_raw_integer_reserved_4023_uses_illegal_schedule `{FloatOps}
+    initial_ram disk sectors :
+  scalar_exact_board_ram_outcome_matcher initial_ram disk sectors
+    (scalar_exact_board_illegal_base_fetch_input (Z_to_bv 32 0x4023)).
+Proof.
+  apply scalar_raw_integer_reserved_memory_uses_illegal_schedule.
+  right. split; [apply bv_eq; vm_compute; reflexivity|].
+  split; [vm_compute; discriminate|].
+  exact scalar_raw_integer_reserved_4023_sail_decode.
+Qed.
+
+Lemma scalar_raw_integer_reserved_5023_sail_decode :
+  Sail.ext_decode (Z_to_bv 32 0x5023) =
+    ST.returnM (ST.ILLEGAL (Z_to_bv 32 0x5023)).
+Proof. vm_compute. reflexivity. Qed.
+
+Corollary scalar_raw_integer_reserved_5023_uses_illegal_schedule `{FloatOps}
+    initial_ram disk sectors :
+  scalar_exact_board_ram_outcome_matcher initial_ram disk sectors
+    (scalar_exact_board_illegal_base_fetch_input (Z_to_bv 32 0x5023)).
+Proof.
+  apply scalar_raw_integer_reserved_memory_uses_illegal_schedule.
+  right. split; [apply bv_eq; vm_compute; reflexivity|].
+  split; [vm_compute; discriminate|].
+  exact scalar_raw_integer_reserved_5023_sail_decode.
+Qed.
+
+Lemma scalar_raw_integer_reserved_6023_sail_decode :
+  Sail.ext_decode (Z_to_bv 32 0x6023) =
+    ST.returnM (ST.ILLEGAL (Z_to_bv 32 0x6023)).
+Proof. vm_compute. reflexivity. Qed.
+
+Corollary scalar_raw_integer_reserved_6023_uses_illegal_schedule `{FloatOps}
+    initial_ram disk sectors :
+  scalar_exact_board_ram_outcome_matcher initial_ram disk sectors
+    (scalar_exact_board_illegal_base_fetch_input (Z_to_bv 32 0x6023)).
+Proof.
+  apply scalar_raw_integer_reserved_memory_uses_illegal_schedule.
+  right. split; [apply bv_eq; vm_compute; reflexivity|].
+  split; [vm_compute; discriminate|].
+  exact scalar_raw_integer_reserved_6023_sail_decode.
+Qed.
+
+Lemma scalar_raw_integer_reserved_7023_sail_decode :
+  Sail.ext_decode (Z_to_bv 32 0x7023) =
+    ST.returnM (ST.ILLEGAL (Z_to_bv 32 0x7023)).
+Proof. vm_compute. reflexivity. Qed.
+
+Corollary scalar_raw_integer_reserved_7023_uses_illegal_schedule `{FloatOps}
+    initial_ram disk sectors :
+  scalar_exact_board_ram_outcome_matcher initial_ram disk sectors
+    (scalar_exact_board_illegal_base_fetch_input (Z_to_bv 32 0x7023)).
+Proof.
+  apply scalar_raw_integer_reserved_memory_uses_illegal_schedule.
+  right. split; [apply bv_eq; vm_compute; reflexivity|].
+  split; [vm_compute; discriminate|].
+  exact scalar_raw_integer_reserved_7023_sail_decode.
+Qed.

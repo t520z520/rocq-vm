@@ -2,7 +2,7 @@
 From Stdlib Require Import ZArith Lia.
 From stdpp Require Import bitvector.definitions.
 From RocqVM.Base Require Import Types BitOps Platform.
-From RocqVM.Bus Require Import RAM.
+From RocqVM.Bus Require Import RAM SailInterruptGenerator.
 From RocqVM.ISA Require Import CSR Hart Sv39.
 From RocqVMProofs.SailEquiv Require Import ScalarAccessBoardSigStoreRouteFocused
   ScalarAccessTranslatedAlignment.
@@ -19,13 +19,9 @@ Theorem scalar_exact_board_translated_sig_platform_write_w8_geometry
 Proof.
   intro Htranslate.
   assert (Hrange : range_contains sail_sig_base sail_sig_size pa W8 = true).
-  { unfold range_contains, pa, scalar_board_sig_platform_write_pa_focused.
-    unfold sail_sig_base, sail_sig_size.
-    rewrite Z_to_bv_unsigned.
-    apply bool_decide_eq_true. vm_compute; lia. }
+  { vm_compute. reflexivity. }
   assert (Hphysical : is_aligned pa W8 = false).
-  { unfold is_aligned, pa, scalar_board_sig_platform_write_pa_focused.
-    apply bool_decide_eq_false. vm_compute; discriminate. }
+  { vm_compute. reflexivity. }
   split; [exact Hrange|].
   destruct (is_aligned va W8) eqn:Hvirtual; [|reflexivity].
   pose proof (translate_addr_direct_success_preserves_alignment cfg cs tlb priv

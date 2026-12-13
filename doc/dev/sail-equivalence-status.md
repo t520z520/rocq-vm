@@ -2,6 +2,8 @@
 
 > **Multi-agent coordination & live work queue:** See [`sail-equivalence-handoff.md`](sail-equivalence-handoff.md) for file-locking rules, proven tactic patterns, and the `READY`/`CLAIMED` task board.
 
+For current theorem entry points and scope, see the [handoff index](sail-equivalence-handoff.md). Build membership is in [the proof roster](../../_CoqProject.proofs).
+
 The [proof plan](sail-equivalence-plan.md) compares instruction-boundary
 macro-steps. The checked examples now run the real Sail `try_step` and
 exercise both macro-step definitions. Both `C.NOP` and

@@ -96,9 +96,12 @@ This separation ensures the production model has zero floating-point axioms whil
 
 ### 4.1 `Ztso` Byte-Granular FIFO Store Buffer
 
-Declaring the memory model as **`Ztso`** (RISC-V's ratified Total Store Ordering extension) is both standard-compliant and mathematically clean:
-- **Exact operational semantics**: Under `Ztso`, a per-hart FIFO Store Buffer with Store-to-Load forwarding is not an approximation—it *is* the canonical operational model. Instructions retire strictly in-order, avoiding the state-space explosion of out-of-order speculative execution and syntactic dependency tracking required by full operational RVWMO.
-- **Byte granularity**: Because `Zicclsm` permits misaligned scalar loads and stores, `hart_sbuf` tracks buffered writes at byte granularity (or aligned sub-writes with byte-level forwarding), ensuring partial overlaps between buffered stores and subsequent loads are handled cleanly.
+The model targets Ztso. Its FIFO supports byte forwarding for overlapping
+accesses. Currently each buffered byte can become globally visible in a
+separate system step, even for an aligned word store. This admits torn
+reads. See the [checked two-hart counterexample](dev/machcsl-comparison.md)
+before using this model to reason about atomic publication.
+
 - **Rules**:
   1. `MainMemory` stores enqueue into `hart_sbuf` without immediately hitting the bus.
   2. `MainMemory` loads forward the newest matching bytes from `hart_sbuf` and read remaining bytes from the bus.
@@ -141,7 +144,7 @@ Constructor families cover: traps/interrupts (`Step_Interrupt`, `Step_FetchFault
 
 ## 6. Explicit Modeling Simplification
 
-With `Ztso` formally specifying the memory model and Flocq/PMP/Sv39/TLB/I-Cache modeled in full, `rocq-vm` makes **one explicit architectural simplification**:
+The machine also makes the following scheduling simplification.
 
 - **Instruction-Level Bus Atomicity for Multi-Transaction Instructions**: When a single instruction performs multiple bus transactions (e.g., a 3-level Sv39 page-table walk followed by a 2-part split misaligned load/store), those transactions are emitted together in a single `HBus txns` step rather than interleaved mid-instruction with other harts or DMA.
 - **Rationale**: Splitting every instruction into micro-operational sub-steps would introduce intermediate pipeline states into `HartState` and multiply proof complexity across the entire ISA. Concurrency still interleaves freely at instruction boundaries, Store Buffer drains, and DMA transactions.
