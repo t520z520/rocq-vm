@@ -1,37 +1,34 @@
-# rocq-vm Documentation
+# Documentation
 
-`rocq-vm` is a formal, small-step operational semantics of a **QEMU `virt`-style multi-hart RISC-V machine** written in **Rocq 9.1**, targeting the **RVA20S64 + Priv v1.12 + Ztso + Sstc + B** profile (all mandatory RVA20S64 extensions plus Privileged ISA v1.12, `Ztso`, `Sstc`, and `B` [`Zba`/`Zbb`/`Zbs`]).
+## Use the model
 
-The repository also builds a golden reference model (`Riscv.sail_riscv`, 60k+ lines of Rocq) exported from `sail-riscv` via Nix Flakes. Rather than verifying systems software directly against auto-generated monadic code, `rocq-vm` provides a clean, handwritten, inductive specification designed for both **real systems verification** (OS kernels, M-mode firmware such as OpenSBI, and MMIO/DMA drivers) and **formal auditability** against the golden ISA model.
+Start with the [UART frame proof](../examples/UartFrame.v). Inverting a
+`sys_step` whose event is `EvUartTx b` leaves only the UART transmit rule.
+With `EvSilent`, the same argument would also have to handle hart activity,
+DMA and timer ticks. Pick a relation that exposes what your property needs.
 
----
+| I want to… | Read |
+| --- | --- |
+| Import the library, select a board and initialize state | [Rocq API](model/api-reference.md) |
+| Reason about retirement, traps, translations or cache state | [Hart semantics](model/hart-isa.md) |
+| Follow an MMIO request, add a device or identify interference | [Whole machine](model/machine-bus.md) |
+| Navigate the implementation | [Source guide](../src/README.md) |
 
-## Documentation Structure
+## Evaluate the evidence
 
-### 1. Descriptive Documentation (Specification & Design Rationale)
-For external readers, reviewers, and users who want to understand *what* `rocq-vm` models and *why* it is designed this way:
+- [Proof status](dev/sail-equivalence-status.md) states the hypotheses of the reset replay result.
+  The [proof plan](dev/sail-equivalence-plan.md) defines the intended generalization.
+- [Memory audit](validation/aligned-store.md) walks through a counterexample
+  in the handwritten machine and links to a [MachCSL comparison](validation/machcsl-comparison.md).
+- [Runner and tests](validation/runner-and-tests.md) explains how to execute
+  binaries. [Recorded results](validation/verification-results.md) preserves
+  historical measurements and the firmware log.
 
-- **[`hart-isa.md`](./hart-isa.md)** — Single-hart **RVA20S64 + Priv v1.12 + Ztso + Sstc + B** specification: state space (`HartState`), complete Flocq IEEE-754 F/D design, `B` (`Zba`/`Zbb`/`Zbs`), `Sstc` (`stimecmp`), 16-entry PMP, Sv39 + abstract TLB, abstract I-Cache, `Ztso` Store Buffer, family-grouped `hart_step`, and instruction-level bus scheduling.
-- **[`machine-bus.md`](./machine-bus.md)** — Whole-machine `virt` specification: single-source `VirtBoardConfig`, per-instance DTB in Boot ROM, Cartesian-product `SysState`, unified relational Load/Store/AMO bus protocol, symmetric Hart + `virtio-blk` DMA bus masters, combinational interrupt wiring (`IrqLines`), `LR/SC` bus write snooping, and `sys_step`.
+## Change the project
 
-### 2. How-To & Interface Guides (Using the Model, Runner & Test Suites)
-For anyone importing `RocqVM` in Rocq proofs or running binaries and test suites on the model:
+[Contributing](../CONTRIBUTING.md) covers builds and checks. The
+[proof map](../proofs/README.md) links to definitions and theorem families.
+The [handoff](dev/sail-equivalence-handoff.md) lists the next questions.
 
-- **[`api-reference.md`](./api-reference.md)** — Formal Rocq API reference (`HartState`, `hart_step`, `FloatOps`/`FlocqFloatOps`, `VirtBoardConfig`, `init_sys_state`, `sys_step`, `ram_load_pure`, `ram_store_frame`) and key design invariants.
-- **[`runner-and-tests.md`](./runner-and-tests.md)** — Building and using the OCaml-extracted runner shell (`runner/rocq-vm-run`), the UART-based `riscv-tests` smoke suite (no HTIF), and the installed larger targets (`riscv-arch-test`, `OpenSBI` + `tests/virt.dts`, `xv6-riscv`).
-- **[`verification-results.md`](./verification-results.md)** — Recorded empirical results: **27/27** `riscv-tests`, **362/362** `riscv-arch-test` (all `RVA20S64 + B` extensions against Sail golden signatures), and full **OpenSBI v1.8** boot output.
-
-- **[MachCSL comparison and checked store-tearing witness](dev/machcsl-comparison.md)** — Memory ordering, instruction fetch, interleaving and proof scope.
-
-### 3. Developer & Proof Plans
-For human contributors and AI agents (including subagents) working on formal proofs:
-
-- **[`dev/sail-equivalence-plan.md`](./dev/sail-equivalence-plan.md)** — Engineering invariants for `src/`/`proofs/` and the planned proof architecture (not yet implemented) for verifying consistency between `hart_step` and `Riscv.sail_riscv`.
-
----
-
-## High-Level Roadmap
-
-1. **Phase 1 — Single-Hart RVA20S64 + Priv v1.12 + Ztso + Sstc + B Core** *(Implemented)*: Complete single-hart ISA (`src/ISA/*`, zero custom axioms).
-2. **Phase 2 — Whole-Machine `virt` Composition & UART Runner/Tests** *(Implemented)*: Multi-hart bus synthesizer (`src/Bus/*`, `src/Machine/Virt.v`), OCaml runner (`src/Exec/`, `runner/`), UART-based upstream `riscv-tests` smoke suite (27/27 passing), and pinned `riscv-arch-test` / `OpenSBI` / `xv6-riscv` targets.
-3. **Phase 3 — Golden-Model Validation** *(Planned)*: Formally prove consistency between the single-hart core (`hart_step`) and the exported `sail-riscv` golden model (`Riscv.sail_riscv`) on all architectural behavior outside Sail's axiomatized scalar FP kernels.
+The [archive](archive/README.md) preserves previous plans, implementation
+notes and session records. Use it to recover the rationale for a change.

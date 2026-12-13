@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Keep the long list of proof paths out of command-line arguments.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+case "${1:-}" in
+  model|example)
+    rocq makefile -f _CoqProject -o Makefile
+    make -f Makefile -j"${JOBS:-1}" all
+    if [[ $1 == example ]]; then
+      rocq c -q -Q src RocqVM examples/UartFrame.v
+    fi ;;
+  proofs)
+    shift
+    cat _CoqProject _CoqProject.proofs > .CoqProject.current
+    rocq makefile -f .CoqProject.current -docroot rocq-vm -o Makefile.proofs
+    make -f Makefile.proofs -j"${JOBS:-1}" "${@:-all}" ;;
+  *) echo "usage: tools/build model | example | proofs [path/to/Module.vo ...]" >&2
+     exit 2 ;;
+esac

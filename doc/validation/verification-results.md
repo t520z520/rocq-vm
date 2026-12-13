@@ -1,10 +1,11 @@
-# Empirical Verification Results
+# Recorded runner results
 
-This document records the empirical validation results obtained by executing real compiled RISC-V test suites and production M-mode firmware directly on the OCaml-extracted `rocq-vm` model (`runner/rocq-vm-run`, backed by `FlocqFloatOps`, `FastMem`, and `Fast_bv`).
+These are historical runs of compiled programs on the extracted OCaml
+implementation. They exercise selected paths through the runner. For
+formal results see [Sail proof status](../dev/sail-equivalence-status.md).
+For current commands see [the runner guide](runner-and-tests.md).
 
----
-
-## 1. Upstream `riscv-tests` Smoke Suite (27 / 27 PASS)
+## UART smoke tests
 
 - **Command**: `nix run .#smoke` (also `nix flake check`)
 - **Transport**: Pure NS16550A UART0 (`0x10000000`, `tests/uart-env/`), **no HTIF**
@@ -12,38 +13,53 @@ This document records the empirical validation results obtained by executing rea
 
 ---
 
-## 2. Upstream `riscv-arch-test` v4 Full `RVA20S64 + B` Suite (362 / 362 PASS)
+## Architectural self-checks
 
 - **Command**: `nix run .#arch-test -- --preset all-rva20s64`
 - **Methodology**: Each test is compiled twice:
   1. Against Sail macros and executed on `sail_riscv_sim` (`pkgs.sail-riscv`) to generate golden 8-byte-granular `.sig` signatures.
   2. In `RVTEST_SELFCHECK` mode against `tests/arch-env/` (pure NS16550A UART0, no HTIF) and executed on `rocq-vm-run`.
-- **Result**: **362 passed, 0 failed** across all 11 `RVA20S64 + B` ISA extension directories:
+The historical report records **362 passes and 0 failures**. Its original
+per-extension rows totalled 317. The table below counts input files in
+the pinned test tree at `b315950e09ae873efdcdd4b664437cdd0e634954`.
+The historical rows listed 68 F and 87 D tests. The pinned tree contains
+84 F and 116 D files. A recount cannot establish individual historical
+pass results.
 
-| Extension Directory | Scope Covered | Result |
-| :--- | :--- | :---: |
-| `I` | RV64I base integer ALU, branches, jumps, loads/stores, `fence` (51 tests) | **51 / 51 PASS** |
-| `M` | `mul`/`mulh*`/`mulw`, `div*`/`rem*` edge cases (13 tests) | **13 / 13 PASS** |
-| `Zaamo` | 32-bit & 64-bit `amoswap`/`amoadd`/`amoand`/`amoor`/`amoxor`/`amomin*`/`amomax*` (18 tests) | **18 / 18 PASS** |
-| `Zalrsc` | `lr.w`/`lr.d`/`sc.w`/`sc.d` (4 tests) | **4 / 4 PASS** |
-| `F` | Single-precision IEEE-754 arithmetic, FMA (incl. unbounded after-rounding tininess), `fsqrt`, `fmin`/`fmax`, `fcmp`, `fclass`, `fcvt`, `fsgnj*`, `fmv*` (68 tests) | **68 / 68 PASS** |
-| `D` | Double-precision IEEE-754 arithmetic, FMA, `fsqrt`, `fmin`/`fmax`, `fcmp`, `fclass`, `fcvt`, `fsgnj*`, `fmv*`, NaN-boxing/recoding (87 tests) | **87 / 87 PASS** |
-| `Zca` | 16-bit compressed integer & control-flow instructions (32 tests) | **32 / 32 PASS** |
-| `Zcd` | 16-bit compressed double-precision loads/stores (`c.fld`, `c.fldsp`, `c.fsd`, `c.fsdsp`) (4 tests) | **4 / 4 PASS** |
-| `Zba` | Address-generation bitmanip (`add.uw`, `sh1/2/3add`, `sh1/2/3add.uw`, `slli.uw`) (8 tests) | **8 / 8 PASS** |
-| `Zbb` | Basic bitmanip (`clz*`, `ctz*`, `cpop*`, `andn`/`orn`/`xnor`, `min*`/`max*`, `rol*`/`ror*`, `sext.*`/`zext.h`, `orc.b`, `rev8`) (24 tests) | **24 / 24 PASS** |
-| `Zbs` | Single-bit bitmanip (`bclr*`, `bext*`, `binv*`, `bset*`) (8 tests) | **8 / 8 PASS** |
-| **Total** | **All `RVA20S64 + B` ISA extensions** | **362 / 362 PASS** |
+| Selection | Source files |
+| --- | ---: |
+| I | 51 |
+| M | 13 |
+| Zaamo | 18 |
+| Zalrsc | 4 |
+| F | 84 |
+| D | 116 |
+| Zca | 32 |
+| Zcd | 4 |
+| Zba | 8 |
+| Zbb | 24 |
+| Zbs | 8 |
+| **Total** | **362** |
+
+To reproduce the inventory inside `nix develop`, use the same directories
+as [the preset](../../nix/rocq-vm.nix).
+
+```bash
+for ext in I M Zaamo Zalrsc F D Zca Zcd Zba Zbb Zbs; do
+  files=("$RISCV_ARCH_TEST_SRC/tests/rv64i/$ext"/*.S)
+  printf '%s %s\n' "$ext" "${#files[@]}"
+done
+```
 
 *(Note: Running the full `all-rva20s64` suite uncovered and fixed a subtle IEEE-754-2008 §7.5 edge case in `src/ISA/FloatFlocq.v` where FMA after-rounding tininess must be evaluated under unbounded-exponent rounding rather than checking whether the final bounded result is subnormal.)*
 
 ---
 
-## 3. Official OpenSBI v1.8 Boot on QEMU `virt`
+## OpenSBI on the extracted virt-style board
 
 - **Command**: `nix run .#opensbi -- 7000000`
 - **Firmware**: Upstream `opensbi` 1.8.1 (`fw_jump.bin`, `PLATFORM=generic`) + `tests/virt.dts` (`virt.dtb` loaded into Boot ROM at `0x1000`, passed in `a1`).
-- **What this validates**: End-to-end M-mode boot, FDT/DTB parsing from Boot ROM, runtime CSR probing (`IllegalInstr` trap-and-emulate recovery), 16-entry PMP setup & domain region isolation, Privileged ISA v1.12 (`menvcfg`, `mconfigptr`), CLINT (`aclint-mswi` + `aclint-mtimer`), PLIC, and NS16550A UART0 (`uart8250`).
+The UART capture reports a single boot hart, a UART console, timer and interrupt devices, PMP parameters and an S-mode handoff address. It does not show the next payload running.
 
 ### Captured UART0 Output
 
@@ -110,3 +126,7 @@ Boot HART Debug Triggers    : 0 triggers
 Boot HART MIDELEG           : 0x0000000000000222
 Boot HART MEDELEG           : 0x000000000000b109
 ```
+
+This transcript records emitted firmware output and the configuration reached
+in that run. It is not a comprehensive OpenSBI compatibility result or a
+validation of all privileged ISA, interrupt, PMP, or DTB cases.

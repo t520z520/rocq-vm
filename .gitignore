@@ -35,3 +35,7 @@ runner/rocq-vm-run
 runner/*.cmi
 runner/*.cmx
 runner/*.o
+
+# Local checks and scratch builds
+/.build/
+/.Makefile.d

@@ -1,68 +1,58 @@
 # rocq-vm
 
-Formal small-step operational semantics of a QEMU `virt`-style multi-hart RISC-V (`RVA20S64 + Priv v1.12 + Ztso + Sstc + B`) machine in Rocq 9.1, **featuring an extensible bus synthesizer and a non-SC memory model**.
+A handwritten, relational RISC-V machine in Rocq for reasoning about systems
+software. Its two main interfaces are [`hart_step`](src/ISA/Hart.v), which
+describes what one hart can do, and [`sys_step`](src/Machine/Virt.v), which
+composes harts, memory, devices and their environment on a QEMU `virt`-style board.
 
-**Memory model caveat.** The current byte drains allow a second hart to observe a partially published aligned store. See the [checked counterexample and MachCSL comparison](doc/dev/machcsl-comparison.md).
+**The research question** is whether a small relational model can make
+firmware, kernel and driver proofs easier to write and maintain while retaining
+a checkable connection to Sail. The model can be used without importing Sail.
+A separate [proof development](proofs/README.md) compares their behavior at
+instruction boundaries.
 
-## Highlights
+## Why the choice of relation matters
 
-- **Complete Single-Hart `RVA20S64 + Priv v1.12 + Ztso + Sstc + B` ISA (`src/ISA/`)**:
-  - RV64I, M (`Zmmul`), A (`Zaamo`, `Zalrsc`), F & D (complete axiom-free **Flocq** IEEE-754 implementation via parameterized `FloatOps`), C (`Zca`, `Zcd`), **B** (`Zba`, `Zbb`, `Zbs`), `Zicsr`, `Zicntr`, `Zifencei`, `Zicclsm` (misaligned scalar splitting), Privileged ISA 1.12 (`M`/`S`/`U`, `Sstc` `stimecmp` / `menvcfg.STCE`), 16-entry `PMP`, `Sv39` + `Svade`.
-  - Explicit micro-architectural relaxations: byte-granular `Ztso` FIFO Store Buffer, non-deterministic abstract TLB (`SFENCE.VMA`), and non-deterministic abstract I-Cache (`FENCE.I`).
-  - Zero custom axioms (`hart_step` and `sys_step` are closed under the global context).
-- **QEMU `virt` Whole-Machine Bus Synthesizer (`src/Bus/`, `src/Machine/Virt.v`)**:
-  - Single-source `VirtBoardConfig` deriving both bus routing and per-hart PMA tables, plus per-instance DTB loaded into Boot ROM (`0x1000`).
-  - Strict Cartesian-product `SysState` composing multi-hart arrays, Boot ROM, byte-granular RAM (with proved `ram_load_pure` and `ram_store_frame`), CLINT, PLIC, NS16550A UART0, and VirtIO-MMIO v2 `virtio-blk` (with symmetric DMA bus master).
-  - Combinational interrupt wiring (`IrqLines`) and bus write snooping for `LR/SC` reservation invalidation.
-- **Native OCaml Runner & UART Test Suites (`src/Exec/`, `runner/`, `tests/`)**:
-  - Unlike typical paper-only formal models, `rocq-vm` is **directly executable** via an OCaml-extracted runner shell backed by native `Bytes.t` + `Int64.t` (`FastMem` + `Fast_bv`, strictly isolated in `src/Exec/`).
-  - Empirically validated (see [`doc/verification-results.md`](./doc/verification-results.md)): **27/27** `riscv-tests` over UART0 (no HTIF), **362/362** `riscv-arch-test` v4 across all `RVA20S64 + B` extensions (`I`/`M`/`A`/`F`/`D`/`C`/`Zba`/`Zbb`/`Zbs`) against Sail golden signatures, and full **OpenSBI v1.8** boot on `virt.dtb` (auto-detecting Priv v1.12, `rv64imafdc` + `zicntr`, 16 PMPs, CLINT, PLIC, and UART8250).
+Suppose a driver writes to a UART. The hart issues a bus request, the device
+updates its transmit queue, and the environment can later emit a byte.
+These are different observations. A proof about a successful register write
+does not establish that the byte eventually leaves the machine.
 
-## Quick Start
+[The first example](examples/UartFrame.v) proves that a UART transmit event
+leaves RAM and all harts unchanged in that system step. It works for any
+floating-point implementation. To check it from the repository root with Nix flakes enabled, run
 
-```bash
-# Typecheck the handwritten Rocq semantics (src/, default package)
-nix build
-# or explicitly: nix build .#rocq-vm
-
-# Run 27 upstream riscv-tests over NS16550A UART0 (no HTIF)
-nix run .#smoke
-nix flake check
-
-# Run upstream riscv-arch-test (Sail golden signatures + UART0 self-check)
-nix run .#arch-test                       # quick preset (5 tests)
-nix run .#arch-test -- --preset extended  # extended preset (38 tests across I/M/A/F/D/C)
-nix run .#arch-test -- --ext F            # all tests for a single extension
-
-# Boot official OpenSBI v1.8 with QEMU virt DTB over UART0
-nix run .#opensbi                         # default 2,000,000 steps
-nix run .#opensbi -- 4000000              # override max-steps
-
-# Boot MIT xv6-riscv with virtio-blk fs.img
-nix run .#xv6                             # default 5,000,000 steps
-
-# Run any raw RISC-V binary directly on the extracted runner
-nix run .#run -- <binary.bin> --dtb <virt.dtb> --disk <fs.img> --max-steps 500000
-
-# Enter interactive Rocq 9.1 development shell
-nix develop
+```sh
+nix develop -c tools/build example
 ```
 
-## Flake Outputs
+For just the Rocq library, run `nix build`. The [OCaml runner](doc/validation/runner-and-tests.md)
+is optional. Neither command builds the full Sail proof development.
 
-- **Packages**:
-  - `rocq-vm` *(default)*: Compiled handwritten `RocqVM` semantics (`src/`).
-  - `rocq-vm-runner`: Native OCaml-extracted `rocq-vm-run` executable.
-  - `virt-dtb`, `opensbi`, `xv6-riscv`, `smoke-bins`: Cached test and firmware artifacts.
-  - `rocq-sail-riscv`, `rocq-sail-riscv-src`, `rocq-sail-stdpp`: Golden Sail-RISC-V Rocq reference model generated from `config/rocq-hart.json` (`M`, `Zba`/`Zbb`/`Zbs`, `Zca`, `Zicsr`, `Zicntr`, `Zifencei`, `Sstc`, etc.).
-- **Apps**: `smoke`, `arch-test`, `opensbi`, `xv6`, `run`, `gen-rocq`.
-- **Checks**: `smoke`.
+## Model and evidence
 
-## Documentation
+| Question | Where to start |
+| --- | --- |
+| What can a hart execute? | [RV64 instruction semantics](doc/model/hart-isa.md), including M/S/U, PMP, Sv39, floating point, store buffering and noncoherent instruction fetch |
+| Where can other harts or DMA interleave? | [Board, bus and scheduling](doc/model/machine-bus.md) |
+| What agrees with Sail? | [Conditional replay from reset and open obligations](doc/dev/sail-equivalence-status.md). General sequential equivalence and inclusion in the relaxed model remain open. |
+| What has run on the extracted implementation? | [Recorded smoke, architectural and OpenSBI runs](doc/validation/verification-results.md) |
 
-See [`doc/README.md`](./doc/README.md) for the complete documentation index:
+**Known limitation for shared memory.** A second hart can read `0x44` while
+an aligned store of `0x11223344` drains into a zero word. The
+[three-step counterexample](doc/validation/aligned-store.md) starts
+from a specified state. Reachability from reset is open. Do not assume
+atomic publication of aligned stores or infer Ztso conformance.
 
-- **Specification**: [`doc/hart-isa.md`](./doc/hart-isa.md), [`doc/machine-bus.md`](./doc/machine-bus.md)
-- **Usage & Interfaces**: [`doc/api-reference.md`](./doc/api-reference.md), [`doc/runner-and-tests.md`](./doc/runner-and-tests.md)
-- **Verification Results**: [`doc/verification-results.md`](./doc/verification-results.md) *(362/362 `riscv-arch-test`, 27/27 `riscv-tests`, OpenSBI v1.8 boot)*
-- **Developer & Proof Plans**: [`doc/dev/sail-equivalence-plan.md`](./doc/dev/sail-equivalence-plan.md)
+## How small is the model?
+
+At revision `8c32c5a`, the Rocq files under [src](src/README.md) totalled
+8,345 lines, including 1,295 lines of execution support. The
+[vendored Sail reference](vendor/rocq-sail-riscv/) totalled 129,886 lines,
+including its support file. These counts include comments and blank lines.
+The two trees cover different scopes and exclude the correspondence proofs.
+The roughly 15.6× difference measures source size. The effect on the cost
+of verifying software remains a research question.
+
+[Documentation](doc/README.md) · [Contributing](CONTRIBUTING.md) ·
+[License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
